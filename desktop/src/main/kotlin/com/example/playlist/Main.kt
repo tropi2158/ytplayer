@@ -51,6 +51,24 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import java.awt.Dimension
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.FrameWindowScope
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import java.io.File
 
 fun main() {
@@ -92,19 +110,26 @@ fun main() {
             }
         )
 
+        val winState = rememberWindowState(width = 1240.dp, height = 840.dp)
+        val closeReq = { if (state.closeToTray) visible = false else quit() }
         Window(
-            onCloseRequest = { if (state.closeToTray) visible = false else quit() },
+            onCloseRequest = closeReq,
             visible = visible,
             title = "Playlist",
             icon = icon,
-            state = rememberWindowState(width = 1240.dp, height = 840.dp),
+            state = winState,
+            undecorated = true, // 흰 윈도우 제목줄 대신 앱 배경과 이어지는 자체 제목줄
             onKeyEvent = { handleKey(state, it) }
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(960, 660) }
             CompositionLocalProvider(LocalWindow provides window) {
                 AppTheme(state) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        AppScreen(state)
+                        Box(Modifier.fillMaxSize()) {
+                            AppScreen(state)
+                            AppTitleBar(winState, onClose = closeReq)
+                            if (winState.placement == WindowPlacement.Floating) ResizeEdges(window)
+                        }
                     }
                 }
             }
@@ -338,4 +363,92 @@ fun AppScreen(state: AppState) {
             )
         }
     }
+}
+
+
+// ======================= 자체 제목줄 / 크기 조절 =======================
+
+/** 배경 위에 떠 있는 투명 제목줄: 끌어서 이동, 두 번 눌러 최대화, 오른쪽에 최소화·최대화·닫기 */
+@Composable
+private fun FrameWindowScope.AppTitleBar(winState: WindowState, onClose: () -> Unit) {
+    val maximized = winState.placement == WindowPlacement.Maximized
+    fun toggleMax() {
+        winState.placement = if (maximized) WindowPlacement.Floating else WindowPlacement.Maximized
+    }
+    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        WindowDraggableArea(
+            Modifier.weight(1f).fillMaxHeight().pointerInput(maximized) {
+                detectTapGestures(onDoubleTap = { toggleMax() })
+            }
+        ) { Box(Modifier.fillMaxSize()) }
+        CaptionButton(Icons.Default.Remove, "최소화") { winState.isMinimized = true }
+        CaptionButton(if (maximized) Icons.Default.FilterNone else Icons.Default.CropSquare, if (maximized) "이전 크기로" else "최대화") { toggleMax() }
+        CaptionButton(Icons.Default.Close, "닫기", danger = true, onClick = onClose)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CaptionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, danger: Boolean = false, onClick: () -> Unit) {
+    var hover by remember { mutableStateOf(false) }
+    val bg = when {
+        !hover -> Color.Transparent
+        danger -> Color(0xFFE81123)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    }
+    Box(
+        Modifier.width(46.dp).fillMaxHeight().background(bg)
+            .onPointerEvent(PointerEventType.Enter) { hover = true }
+            .onPointerEvent(PointerEventType.Exit) { hover = false }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, desc, Modifier.size(if (icon == Icons.Default.Remove) 16.dp else 14.dp),
+            tint = if (hover && danger) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = if (hover) 0.95f else 0.6f)
+        )
+    }
+}
+
+/** 제목줄이 없는 창도 가장자리를 끌어 크기를 바꿀 수 있게 */
+@Composable
+private fun BoxScope.ResizeEdges(window: ComposeWindow) {
+    val t = 5.dp
+    @Composable
+    fun edge(m: Modifier, cursor: Int, dx: Int, dy: Int) {
+        Box(
+            m.pointerHoverIcon(PointerIcon(java.awt.Cursor(cursor)))
+                .pointerInput(Unit) {
+                    var start = java.awt.Point()
+                    var bounds = java.awt.Rectangle()
+                    detectDragGestures(
+                        onDragStart = {
+                            start = java.awt.MouseInfo.getPointerInfo().location
+                            bounds = window.bounds
+                        }
+                    ) { ch, _ ->
+                        ch.consume()
+                        val p = java.awt.MouseInfo.getPointerInfo().location
+                        val mx = p.x - start.x
+                        val my = p.y - start.y
+                        val min = window.minimumSize
+                        var x = bounds.x; var y = bounds.y; var w = bounds.width; var h = bounds.height
+                        if (dx > 0) w = (bounds.width + mx).coerceAtLeast(min.width)
+                        if (dx < 0) { w = (bounds.width - mx).coerceAtLeast(min.width); x = bounds.x + bounds.width - w }
+                        if (dy > 0) h = (bounds.height + my).coerceAtLeast(min.height)
+                        if (dy < 0) { h = (bounds.height - my).coerceAtLeast(min.height); y = bounds.y + bounds.height - h }
+                        window.setBounds(x, y, w, h)
+                    }
+                }
+        )
+    }
+    edge(Modifier.align(Alignment.CenterStart).width(t).fillMaxHeight(), java.awt.Cursor.W_RESIZE_CURSOR, -1, 0)
+    edge(Modifier.align(Alignment.CenterEnd).width(t).fillMaxHeight(), java.awt.Cursor.E_RESIZE_CURSOR, 1, 0)
+    edge(Modifier.align(Alignment.TopCenter).height(t).fillMaxWidth(), java.awt.Cursor.N_RESIZE_CURSOR, 0, -1)
+    edge(Modifier.align(Alignment.BottomCenter).height(t).fillMaxWidth(), java.awt.Cursor.S_RESIZE_CURSOR, 0, 1)
+    val c = 10.dp
+    edge(Modifier.align(Alignment.TopStart).size(c), java.awt.Cursor.NW_RESIZE_CURSOR, -1, -1)
+    edge(Modifier.align(Alignment.TopEnd).size(c), java.awt.Cursor.NE_RESIZE_CURSOR, 1, -1)
+    edge(Modifier.align(Alignment.BottomStart).size(c), java.awt.Cursor.SW_RESIZE_CURSOR, -1, 1)
+    edge(Modifier.align(Alignment.BottomEnd).size(c), java.awt.Cursor.SE_RESIZE_CURSOR, 1, 1)
 }
