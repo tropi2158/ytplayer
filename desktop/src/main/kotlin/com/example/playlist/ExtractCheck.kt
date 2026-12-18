@@ -22,13 +22,24 @@ fun main(args: Array<String>) {
             val kinds = info.audioStreams.joinToString { "${it.format?.name}/${it.deliveryMethod}" }
             println("[$id] ${info.name} — 오디오 ${info.audioStreams.size}개: $kinds")
             val a = YtRepo.resolveAudioUrl(url)
-            // 주소를 실제로 열어 앞부분을 받아 봐요 (403이면 주소 풀기 실패)
-            val c = java.net.URL(a).openConnection() as java.net.HttpURLConnection
-            c.setRequestProperty("User-Agent", NewPipeDownloader.USER_AGENT)
-            c.setRequestProperty("Range", "bytes=0-1023")
-            val code = c.responseCode
-            println("[$id] 오디오 주소 응답: HTTP $code")
-            if (code == 200 || code == 206) ok++
+            val client = Regex("[?&]c=([A-Z_]+)").find(a)?.groupValues?.get(1)
+            println("[$id] 클라이언트: $client")
+            // 주소를 실제로 열어 봐요: 앞 1KB / 재생기처럼 범위 없이 / 중간(5MB 지점)부터 끝까지
+            fun probe(range: String?): Int {
+                val c = java.net.URL(a).openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("User-Agent", NewPipeDownloader.USER_AGENT)
+                if (range != null) c.setRequestProperty("Range", range)
+                val code = c.responseCode
+                if (code in 200..299) c.inputStream.use { s -> val b = ByteArray(65536); var n = 0; while (n < 262144) { val r = s.read(b); if (r < 0) break; n += r } }
+                c.disconnect()
+                return code
+            }
+            val head = probe("bytes=0-1023")
+            val full = probe(null)
+            val open = probe("bytes=0-")
+            val mid = probe("bytes=5000000-")
+            println("[$id] 응답: 앞부분 $head / 범위 없음 $full / bytes=0- $open / 중간부터 $mid")
+            if (listOf(head, full, open).all { it == 200 || it == 206 }) ok++
         } catch (e: Throwable) {
             println("[$id] 실패: ${e.javaClass.simpleName}: ${e.message}")
         }
