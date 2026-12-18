@@ -19,8 +19,8 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 25 / "4.2"). 기능을 내보낼 때마다 올려요.
-- PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.2.2). 둘을 같이 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 26 / "4.3"). 기능을 내보낼 때마다 올려요.
+- PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.2.3). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
   올라가 있는 APK와 인증서가 다르면 릴리스에 올리지 않아요. 사용자 PC 백업: `C:\Users\acehc\Documents\playlist-keystore\`.

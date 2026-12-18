@@ -120,13 +120,13 @@ object AudioCache {
                 return@repeat
             }
             for (u in urls.take(3)) {
-                for (chunk in listOf(CHUNK, SMALL_CHUNK)) {
+                for (chunk in listOf(CHUNK, SMALL_CHUNK, TINY_CHUNK)) {
                     try {
                         download(u, tmp, chunk)
                         return
                     } catch (e: StreamHttpException) {
                         last = e
-                        // 403이면 작은 조각으로 한 번 더, 그 밖의 코드는 다음 후보로
+                        // 403이면 더 작은 조각으로 다시, 그 밖의 코드는 다음 후보로
                         if (e.code != 403) break
                     }
                 }
@@ -144,6 +144,7 @@ object AudioCache {
     }
 
     private const val SMALL_CHUNK = 512L * 1024
+    private const val TINY_CHUNK = 128L * 1024
 
     private fun download(url: String, out: File, chunk: Long) {
         out.delete()

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,6 +113,7 @@ fun PlayerScreen(vm: MainViewModel) {
     var showStats by remember { mutableStateOf(false) }
     var showMix by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    var showFeatures by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf<Tool?>(null) }
     var standby by remember { mutableStateOf(false) }
     var tagId by remember { mutableStateOf<String?>(null) }
@@ -145,6 +147,25 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
         val openPlayer: () -> Unit = { scope.launch { expand.animateTo(1f, panelSpring) } }
+        // 기능 사전에서 고른 기능 열기
+        LaunchedEffect(FeatureNav.request) {
+            val r = FeatureNav.request ?: return@LaunchedEffect
+            FeatureNav.request = null
+            when {
+                r == "player" -> if (hasCurrent) openPlayer() else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
+                r == "queue" -> showQueue = true
+                r == "eq" -> showEq = true
+                r == "settings" -> showSettings = true
+                r == "stats" -> showStats = true
+                r == "mix" -> showMix = true
+                r == "tools" -> showTools = true
+                r == "standby" -> standby = true
+                r == "search" -> showSearch = true
+                r == "add" -> showAdd = true
+                r == "features" -> showFeatures = true
+                r.startsWith("tool:") -> runCatching { Tool.valueOf(r.removePrefix("tool:")) }.getOrNull()?.let { tool = it }
+            }
+        }
         val closePlayer: () -> Unit = { scope.launch { expand.animateTo(0f, panelSpring) } }
         LaunchedEffect(hasCurrent) { if (!hasCurrent) expand.snapTo(0f) }
 
@@ -318,6 +339,7 @@ fun PlayerScreen(vm: MainViewModel) {
     if (showQueue) QueueSheet(vm) { showQueue = false }
     if (showEq) EqualizerSheet { showEq = false }
     if (showSettings) SettingsSheet(vm) { showSettings = false }
+    if (showFeatures) FeaturesSheet { showFeatures = false }
     plMenuId?.let { pid ->
         PlaylistMenuSheet(
             vm, pid,
