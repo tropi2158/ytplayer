@@ -91,26 +91,71 @@ object AudioCache {
                 return c
             }
             val target = if (pinned) off else c
-            val stream = YtRepo.resolveAudioUrl(t.url, low)
             val tmp = File(target.parentFile, target.name + ".part")
-            download(stream, tmp)
+            try {
+                fetchWithRetry(t, low, tmp)
+            } catch (e: Exception) {
+                tmp.delete()
+                throw e
+            }
             remux(tmp, target)
             if (!pinned) trim()
             return target
         }
     }
 
-    private fun download(url: String, out: File) {
+    /**
+     * 유튜브가 가끔 특정 주소나 큰 조각 요청을 거부(403)해요. 그래서
+     * 주소 새로 뽑기(2번) × 다른 m4a 후보(최대 3개) × 조각 크기(2MB → 512KB) 순서로 다시 시도해요.
+     */
+    private fun fetchWithRetry(t: Track, low: Boolean, tmp: File) {
+        var last: Exception? = null
+        repeat(2) { round ->
+            val urls = try {
+                YtRepo.resolveAudioUrls(t.url, low)
+            } catch (e: NoM4aException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                return@repeat
+            }
+            for (u in urls.take(3)) {
+                for (chunk in listOf(CHUNK, SMALL_CHUNK)) {
+                    try {
+                        download(u, tmp, chunk)
+                        return
+                    } catch (e: StreamHttpException) {
+                        last = e
+                        // 403이면 작은 조각으로 한 번 더, 그 밖의 코드는 다음 후보로
+                        if (e.code != 403) break
+                    }
+                }
+            }
+            if (round == 0) Thread.sleep(600)
+        }
+        throw last ?: IOException("오디오를 받지 못했어요")
+    }
+
+    /** 실패한 받기가 남긴 조각 파일 정리 (앱 시작 때) */
+    fun cleanLeftovers() {
+        listOf(cacheDir, offlineDir).forEach { d ->
+            d.listFiles { f -> f.name.endsWith(".part") || f.name.endsWith(".mux") }?.forEach { it.delete() }
+        }
+    }
+
+    private const val SMALL_CHUNK = 512L * 1024
+
+    private fun download(url: String, out: File, chunk: Long) {
         out.delete()
         var start = 0L
         FileOutputStream(out).use { fos ->
             while (true) {
                 val req = Request.Builder().url(url)
                     .header("User-Agent", NewPipeDownloader.USER_AGENT)
-                    .header("Range", "bytes=$start-${start + CHUNK - 1}")
+                    .header("Range", "bytes=$start-${start + chunk - 1}")
                     .build()
                 Net.client.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("다운로드 실패 (${r.code})")
+                    if (!r.isSuccessful) throw StreamHttpException(r.code)
                     val body = r.body ?: throw IOException("빈 응답")
                     val bytes = body.byteStream().use { it.copyTo(fos) }
                     if (r.code == 200) return
@@ -480,17 +525,20 @@ class Engine(
         onTrackChanged?.invoke(item)
         loadSegments(item.track.url)
         loadJob = scope.launch {
+            var failure: Throwable? = null
             val file = try {
                 withContext(Dispatchers.IO) { AudioCache.ensure(item.track, prefs.getBoolean("low_quality", false)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failure = e
                 null
             }
             if (current !== item) return@launch
             if (file == null) {
                 isLoading = false
-                onError("이 곡을 불러오지 못했어요 (${item.track.title.take(20)})")
+                val why = failure?.let { playErrorReason(it) } ?: ""
+                onError("이 곡을 불러오지 못했어요 (${item.track.title.take(20)})" + if (why.isNotEmpty()) " · $why" else "")
                 return@launch
             }
             var begin = startPos

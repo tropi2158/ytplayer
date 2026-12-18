@@ -161,6 +161,7 @@ class AppState {
     init {
         favUrls = playlists.first { it.id == FAV_ID }.tracks.map { it.url }.toSet()
         AudioCache.limitBytes = cacheMb * 1024L * 1024L
+        scope.launch(Dispatchers.IO) { runCatching { AudioCache.cleanLeftovers() } }
         engine.onTrackChanged = { item -> onTrackChanged(item) }
         if (resumeEnabled) restoreSession()
         scope.launch {

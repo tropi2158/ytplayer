@@ -21,3 +21,23 @@ fun friendlyError(e: Throwable): String = when {
     e is IOException -> "네트워크 문제로 불러오지 못했어요"
     else -> "문제가 생겼어요 (${e.javaClass.simpleName})"
 }
+
+
+/** 재생 실패 이유를 짧은 문장으로 (원인 사슬을 따라가며 찾아요) */
+fun playErrorReason(e: Throwable): String {
+    var c: Throwable? = e
+    while (c != null) {
+        if (c is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            return when (c.responseCode) {
+                403 -> "유튜브가 오디오 받기를 거부했어요"
+                404, 410 -> "오디오 주소가 만료됐어요"
+                else -> "오디오를 받지 못했어요 (${c.responseCode})"
+            }
+        }
+        if (c is ExtractionException || c is ReCaptchaException || c is UnknownHostException || c is SocketTimeoutException) {
+            return friendlyError(c)
+        }
+        c = c.cause
+    }
+    return if (e is androidx.media3.common.PlaybackException) "재생 오류 (${e.errorCodeName})" else friendlyError(e)
+}

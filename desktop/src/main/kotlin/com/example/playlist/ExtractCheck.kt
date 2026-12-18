@@ -13,6 +13,25 @@ import kotlin.system.exitProcess
  */
 fun main(args: Array<String>) {
     NewPipe.init(NewPipeDownloader(), Localization("ko", "KR"), ContentCountry("KR"))
+    // --ensure: 앱의 실제 받기 경로(AudioCache.ensure, 재시도 포함)로 받아 봐요.
+    // 캐시는 LOCALAPPDATA 아래에 생기니, 시험할 땐 LOCALAPPDATA를 임시 폴더로 바꿔서 실행해요.
+    if (args.firstOrNull() == "--ensure") {
+        val list = args.drop(1)
+        var good = 0
+        for (id in list) {
+            val t = Track("https://www.youtube.com/watch?v=$id", id, "", null, 0)
+            val t0 = System.currentTimeMillis()
+            try {
+                val f = AudioCache.ensure(t, false)
+                println("[$id] 받기 성공 ${f.length() / 1024}KB (${System.currentTimeMillis() - t0}ms)")
+                good++
+            } catch (e: Throwable) {
+                println("[$id] 받기 실패: ${playErrorReason(e)} (${e.javaClass.simpleName}: ${e.message})")
+            }
+        }
+        println("결과: ${list.size}곡 중 ${good}곡 성공")
+        exitProcess(if (good == list.size) 0 else 1)
+    }
     val ids = args.toList().ifEmpty { listOf("dQw4w9WgXcQ", "jNQXAC9IVRw", "gdZLi9oWNZg") }
     var ok = 0
     for (id in ids) {

@@ -72,6 +72,9 @@ import java.util.concurrent.Executors
 internal class YtResolver(private val lowQuality: () -> Boolean = { false }) : ResolvingDataSource.Resolver {
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    /** 이 곡의 저장된 스트림 주소를 버려서, 다음 재생 때 새로 뽑게 해요 (403 등으로 실패했을 때) */
+    fun forget(key: String) { cache.remove(key) }
+
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val key = dataSpec.uri.toString()
         if (!(key.contains("youtube.com/watch") || key.contains("youtu.be/"))) return dataSpec
@@ -107,6 +110,9 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var exo: ExoPlayer? = null
     private var errorStreak = 0
+    private val resolver by lazy { YtResolver { prefs.getBoolean("low_quality", false) && isMetered() } }
+    /** 주소를 새로 뽑아 한 번 더 시도한 곡 (같은 곡을 계속 재시도하지 않게) */
+    private var retriedId: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
 
@@ -284,7 +290,7 @@ class PlaybackService : MediaSessionService() {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-        val upstream = ResolvingDataSource.Factory(http, YtResolver { prefs.getBoolean("low_quality", false) && isMetered() })
+        val upstream = ResolvingDataSource.Factory(http, resolver)
 
         // 자동 캐시(들은 곡 저장) <- 스트림 추출
         val autoFactory = CacheDataSource.Factory()
@@ -342,6 +348,7 @@ class PlaybackService : MediaSessionService() {
                 handler.removeCallbacks(tick)
                 if (isPlaying) {
                     errorStreak = 0
+                    retriedId = null
                     handler.postDelayed(saveTick, 10_000L)
                     lastTickAt = 0L
                     handler.post(tick)
@@ -432,6 +439,21 @@ class PlaybackService : MediaSessionService() {
 
             // 추출에 실패한 곡은 건너뛰기 (재생 중일 때만, 연속 5회 실패 시 중단)
             override fun onPlayerError(error: PlaybackException) {
+                val item = player.currentMediaItem
+                val id = item?.mediaId
+                // 1) 처음 실패한 곡은 주소를 새로 뽑아 같은 자리에서 한 번 더
+                if (item != null && id != retriedId) {
+                    retriedId = id
+                    resolver.forget(item.localConfiguration?.uri?.toString() ?: "")
+                    val pos = player.currentPosition
+                    player.prepare()
+                    player.seekTo(pos)
+                    if (player.playWhenReady) player.play()
+                    return
+                }
+                // 2) 그래도 안 되면 이유를 알려 주고 다음 곡으로
+                val title = item?.mediaMetadata?.title?.toString()?.take(20) ?: ""
+                PlaybackEvents.messages.tryEmit("이 곡을 불러오지 못했어요 ($title) · ${playErrorReason(error)}")
                 if (player.playWhenReady && ++errorStreak <= 5 && player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()
