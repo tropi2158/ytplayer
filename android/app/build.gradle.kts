@@ -16,12 +16,18 @@ android {
         versionName = "4.1"
     }
 
+    // 서명 키는 저장소에 넣지 않아요. CI는 GitHub Secrets에서 키 파일과 비밀번호를 받아요.
+    // 로컬에서 쓰려면 키를 app/playlist.keystore에 두고 환경 변수나 ~/.gradle/gradle.properties에 값을 넣어 주세요.
+    fun secret(name: String): String? = System.getenv(name) ?: (findProperty(name) as String?)
+    val ksFile = file("playlist.keystore")
+    val hasKey = ksFile.exists() && secret("ANDROID_KEYSTORE_PASSWORD") != null
+
     signingConfigs {
-        create("shared") {
-            storeFile = file("playlist.keystore")
-            storePassword = "playlist123"
-            keyAlias = "playlist"
-            keyPassword = "playlist123"
+        if (hasKey) create("shared") {
+            storeFile = ksFile
+            storePassword = secret("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = secret("ANDROID_KEY_ALIAS") ?: "playlist"
+            keyPassword = secret("ANDROID_KEY_PASSWORD") ?: secret("ANDROID_KEYSTORE_PASSWORD")
         }
     }
 
@@ -29,10 +35,11 @@ android {
         // 릴리스 빌드: 디버그 빌드보다 화면이 훨씬 부드럽게 돌아가요
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            if (hasKey) signingConfig = signingConfigs.getByName("shared")
         }
+        // 키가 없으면 디버그 빌드는 기본 디버그 키로 서명돼요 (기존 설치본 위에는 안 깔려요)
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("shared")
+            if (hasKey) signingConfig = signingConfigs.getByName("shared")
         }
     }
 

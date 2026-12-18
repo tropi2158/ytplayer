@@ -19,7 +19,33 @@ jobs:
         with:
           gradle-version: 8.9
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      # 서명 키는 저장소가 아니라 GitHub Secrets에 있어요
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "ANDROID_KEYSTORE_B64 시크릿이 없어요"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/playlist.keystore
       - run: cd android && gradle assembleRelease --no-daemon
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - run: rm -f android/app/playlist.keystore
+        if: always()
+      # 지금 올라가 있는 APK와 서명이 다르면 올리지 않아요 (기존 설치본 업데이트가 깨지지 않게)
+      - name: Check signing certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner
+          NEW=$("$SIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -m1 'SHA-256')
+          echo "새 APK: $NEW"
+          if gh release download latest -p Playlist.apk -O old.apk -R ${{ github.repository }}; then
+            OLD=$("$SIGNER" verify --print-certs old.apk | grep -m1 'SHA-256')
+            echo "기존 APK: $OLD"
+            if [ "${NEW#*: }" != "${OLD#*: }" ]; then echo "서명 인증서가 달라요. 올리지 않아요."; exit 1; fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Playlist
