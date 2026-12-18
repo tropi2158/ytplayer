@@ -313,9 +313,10 @@ fun HomeScreen(
                         color = if (vm.online) muted else MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "유튜브에서 찾기") }
+                    GlassIconButton(Icons.Default.Search, "유튜브에서 찾기", onSearch)
+                    Spacer(Modifier.width(10.dp))
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreHoriz, "더보기") }
+                        GlassIconButton(Icons.Default.MoreHoriz, "더보기", { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("새 플레이리스트") },

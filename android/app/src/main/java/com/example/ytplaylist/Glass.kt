@@ -64,6 +64,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -636,3 +639,17 @@ fun sheetColor(): Color {
 /** 배경 위에 얹는 옅은 판 색: 어두운 테마에선 흰빛, 밝은 테마에선 검은빛 */
 @Composable
 fun subtle(alpha: Float): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+
+/** iOS 27 상단 막대 버튼: 44dp 원형 유리 버튼, 기호 17~20dp (피그마 Toolbar-Top) */
+@Composable
+fun GlassIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp
+) {
+    GlassSurface(modifier = modifier.size(44.dp), shape = CircleShape, onClick = onClick) {
+        Icon(icon, desc, Modifier.size(iconSize).align(Alignment.Center))
+    }
+}

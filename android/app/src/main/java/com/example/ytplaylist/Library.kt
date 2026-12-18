@@ -70,11 +70,11 @@ fun PlaylistScreen(
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = bottomInset)) {
         // ----- 상단 막대 -----
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBackIosNew, "뒤로", Modifier.size(20.dp)) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
             Spacer(Modifier.weight(1f))
             Box {
-                IconButton(onClick = { sortOpen = true }) { Icon(Icons.Default.Sort, "정렬") }
+                GlassIconButton(Icons.Default.Sort, "정렬", { sortOpen = true })
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                     SORTS.forEachIndexed { i, label ->
                         DropdownMenuItem(
@@ -85,8 +85,9 @@ fun PlaylistScreen(
                     }
                 }
             }
+            Spacer(Modifier.width(10.dp))
             Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreHoriz, "메뉴") }
+                GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menuOpen = true })
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (pl.url.isNotBlank()) {
                         DropdownMenuItem(
