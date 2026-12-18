@@ -44,6 +44,13 @@ tasks.register<JavaExec>("extractCheck") {
     jvmArgs("-Dfile.encoding=UTF-8")
 }
 
+// 점검 프로그램을 실행 파일 묶음으로 (CI 아티팩트 → 로컬 PC에서 java -cp "probe/*" 로 실행)
+tasks.register<Sync>("probeDist") {
+    from(tasks.named("jar"))
+    from(configurations.named("runtimeClasspath"))
+    into(layout.buildDirectory.dir("probe"))
+}
+
 compose.desktop {
     application {
         mainClass = "com.example.playlist.MainKt"

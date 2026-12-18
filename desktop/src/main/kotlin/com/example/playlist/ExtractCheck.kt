@@ -34,6 +34,8 @@ fun main(args: Array<String>) {
                 c.disconnect()
                 return code
             }
+            val chunk = probe("bytes=0-2097151") // 앱이 실제로 받는 방식 (2MB 조각)
+            println("[$id] 2MB 조각: $chunk")
             val head = probe("bytes=0-1023")
             val full = probe(null)
             val open = probe("bytes=0-")

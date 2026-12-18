@@ -27,3 +27,12 @@ jobs:
       - name: Extract (${{ matrix.np }})
         shell: bash
         run: gradle extractCheck "-Pnp=${{ matrix.np }}" --no-daemon -q
+        continue-on-error: true
+      - name: Probe bundle (${{ matrix.np }})
+        shell: bash
+        run: gradle probeDist "-Pnp=${{ matrix.np }}" --no-daemon -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.np }}
+          path: desktop/build/probe
+          retention-days: 3
