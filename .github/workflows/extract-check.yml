@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, "fix/**"]
-    paths: ["desktop/build.gradle.kts", "android/app/build.gradle.kts", "**/NewPipeDownloader.kt", "**/YtRepo.kt", "**/Repo.kt", ".github/workflows/extract-check.yml"]
+    paths: ["desktop/build.gradle.kts", "android/app/build.gradle.kts", "**/NewPipeDownloader.kt", "**/YtRepo.kt", "**/Repo.kt", "**/ExtractCheck.kt", ".github/workflows/extract-check.yml"]
 jobs:
   check:
     runs-on: windows-latest
