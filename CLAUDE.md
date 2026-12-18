@@ -1,0 +1,57 @@
+# Playlist — 유튜브 플레이리스트를 음악 앱처럼 재생하는 플레이어
+
+사용자는 한국어로 소통해요. **답변·커밋 설명·앱 안의 문구는 모두 한국어**(부드러운 해요체)로 써 주세요.
+
+## 구성
+
+| 폴더 | 내용 | 빌드 |
+|---|---|---|
+| `android/` | 안드로이드 앱 (Kotlin, Jetpack Compose, Media3 ExoPlayer, NewPipeExtractor) | `.github/workflows/build.yml` |
+| `desktop/` | Windows PC 버전 (Compose Desktop + JavaFX 오디오) | `.github/workflows/desktop.yml` |
+
+- `main`에 push하면 바뀐 폴더에 맞는 워크플로가 자동으로 돌아요 (`android/**` → APK, `desktop/**` → PC).
+- 결과물은 GitHub Release로 올라가요. 사용자에게는 이 링크로 알려 주세요.
+  - APK: https://github.com/tropi2158/ytplayer/releases/download/latest/Playlist.apk
+  - PC 설치: https://github.com/tropi2158/ytplayer/releases/download/pc-latest/Playlist-PC-setup.exe
+  - PC 포터블: https://github.com/tropi2158/ytplayer/releases/download/pc-latest/Playlist-PC-portable.zip
+- 로컬 빌드: `cd android && ./gradlew assembleDebug` (Android SDK 필요), `cd desktop && ./gradlew run`.
+  로컬에 SDK가 없으면 push 후 `gh run watch`로 CI 결과를 확인하고, 실패하면 `gh run view <id> --log-failed | grep "e: file"`로 오류 줄만 뽑아 고쳐요.
+
+## 버전
+
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 24 / "4.1"). 기능을 내보낼 때마다 올려요.
+- PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.2.1). 둘을 같이 올려요.
+- 서명: `android/app/playlist.keystore` 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
+
+## 안드로이드 코드 지도 (`android/app/src/main/java/com/example/ytplaylist/`)
+
+- **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·메모·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
+- **화면**: `Home.kt`(그리드 홈, 자동 목록, 추천 줄), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
+- **디자인**: `Glass.kt`(앨범 아트 배경 `ArtBackground`, 리퀴드 글라스, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
+- **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`, `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`
+
+## 디자인 원칙 (사용자가 여러 번 조정해서 정해진 것)
+
+- 간결한 미니멀 UI, Apple Music 느낌. 홈에 이것저것 넣지 않기. 난잡해 보이면 싫어해요.
+- 배경은 앨범 썸네일 기반(홈은 더 어둡고 몽환적으로). 글꼴은 Pretendard, 자간 살짝 좁게.
+- 리퀴드 글라스는 은은하게만 (세게 하면 "별로"라는 반응이었어요).
+- 테두리·옅은 배경 색은 `Color.White.copy(...)` 대신 `subtle(alpha)`를 써야 밝은 테마에서도 보여요.
+- 빈 화면/오류/못 찾음은 `EmptyState(icon, title, desc)`로 통일.
+- 애니메이션은 역동적이고 이어지는 느낌(스프링, 스태거, 공유 전환).
+- 기존 UI를 크게 뜯어고치지 말고 다듬는 방향을 선호해요.
+
+## 자주 걸렸던 컴파일 함정
+
+- `Int * Dp`는 안 돼요 → `Dp * Int` 또는 `180.dp`처럼 상수로.
+- 전환 스펙의 `spring()`은 타입 추론이 실패하면 `spring<IntOffset>()`처럼 명시.
+- material3 실험 API(`ModalBottomSheet`, `PullToRefreshBox` 등)는 `@OptIn(ExperimentalMaterial3Api::class)` 필요.
+- `import androidx.compose.foundation.clickable` 같은 import 누락이 잦아요. 새 코드 넣으면 import부터 확인.
+- 최상위 함수 이름 중복 주의 (`videoIdOf`는 `Net.kt`에 있음). `NameDialog`는 `Sheets.kt`에 이미 있음.
+- 위젯(RemoteViews)에는 일반 `View`를 못 넣어요 → `FrameLayout` 등.
+- `delay`는 `kotlinx.coroutines.delay`로.
+
+## PC 버전 메모 (`desktop/src/main/kotlin/com/example/playlist/`)
+
+- 창은 `undecorated` + 자체 제목줄(`Main.kt`의 `AppTitleBar`, `ResizeEdges`). 창 맨 위 32dp는 끌기 영역이라 거기에 버튼을 두지 마세요.
+- 모바일에 기능을 넣으면 PC에도 맞춰 달라는 경우가 많아요(라디오, 제목 정리, 추천 줄, 비주얼라이저 등 이미 이식됨).
+- 실기기 테스트는 사용자가 해요. 확인 못 한 부분은 솔직하게 알려 주세요.

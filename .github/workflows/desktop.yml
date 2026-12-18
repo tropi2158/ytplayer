@@ -1,5 +1,9 @@
 name: Build PC (Windows exe)
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
 permissions:
   contents: write
 jobs:

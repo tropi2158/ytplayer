@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_shuffle_short">전체 셔플</string>
+    <string name="sc_shuffle_long">모든 플레이리스트 섞어 듣기</string>
+    <string name="sc_resume_short">이어 듣기</string>
+    <string name="sc_resume_long">마지막 곡 이어 듣기</string>
+    <string name="sc_search_short">검색</string>
+    <string name="sc_search_long">유튜브에서 찾기</string>
+    <string name="w_desc_player">지금 듣는 곡과 이전·재생·다음·좋아요 버튼</string>
+    <string name="w_desc_small">한 줄로 작게: 곡 이름과 재생·다음</string>
+    <string name="w_desc_art">앨범 아트를 크게, 구석에 재생 버튼</string>
+    <string name="w_desc_playlists">내 플레이리스트 4개, 누르면 섞어 듣기</string>
+</resources>

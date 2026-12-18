@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="resume"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_resume"
+        android:shortcutShortLabel="@string/sc_resume_short"
+        android:shortcutLongLabel="@string/sc_resume_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playlist://resume"
+            android:targetClass="com.example.ytplaylist.MainActivity"
+            android:targetPackage="com.example.ytplaylist" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shuffle"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_shuffle"
+        android:shortcutShortLabel="@string/sc_shuffle_short"
+        android:shortcutLongLabel="@string/sc_shuffle_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playlist://shuffle"
+            android:targetClass="com.example.ytplaylist.MainActivity"
+            android:targetPackage="com.example.ytplaylist" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_search"
+        android:shortcutShortLabel="@string/sc_search_short"
+        android:shortcutLongLabel="@string/sc_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playlist://search"
+            android:targetClass="com.example.ytplaylist.MainActivity"
+            android:targetPackage="com.example.ytplaylist" />
+    </shortcut>
+</shortcuts>
