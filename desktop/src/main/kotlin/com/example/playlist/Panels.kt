@@ -75,6 +75,7 @@ fun SidePanelContent(state: AppState, panel: Panel, trackMenu: (Track, String, I
         Panel.SEARCH -> PanelScaffold("유튜브에서 찾기", close) { SearchBody(state, trackMenu) }
         Panel.QUEUE -> PanelScaffold("재생 대기열", close) { QueueBody(state) }
         Panel.EQ -> PanelScaffold("이퀄라이저", close) { EqBody(state) }
+        Panel.FEATURES -> PanelScaffold("모든 기능", close) { FeaturesBody(state) }
         Panel.NONE -> {}
     }
 }
@@ -101,6 +102,9 @@ private fun ColumnScope.SearchBody(state: AppState, trackMenu: (Track, String, I
     Spacer(Modifier.height(6.dp))
     Text("누르면 바로 재생 · 오른쪽 클릭으로 좋아요·담기", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
+    // 기능도 함께 찾기 ("타이머", "단축키"처럼 적으면 앱 기능이 위에 떠요)
+    val feats = remember(text) { Features.match(text, 3) }
+    feats.forEach { f -> FeatureRow(f, { FeatureNav.open(state, f.open) }) }
     when {
         state.searching -> SkeletonList(Modifier.weight(1f))
         state.searchError != null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -322,6 +326,7 @@ private fun ColumnScope.SettingsBody(state: AppState) {
     val window = LocalWindow.current
     val clipboard = LocalClipboardManager.current
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AllFeaturesEntry(state)
         SectionTitle("화면")
         Text("테마", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

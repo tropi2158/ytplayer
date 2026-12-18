@@ -476,6 +476,12 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             Text("설정", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("묶음을 눌러 펼쳐요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
+            // 앱의 모든 기능을 한곳에서 찾기 (기능 사전)
+            FeatureRow(
+                Feature("", "모든 기능 둘러보기", "어디에 뭐가 있는지 한눈에 · 이름으로 찾기", "기능 ${Features.all.size}개", open = "features"),
+                { onDismiss(); FeatureNav.open("features") },
+                Modifier.background(subtle(0.06f), RoundedCornerShape(14.dp))
+            )
             SettingsGroup("화면", Icons.Default.Palette, "테마 · 색 · 글자 크기 · 스탠바이", initiallyOpen = true) {
                 Text("테마", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

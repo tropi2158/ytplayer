@@ -179,6 +179,7 @@ fun AppScreen(state: AppState) {
     var deleteId by remember { mutableStateOf<String?>(null) }
     var tagId by remember { mutableStateOf<String?>(null) }
     var showMix by remember { mutableStateOf(false) }
+    LaunchedEffect(FeatureNav.mixRequest) { if (FeatureNav.mixRequest > 0) showMix = true }
     val hasCurrent = e.current != null
 
     // ----- 오른쪽 클릭 메뉴 -----

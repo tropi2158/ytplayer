@@ -74,6 +74,9 @@ fun SearchSheet(vm: MainViewModel, onDismiss: () -> Unit, onTrackMenu: (Track, S
                 )
             }
             Spacer(Modifier.height(8.dp))
+            // 기능도 함께 찾기: "타이머", "가사 번역"처럼 적으면 앱 기능이 위에 떠요
+            val feats = remember(text) { Features.match(text, 3) }
+            feats.forEach { f -> FeatureRow(f, { onDismiss(); FeatureNav.open(f.open) }) }
             when {
                 vm.searching -> SkeletonList(Modifier.weight(1f))
                 vm.searchError != null -> Box(Modifier.weight(1f).fillMaxWidth()) {

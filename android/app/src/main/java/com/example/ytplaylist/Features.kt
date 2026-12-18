@@ -1,0 +1,219 @@
+package com.example.ytplaylist
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+
+/**
+ * 기능 사전: 앱의 모든 기능을 이름·설명·위치·찾을 말과 함께 한 곳에 모아 둬요.
+ * 검색 창(기능도 함께 찾기)과 '모든 기능 둘러보기'가 이 목록 하나를 같이 써요.
+ * open = FeatureNav 가 여는 곳 (null 이면 위치 안내만)
+ */
+data class Feature(
+    val group: String,
+    val name: String,
+    val desc: String,
+    val where: String,
+    val keys: String = "",
+    val open: String? = null
+)
+
+object Features {
+    val groups = listOf("재생", "재생 화면", "가사", "소리", "목록·검색", "도구", "자동으로", "화면·설정", "밖에서")
+
+    val all = listOf(
+        // 재생
+        Feature("재생", "대기열", "다음에 나올 곡 보기·순서 바꾸기", "미니 플레이어 → 대기열", "다음 곡 순서 큐", "queue"),
+        Feature("재생", "다음에 재생 / 대기열에 추가", "곡을 오른쪽으로 밀면 바로 다음, 왼쪽으로 밀면 맨 뒤에", "곡 줄을 옆으로 밀기", "스와이프 밀기 끼워넣기"),
+        Feature("재생", "섞어 듣기", "여러 플레이리스트를 골라 한꺼번에 섞어 재생", "홈 → 섞어 듣기", "믹스 셔플 여러 목록", "mix"),
+        Feature("재생", "수면 타이머", "정해진 시간이나 이 곡이 끝나면 멈춰요", "재생 화면 → 달 아이콘", "잠 자기 끄기 타이머", "player"),
+        Feature("재생", "두 번 탭 좋아요", "재생 화면 앨범 아트를 두 번 탭하면 좋아요", "재생 화면 앨범 아트", "하트 좋아요 즐겨찾기", "player"),
+        // 재생 화면 ⋯
+        Feature("재생 화면", "구간 반복", "A·B 지점을 찍어 그 부분만 반복", "재생 화면 ⋯ → 곡", "AB 반복 루프 연습", "player"),
+        Feature("재생 화면", "여기부터 시작", "긴 전주를 건너뛰도록 곡마다 시작 지점 저장", "재생 화면 ⋯ → 저장·공유", "전주 인트로 시작 지점", "player"),
+        Feature("재생 화면", "곡 메모", "곡마다 짧은 메모 남기기", "재생 화면 ⋯ → 곡", "노트 기록", "player"),
+        Feature("재생 화면", "가수 페이지", "이 가수의 다른 곡 모아 보기", "재생 화면 ⋯ → 곡", "아티스트", "player"),
+        Feature("재생 화면", "이 곡 라디오", "지금 곡과 비슷한 곡을 계속 이어 재생", "재생 화면 ⋯ → 저장·공유", "추천 비슷한 곡", "player"),
+        Feature("재생 화면", "대기열 저장", "지금 대기열을 새 플레이리스트로", "재생 화면 ⋯ → 저장·공유", "플레이리스트 만들기", "player"),
+        Feature("재생 화면", "링크 공유", "유튜브 링크를 다른 앱으로 보내기", "재생 화면 ⋯ → 저장·공유", "보내기 공유", "player"),
+        Feature("재생 화면", "곡 정보", "조회수·올린 날짜 등 자세한 정보", "재생 화면 ⋯ → 곡", "정보 상세", "player"),
+        // 가사
+        Feature("가사", "가사 보기", "곡에 맞춰 흐르는 가사", "재생 화면 → 가사", "노래 가사", "player"),
+        Feature("가사", "가사 번역·발음", "외국어 가사를 한국어로, 일본어는 발음도", "재생 화면 → 가사 → 번역", "번역 발음 일본어 영어", "player"),
+        Feature("가사", "가사 싱크 조절", "가사가 빠르거나 느리면 곡마다 맞추기", "재생 화면 → 가사", "싱크 타이밍 밀림", "player"),
+        Feature("가사", "가사 카드 공유", "가사 한 줄을 예쁜 카드 이미지로", "재생 화면 → 가사 줄 길게 누르기", "이미지 카드 인스타", "player"),
+        Feature("가사", "잠금화면 가사", "잠금화면 알림에 지금 가사 표시", "설정 → 가사·제목", "락스크린 알림", "settings"),
+        // 소리
+        Feature("소리", "이퀄라이저", "음역대별 소리 조절과 저음 강화", "재생 화면 ⋯ → 소리", "EQ 저음 베이스 음질", "eq"),
+        Feature("소리", "소리 효과", "공간감 등 소리 효과", "재생 화면 ⋯ → 소리", "효과 공간 리버브", "player"),
+        Feature("소리", "재생 속도", "빠르게·느리게 듣기", "재생 화면 ⋯ → 소리", "배속 속도", "player"),
+        Feature("소리", "음악 아닌 구간 건너뛰기", "뮤직비디오의 대사·광고 구간을 자동으로 넘겨요", "설정 → 재생", "스폰서 광고 건너뛰기 인트로", "settings"),
+        // 목록·검색
+        Feature("목록·검색", "유튜브에서 찾기", "곡 제목이나 가수로 검색", "홈 → 검색", "검색 찾기", "search"),
+        Feature("목록·검색", "플레이리스트 추가", "유튜브 플레이리스트 링크로 가져오기", "홈 → +", "가져오기 링크 추가", "add"),
+        Feature("목록·검색", "오프라인 저장", "플레이리스트를 받아 두고 인터넷 없이 듣기", "플레이리스트 화면 → 저장", "다운로드 오프라인 데이터"),
+        Feature("목록·검색", "당겨서 새로고침", "플레이리스트 화면을 아래로 당겨 새 곡 확인", "플레이리스트 화면", "새로고침 업데이트"),
+        Feature("목록·검색", "곡 담기 메뉴", "곡을 길게 누르면 다른 목록에 담기·빼기", "곡 줄 길게 누르기", "추가 담기 복사"),
+        Feature("목록·검색", "청취 통계", "많이 들은 곡과 시간", "홈 → 통계", "통계 기록 순위", "stats"),
+        // 도구
+        Feature("도구", "도구 모음", "집중 모드·결산·달력·퀴즈 등을 한곳에", "홈 → 도구", "도구", "tools"),
+        Feature("도구", "집중 모드", "뽀모도로 타이머 + 배경 소리", "도구 모음", "공부 집중 뽀모도로 백색소음", "tool:FOCUS"),
+        Feature("도구", "스탠바이 화면", "큰 시계와 앨범 아트 (충전 중에 좋아요)", "도구 모음", "시계 스탠바이 거치", "standby"),
+        Feature("도구", "나만의 결산", "많이 들은 곡·가수·시간", "도구 모음", "결산 랩업 연말", "tool:RECAP"),
+        Feature("도구", "청취 달력", "날마다 얼마나 들었는지", "도구 모음", "달력 캘린더 기록", "tool:CALENDAR"),
+        Feature("도구", "색으로 둘러보기", "앨범 색깔별로 골라 듣기", "도구 모음", "색깔 컬러", "tool:COLORS"),
+        Feature("도구", "인트로 퀴즈", "앞부분 듣고 제목 맞히기", "도구 모음", "퀴즈 게임 맞히기", "tool:QUIZ"),
+        Feature("도구", "저장 공간", "캐시·저장한 곡 정리", "도구 모음", "용량 캐시 삭제 정리", "tool:STORAGE"),
+        Feature("도구", "PC와 맞추기", "목록 옮기기 · PC에서 이어 듣기 링크", "도구 모음", "PC 컴퓨터 동기화 이어듣기 QR", "tool:SYNC"),
+        // 자동으로
+        Feature("자동으로", "똑똑한 셔플", "자주 넘긴 곡은 뒤로, 끝까지 듣는 곡은 앞으로", "설정 → 재생", "셔플 섞기 랜덤", "settings"),
+        Feature("자동으로", "분위기 이어 섞기", "소리 세기가 비슷한 곡끼리 이어지게 섞기", "설정 → 재생", "셔플 분위기", "settings"),
+        Feature("자동으로", "비슷한 곡 이어 재생", "목록이 끝나면 비슷한 곡을 계속", "설정 → 재생", "자동재생 추천", "settings"),
+        Feature("자동으로", "흔들어서 다음 곡", "폰을 흔들면 다음 곡으로", "설정 → 재생", "흔들기 쉐이크", "settings"),
+        Feature("자동으로", "이어 듣기", "앱을 다시 열면 듣던 곳부터", "설정 → 재생", "이어듣기 재개", "settings"),
+        Feature("자동으로", "다음 곡 미리 받기", "끊기지 않게 다음 곡을 미리 받아 둬요", "설정 → 저장", "미리 받기 캐시 버퍼", "settings"),
+        Feature("자동으로", "알람", "정한 시간에 플레이리스트로 깨워 줘요", "설정 → 알람", "알람 기상 아침", "settings"),
+        // 화면·설정
+        Feature("화면·설정", "테마·강조 색상", "밝게·어둡게, 포인트 색 바꾸기", "설정 → 화면", "다크 라이트 색상 테마", "settings"),
+        Feature("화면·설정", "리퀴드 글래스", "유리 효과 켜고 끄기", "설정 → 화면", "글래스 유리 효과", "settings"),
+        Feature("화면·설정", "글자 크기", "앱 글자 크게·작게", "설정 → 화면", "폰트 글씨 크기", "settings"),
+        Feature("화면·설정", "한 손 모드", "중요한 버튼을 아래쪽으로", "설정 → 화면", "한손 아래", "settings"),
+        Feature("화면·설정", "백업·가져오기", "목록과 설정을 파일로 내보내고 가져오기", "설정 → 백업", "백업 복원 내보내기", "settings"),
+        // 밖에서
+        Feature("밖에서", "홈 화면 위젯", "재생·앨범 아트·플레이리스트 위젯 4종", "폰 홈 화면 길게 누르기 → 위젯", "위젯"),
+        Feature("밖에서", "빠른 설정 타일", "알림창에서 바로 재생·정지", "알림창 빠른 설정 편집 → Playlist", "타일 퀵세팅 알림창"),
+        Feature("밖에서", "링크로 이어 듣기", "유튜브 링크를 이 앱으로 공유하면 바로 재생", "유튜브 앱 → 공유 → Playlist", "공유 링크 열기")
+    )
+
+    /** 검색어에 맞는 기능 (이름 > 찾을 말 > 설명 순으로 우선) */
+    fun match(q: String, limit: Int = 4): List<Feature> {
+        val t = q.trim().lowercase()
+        if (t.length < 2) return emptyList()
+        fun score(f: Feature): Int = when {
+            f.name.lowercase().contains(t) -> 3
+            f.keys.lowercase().split(' ').any { it.isNotEmpty() && (it.contains(t) || t.contains(it)) } -> 2
+            f.desc.lowercase().contains(t) -> 1
+            else -> 0
+        }
+        return all.map { it to score(it) }.filter { it.second > 0 }.sortedByDescending { it.second }.take(limit).map { it.first }
+    }
+}
+
+/** 기능 열기 요청 (MainActivity 가 받아서 해당 화면을 열어요) */
+object FeatureNav {
+    var request by mutableStateOf<String?>(null)
+    fun open(key: String?) { if (key != null) request = key }
+}
+
+@Composable
+fun FeatureRow(f: Feature, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.AutoAwesome, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(f.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+            Text(f.where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
+        }
+        if (f.open != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
+    }
+}
+
+/** 설정 맨 위 '모든 기능 둘러보기': 묶음별 전체 목록 + 기능 이름으로 찾기 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FeaturesSheet(onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var q by remember { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
+            Text("모든 기능", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("누르면 바로 열려요. 화살표가 없는 건 적힌 곳에서 쓸 수 있어요", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(subtle(0.07f))) {
+                TextField(
+                    value = q,
+                    onValueChange = { q = it },
+                    placeholder = { Text("하고 싶은 걸 적어 보세요 (예: 타이머, 가사 번역)") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, "지우기") } },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            val list = if (q.isBlank()) null else Features.match(q, 30)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (list != null) {
+                    if (list.isEmpty()) item {
+                        Text("찾는 기능이 없어요. 다른 말로 적어 보세요", Modifier.padding(12.dp), color = subtle(0.6f))
+                    }
+                    items(list, key = { "q" + it.name }) { f -> FeatureRow(f, { onDismiss(); FeatureNav.open(f.open) }) }
+                } else {
+                    Features.groups.forEach { g ->
+                        item(key = "g$g") {
+                            Text(g, Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = subtle(0.6f))
+                        }
+                        items(Features.all.filter { it.group == g }, key = { it.group + it.name }) { f ->
+                            FeatureRow(f, { onDismiss(); FeatureNav.open(f.open) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

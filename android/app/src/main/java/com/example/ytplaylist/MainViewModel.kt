@@ -79,7 +79,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts = _toasts.asSharedFlow()
-    private fun toast(m: String) { _toasts.tryEmit(m) }
+    fun toast(m: String) { _toasts.tryEmit(m) }
 
     // ================= 재생 상태 =================
     var currentIndex by mutableIntStateOf(-1)

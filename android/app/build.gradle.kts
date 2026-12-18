@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.ytplaylist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "4.2"
+        versionCode = 26
+        versionName = "4.3"
     }
 
     // 서명 키는 저장소에 넣지 않아요. CI는 GitHub Secrets에서 키 파일과 비밀번호를 받아요.
@@ -58,7 +58,7 @@ android {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.0.4")
 
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")

@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.example.playlist"
-version = "1.2.2"
+version = "1.2.3"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -15,7 +15,8 @@ dependencies {
     implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
 
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    // -Pnp=v0.26.5 처럼 바꿔 넣으면 다른 버전으로 점검할 수 있어요 (extractCheck 용)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:${findProperty("np") ?: "v0.27.1"}")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.json:json:20240303")
 
@@ -35,6 +36,21 @@ kotlin {
     jvmToolchain(17)
 }
 
+// 실제 유튜브에서 오디오 주소를 뽑아 보는 점검 (.github/workflows/extract-check.yml)
+tasks.register<JavaExec>("extractCheck") {
+    group = "verification"
+    mainClass.set("com.example.playlist.ExtractCheckKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    jvmArgs("-Dfile.encoding=UTF-8")
+}
+
+// 점검 프로그램을 실행 파일 묶음으로 (CI 아티팩트 → 로컬 PC에서 java -cp "probe/*" 로 실행)
+tasks.register<Sync>("probeDist") {
+    from(tasks.named("jar"))
+    from(configurations.named("runtimeClasspath"))
+    into(layout.buildDirectory.dir("probe"))
+}
+
 compose.desktop {
     application {
         mainClass = "com.example.playlist.MainKt"
@@ -42,7 +58,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Playlist"
-            packageVersion = "1.2.2"
+            packageVersion = "1.2.3"
             description = "YouTube playlist music player"
             vendor = "tropicalgd2158"
             includeAllModules = true

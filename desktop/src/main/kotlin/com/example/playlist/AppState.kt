@@ -24,7 +24,7 @@ import java.io.File
 import java.util.Calendar
 import kotlin.random.Random
 
-enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ }
+enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ, FEATURES }
 
 /** 앱 전체 상태 (안드로이드 ViewModel을 PC용으로 옮긴 것) */
 class AppState {
@@ -161,6 +161,7 @@ class AppState {
     init {
         favUrls = playlists.first { it.id == FAV_ID }.tracks.map { it.url }.toSet()
         AudioCache.limitBytes = cacheMb * 1024L * 1024L
+        scope.launch(Dispatchers.IO) { runCatching { AudioCache.cleanLeftovers() } }
         engine.onTrackChanged = { item -> onTrackChanged(item) }
         if (resumeEnabled) restoreSession()
         scope.launch {

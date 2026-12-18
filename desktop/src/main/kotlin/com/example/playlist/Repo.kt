@@ -115,15 +115,35 @@ object YtRepo {
     }
 
     /** 영상 URL -> m4a 오디오 주소 (PC 재생기는 m4a만 재생 가능) */
-    fun resolveAudioUrl(videoUrl: String, low: Boolean = false): String {
+    fun resolveAudioUrl(videoUrl: String, low: Boolean = false): String = resolveAudioUrls(videoUrl, low).first()
+
+    /** 받을 수 있는 m4a 주소 후보 전부 (원하는 음질 순서). 하나가 막히면 다음 것을 써요 */
+    fun resolveAudioUrls(videoUrl: String, low: Boolean = false): List<String> {
         val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
         val m4a = info.audioStreams.filter {
             it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.format == MediaFormat.M4A
         }
-        val best = (if (low) m4a.minByOrNull { it.averageBitrate } else m4a.maxByOrNull { it.averageBitrate })
-            ?: throw IOException("재생할 수 있는 m4a 오디오가 없어요")
-        return best.content
+        if (m4a.isEmpty()) throw NoM4aException()
+        return (if (low) m4a.sortedBy { it.averageBitrate } else m4a.sortedByDescending { it.averageBitrate })
+            .map { it.content }.distinct()
     }
+}
+
+/** PC 재생기는 m4a만 재생할 수 있어요 */
+class NoM4aException : IOException("이 곡은 PC에서 재생할 수 있는 형식(m4a)이 없어요")
+
+/** 오디오 받기를 유튜브가 거부했을 때 (403 등) */
+class StreamHttpException(val code: Int) : IOException("오디오 받기 실패 ($code)")
+
+/** 재생 실패 이유를 짧은 문장으로 */
+fun playErrorReason(e: Throwable): String = when (e) {
+    is NoM4aException -> e.message ?: ""
+    is StreamHttpException -> when (e.code) {
+        403 -> "유튜브가 오디오 받기를 거부했어요"
+        404, 410 -> "오디오 주소가 만료됐어요"
+        else -> "오디오를 받지 못했어요 (${e.code})"
+    }
+    else -> friendlyError(e)
 }
 
 
