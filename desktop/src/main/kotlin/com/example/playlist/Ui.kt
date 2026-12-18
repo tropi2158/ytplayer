@@ -51,6 +51,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -241,20 +245,12 @@ fun GlassSurface(
         tint != null -> tint.copy(alpha = 0.22f + lift) to tint.copy(alpha = 0.22f + lift)
         strong && dark -> Color(0xFF161618).copy(alpha = 0.92f) to Color(0xFF161618).copy(alpha = 0.92f)
         strong -> Color.White.copy(alpha = 0.92f) to Color.White.copy(alpha = 0.92f)
-        dark -> Color.White.copy(alpha = 0.07f + lift) to Color.White.copy(alpha = 0.07f + lift)
+        // 피그마 Liquid Glass: 흰빛 대신 중간 회색(#545454)
+        dark -> Color(0xFF545454).copy(alpha = 0.16f + lift) to Color(0xFF545454).copy(alpha = 0.16f + lift)
         else -> Color.Black.copy(alpha = 0.05f + lift) to Color.Black.copy(alpha = 0.05f + lift)
     }
     val aTop = animateColorAsState(top, tween(220), label = "gt")
     val aBot = animateColorAsState(bot, tween(220), label = "gb")
-    val border: Brush = remember(glass, dark) {
-        if (glass) Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
-                Color.White.copy(alpha = if (dark) 0.02f else 0.08f),
-                Color.White.copy(alpha = 0f)
-            )
-        ) else SolidColor(Color.Transparent)
-    }
     val scale = animateFloatAsState(
         if (pressed && clickable) pressScale else 1f,
         spring(dampingRatio = 0.45f, stiffness = 520f), label = "press"
@@ -267,8 +263,10 @@ fun GlassSurface(
                 scaleY = scale.value
             }
             .clip(shape)
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(aTop.value, aBot.value))) }
-            .then(if (glass && strong) Modifier.border(0.7.dp, Color.White.copy(alpha = if (dark) 0.06f else 0.3f), shape) else Modifier)
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(aTop.value, aBot.value)))
+                if (glass) glassRim(shape.createOutline(size, layoutDirection, this), dark, soft = strong)
+            }
             .then(
                 if (clickable) Modifier
                     .pointerHoverIcon(PointerIcon.Hand)
@@ -283,6 +281,22 @@ fun GlassSurface(
         contentAlignment = Alignment.Center,
         content = content
     )
+}
+
+/**
+ * 유리 가장자리 (모바일 Glass.kt 의 glassRim 과 같은 값).
+ * 잘린 모양 안에서 그리므로 선은 안쪽 절반만 보여요. soft = 불투명한 판용 (옅게)
+ */
+private fun DrawScope.glassRim(outline: Outline, dark: Boolean, soft: Boolean) {
+    if (size.width < 2f || size.height < 2f) return
+    val k = if (soft) 0.45f else 1f
+    val px = density
+    val shade = if (dark) 0.16f else 0.06f
+    drawOutline(outline, Color.Black.copy(alpha = shade * 0.5f * k), style = Stroke(width = 8f * px))
+    drawOutline(outline, Color.Black.copy(alpha = shade * k), style = Stroke(width = 3.5f * px))
+    val hi = if (dark) 0.10f else 0.35f
+    drawOutline(outline, Color.White.copy(alpha = hi * k), style = Stroke(width = 3f * px))
+    drawOutline(outline, Color.White.copy(alpha = (if (dark) 0.26f else 0.6f) * k), style = Stroke(width = 1.6f * px))
 }
 
 /** 몽환적인 커버 색 그라데이션 배경 (그리기 단계에서만 움직임) */

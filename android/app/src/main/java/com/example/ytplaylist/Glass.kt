@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawOutline
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
@@ -292,7 +295,8 @@ fun GlassSurface(
             tint != null -> tint to (if (dark) 0.30f else 0.26f)
             strong && dark -> Color.Black to 0.38f
             strong -> Color.White to 0.55f
-            dark -> Color.White to 0.07f
+            // 피그마 Liquid Glass: 흰빛 대신 중간 회색(#545454)을 10%만
+            dark -> Color(0xFF545454) to 0.10f
             else -> Color.White to 0.28f
         }
         val aTint = animateColorAsState(tc.copy(alpha = ta), tween(360), label = "glassTint")
@@ -306,12 +310,13 @@ fun GlassSurface(
             when {
                 !bd.detailed -> 0f
                 strong -> 12.dp.toPx()
-                else -> 4.dp.toPx()
+                else -> 6.dp.toPx()
             }
         }
         val pad = refAmt * 1.6f + blur * 2.5f + with(density) { 2.dp.toPx() }
         val rim = with(density) { 1.4.dp.toPx() }
-        val hl = if (dark) (if (strong) 0.42f else 0.6f) else 0.7f
+        // 테두리는 glassRim 이 따로 그려서, 셰이더 반사광은 조금 낮췄어요
+        val hl = if (dark) (if (strong) 0.34f else 0.45f) else 0.6f
         val sat = if (strong) 1.12f else 1.25f
         val bright = if (dark) 1.05f else 1.06f
 
@@ -353,6 +358,7 @@ fun GlassSurface(
                     }
                     selfLayer.renderEffect = eff
                     clipPath(clipShape) { translate(-pad, -pad) { drawLayer(selfLayer) } }
+                    glassRim(outline, dark, soft = false)
                 }
                 .then(clickMod),
             contentAlignment = Alignment.Center
@@ -377,21 +383,15 @@ fun GlassSurface(
     }
     val aTop = animateColorAsState(top, tween(360), label = "glassTop")
     val aBot = animateColorAsState(bot, tween(360), label = "glassBot")
-    val border: Brush = remember(glass, dark) {
-        if (glass) Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
-                Color.White.copy(alpha = if (dark) 0.02f else 0.08f),
-                Color.White.copy(alpha = 0f)
-            )
-        ) else SolidColor(Color.Transparent)
-    }
-
     Box(
         modifier = modifier
             .then(pressMod)
             .clip(shape)
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(aTop.value, aBot.value))) }
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(aTop.value, aBot.value)))
+                // 시트 안처럼 납작한 판에도 테두리만 아주 옅게
+                if (glass) glassRim(shape.createOutline(size, layoutDirection, this), dark, soft = true)
+            }
             .then(clickMod),
         contentAlignment = Alignment.Center
     ) {
@@ -600,6 +600,28 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
             }
         )
     }
+}
+
+
+/**
+ * 유리 가장자리 (피그마 'iOS 26 Liquid Glass' 층 구조를 은은하게 옮김).
+ * 이미 모양대로 잘린 상태에서 그리므로 선은 안쪽 절반만 보여요.
+ * 1) 안쪽 어두운 띠: 검정 테두리를 흐려 곱하기 → 두께감
+ * 2) 밝은 테두리: 흰 선 두 겹(진한 가는 선 + 옅은 넓은 선) → 유리 모서리
+ * soft = 시트 안처럼 납작한 판용 (훨씬 옅게)
+ */
+private fun DrawScope.glassRim(outline: Outline, dark: Boolean, soft: Boolean) {
+    if (size.width < 2f || size.height < 2f) return
+    val k = if (soft) 0.45f else 1f
+    val px = density
+    // 1) 안쪽 그림자: 넓고 옅은 선 위에 좁고 조금 진한 선 (흐림 4px 흉내)
+    val shade = if (dark) 0.16f else 0.06f
+    drawOutline(outline, Color.Black.copy(alpha = shade * 0.5f * k), style = Stroke(width = 8f * px))
+    drawOutline(outline, Color.Black.copy(alpha = shade * k), style = Stroke(width = 3.5f * px))
+    // 2) 밝은 테두리: 넓고 옅은 빛 + 가는 선
+    val hi = if (dark) 0.10f else 0.35f
+    drawOutline(outline, Color.White.copy(alpha = hi * k), style = Stroke(width = 3f * px))
+    drawOutline(outline, Color.White.copy(alpha = (if (dark) 0.26f else 0.6f) * k), style = Stroke(width = 1.6f * px))
 }
 
 
