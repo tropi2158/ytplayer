@@ -25,4 +25,5 @@ jobs:
         with:
           gradle-version: 8.10.2
       - name: Extract (${{ matrix.np }})
-        run: gradle extractCheck -Pnp=${{ matrix.np }} --no-daemon -q
+        shell: bash
+        run: gradle extractCheck "-Pnp=${{ matrix.np }}" --no-daemon -q
