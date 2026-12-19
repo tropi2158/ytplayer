@@ -3,12 +3,21 @@
 set -u
 mkdir -p shots
 PKG=com.example.ytplaylist
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "shots/$1.png"; }
+BAD=0
+# 찍기 전에 우리 앱이 맨 앞인지 확인해요. 다른 창(예: 런처 응답 없음)이 가리면 사진이 쓸모없으니 실패로 알려요
+shot() {
+  sleep "${2:-2}"
+  local focus; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus)
+  case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
+  adb exec-out screencap -p > "shots/$1.png"
+}
 tap() { adb shell input tap "$1" "$2"; }
 
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb shell cmd uimode night yes
+# 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 아래에서 로그로 확인)
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 shot 00-onboarding 6
@@ -42,4 +51,6 @@ tap 735 $BAR; shot 11-light-settings
 # 앱이 죽었으면 실패로 알려요
 adb logcat -d -s AndroidRuntime:E > shots/crash.txt
 if grep -q "FATAL EXCEPTION" shots/crash.txt; then cat shots/crash.txt; exit 1; fi
-adb shell pidof $PKG
+adb logcat -d -s ActivityManager:E | grep -A3 "ANR in $PKG" > shots/anr.txt && { cat shots/anr.txt; exit 1; }
+adb shell pidof $PKG || exit 1
+exit $BAD
