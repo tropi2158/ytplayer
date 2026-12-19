@@ -154,8 +154,8 @@ fun PlaylistScreen(
                             onClick = { menuOpen = false; onRename() }
                         )
                         DropdownMenuItem(
-                            text = { Text("삭제") },
-                            leadingIcon = { Icon(Icons.Default.Delete, null) },
+                            text = { Text("삭제", color = IosRed) },
+                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = IosRed) },
                             onClick = { menuOpen = false; onDelete() }
                         )
                     }
@@ -281,9 +281,10 @@ fun PlaylistScreen(
                     if (pl.tracks.size > 8) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(subtle(0.07f))
-                                .padding(horizontal = 12.dp),
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(iosFill())
+                                .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = muted)
@@ -366,10 +367,11 @@ fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Str
     Row(
         modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .clip(RoundedCornerShape(12.dp))
-            .background(subtle(0.10f))
+            .heightIn(min = 50.dp)
+            .clip(CircleShape)
+            .background(iosFill())
             .clickable(interactionSource = src, indication = null) { tick(); onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {

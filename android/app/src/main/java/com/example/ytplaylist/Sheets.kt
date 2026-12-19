@@ -420,11 +420,11 @@ private fun SettingsGroup(
     val cs = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(cs.onSurface.copy(alpha = 0.05f))
+            .clip(RoundedCornerShape(26.dp))
+            .background(subtle(0.08f))
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = cs.primary)
@@ -450,8 +450,7 @@ private fun SettingsGroup(
 }
 
 @Composable
-fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     val dynamicOn = vm.dynamicColor && dynamicAvailable
     val glass = LocalGlass.current
@@ -464,31 +463,18 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
         if (u != null) vm.importFrom(u)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        containerColor = sheetColor()
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text("설정", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("묶음을 눌러 펼쳐요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
+    TabPage("설정", bottomInset) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // 앱의 모든 기능을 한곳에서 찾기 (기능 사전)
-            FeatureRow(
-                Feature("", "모든 기능 둘러보기", "어디에 뭐가 있는지 한눈에 · 이름으로 찾기", "기능 ${Features.all.size}개", open = "features"),
-                { onDismiss(); FeatureNav.open("features") },
-                Modifier.background(subtle(0.06f), RoundedCornerShape(14.dp))
-            )
-            SettingsGroup("화면", Icons.Default.Palette, "테마 · 색 · 글자 크기 · 스탠바이", initiallyOpen = true) {
+            InsetGroup(Modifier.padding(vertical = 4.dp)) {
+                InsetRow(
+                    Icons.Default.AutoAwesome, "모든 기능 둘러보기",
+                    "어디에 뭐가 있는지 한눈에 · 기능 ${Features.all.size}개", divider = false
+                ) { FeatureNav.open("features") }
+            }
+            SettingsGroup("화면", Icons.Default.Palette, "테마 · 색 · 글자 크기 · 스탠바이") {
                 Text("테마", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("시스템", "라이트", "다크", "시간 예약").forEachIndexed { i, label ->
-                        FilterChip(selected = vm.themeMode == i, onClick = { tick(); vm.updateThemeMode(i) }, label = { Text(label) })
-                    }
-                }
+                Segmented(listOf("시스템", "라이트", "다크", "시간 예약"), vm.themeMode, { tick(); vm.updateThemeMode(it) })
                 if (vm.themeMode == 3) {
                     HourStepper("다크 모드 시작", vm.nightStart) { vm.updateNight(it, vm.nightEnd) }
                     HourStepper("다크 모드 끝", vm.nightEnd) { vm.updateNight(vm.nightStart, it) }
@@ -534,11 +520,8 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
                 SwitchRow("리퀴드 글래스", "반투명 유리 질감과 앨범 아트 배경", vm.glass, vm::updateGlass)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.9f to "작게", 1f to "보통", 1.15f to "크게", 1.3f to "아주 크게").forEach { (v, label) ->
-                        FilterChip(selected = vm.fontScale == v, onClick = { tick(); vm.updateFontScale(v) }, label = { Text(label) })
-                    }
-                }
+                val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
+                Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(vm.fontScale), { tick(); vm.updateFontScale(scales[it]) })
                 SwitchRow("한 손 모드", "플레이리스트 선택과 재생 버튼을 화면 아래쪽으로 내려요", vm.oneHand, vm::updateOneHand)
                 SwitchRow("진동 반응", "버튼을 누르거나 밀 때 가볍게 진동해요", vm.haptics, vm::updateHaptics)
                 SwitchRow(
@@ -565,11 +548,8 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "끄기", 2000 to "2초", 4000 to "4초", 6000 to "6초", 8000 to "8초", 12000 to "12초").forEach { (v, label) ->
-                        FilterChip(selected = vm.fadeMs == v, onClick = { tick(); vm.updateFadeMs(v) }, label = { Text(label) })
-                    }
-                }
+                val fades = listOf(0, 2000, 4000, 6000, 8000, 12000)
+                Segmented(fades.map { if (it == 0) "끄기" else "${it / 1000}초" }, fades.indexOf(vm.fadeMs), { tick(); vm.updateFadeMs(fades[it]) })
                 SwitchRow(
                     "음악 아닌 구간 건너뛰기",
                     "뮤직비디오의 인트로 대사, 아웃트로 같은 부분을 SponsorBlock 데이터로 찾아 넘겨요",
@@ -631,15 +611,11 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     vm.autoSaveFav, vm::updateAutoSaveFav
                 )
                 Text("자동 캐시 크기", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(512, 1024, 2048, 5120).forEach { m ->
-                        FilterChip(
-                            selected = vm.cacheMb == m,
-                            onClick = { tick(); vm.updateCacheMb(m) },
-                            label = { Text(if (m >= 1024) "${m / 1024}GB" else "${m}MB") }
-                        )
-                    }
-                }
+                val sizes = listOf(512, 1024, 2048, 5120)
+                Segmented(
+                    sizes.map { if (it >= 1024) "${it / 1024}GB" else "${it}MB" },
+                    sizes.indexOf(vm.cacheMb), { tick(); vm.updateCacheMb(sizes[it]) }
+                )
                 Text(
                     "자동 캐시 ${mb(vm.cacheBytes)} 사용 중 · 한 번 끝까지 들은 곡은 인터넷 없이 재생돼요. 꽉 차면 오래된 곡부터 지워져요",
                     style = MaterialTheme.typography.bodySmall,
@@ -758,7 +734,7 @@ fun SettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
 
                 TextButton(onClick = { vm.clearRecent() }) { Text("최근 들은 곡 기록 지우기") }
-                TextButton(onClick = { vm.showOnboardingAgain(); onDismiss() }) { Text("사용법 안내 다시 보기") }
+                TextButton(onClick = { vm.showOnboardingAgain() }) { Text("사용법 안내 다시 보기") }
             }
             Spacer(Modifier.height(24.dp))
         }

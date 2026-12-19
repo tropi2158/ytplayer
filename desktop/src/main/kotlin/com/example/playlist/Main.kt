@@ -336,7 +336,7 @@ fun AppScreen(state: AppState) {
             if (state.panel != Panel.NONE) last = state.panel
             GlassSurface(
                 Modifier.fillMaxHeight().width(460.dp).padding(12.dp),
-                shape = RoundedCornerShape(28.dp), strong = true
+                shape = RoundedCornerShape(38.dp), strong = true
             ) {
                 AnimatedContent(targetState = last, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "panel") { p ->
                     SidePanelContent(state, p, trackMenu)
@@ -362,7 +362,7 @@ fun AppScreen(state: AppState) {
                 onDismissRequest = { deleteId = null },
                 title = { Text("플레이리스트 삭제") },
                 text = { Text("'${p.name}'을(를) 목록에서 삭제할까요? (유튜브의 원본은 그대로예요)") },
-                confirmButton = { TextButton(onClick = { state.deletePlaylist(did); deleteId = null }) { Text("삭제") } },
+                confirmButton = { TextButton(onClick = { state.deletePlaylist(did); deleteId = null }, destructive = true) { Text("삭제") } },
                 dismissButton = { TextButton(onClick = { deleteId = null }) { Text("취소") } }
             )
         }

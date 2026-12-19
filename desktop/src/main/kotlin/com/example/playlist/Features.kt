@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,7 +138,6 @@ fun ColumnScope.FeaturesBody(state: AppState) {
         placeholder = { Text("하고 싶은 걸 적어 보세요 (예: 타이머, 단축키)") },
         leadingIcon = { Icon(Icons.Default.Search, null) },
         singleLine = true,
-        shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth()
     )
     Spacer(Modifier.height(6.dp))

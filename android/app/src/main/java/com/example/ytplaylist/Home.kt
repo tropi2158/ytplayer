@@ -270,12 +270,8 @@ fun HomeScreen(
     onOpen: (String) -> Unit,
     onPlaylistMenu: (String) -> Unit,
     onAdd: () -> Unit,
-    onSettings: () -> Unit,
-    onSearch: () -> Unit,
-    onStats: () -> Unit,
     onMix: () -> Unit,
-    onTrackMenu: (Track) -> Unit = {},
-    onTools: () -> Unit = {}
+    onTrackMenu: (Track) -> Unit = {}
 ) {
     LaunchedEffect(vm.playingUrl, vm.online) {
         delay(1200)
@@ -313,8 +309,6 @@ fun HomeScreen(
                         color = if (vm.online) muted else MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f)
                     )
-                    GlassIconButton(Icons.Default.Search, "유튜브에서 찾기", onSearch)
-                    Spacer(Modifier.width(10.dp))
                     Box {
                         GlassIconButton(Icons.Default.MoreHoriz, "더보기", { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -324,33 +318,14 @@ fun HomeScreen(
                                 onClick = { menu = false; onAdd() }
                             )
                             DropdownMenuItem(
-                                text = { Text("도구 모음") },
-                                leadingIcon = { Icon(Icons.Default.Apps, null) },
-                                onClick = { menu = false; onTools() }
-                            )
-                            DropdownMenuItem(
                                 text = { Text("모두 섞어 듣기") },
                                 leadingIcon = { Icon(Icons.Default.Shuffle, null) },
                                 onClick = { menu = false; onMix() }
                             )
-                            DropdownMenuItem(
-                                text = { Text("청취 통계") },
-                                leadingIcon = { Icon(Icons.Default.BarChart, null) },
-                                onClick = { menu = false; onStats() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("설정") },
-                                leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                onClick = { menu = false; onSettings() }
-                            )
                         }
                     }
                 }
-                Text(
-                    "Playlist",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                LargeTitle("Playlist")
                 Spacer(Modifier.height(4.dp))
                 QuietMessage(muted)
                 if (tags.isNotEmpty()) {

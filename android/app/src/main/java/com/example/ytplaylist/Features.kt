@@ -26,10 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,7 +62,7 @@ object Features {
         // 재생
         Feature("재생", "대기열", "다음에 나올 곡 보기·순서 바꾸기", "미니 플레이어 → 대기열", "다음 곡 순서 큐", "queue"),
         Feature("재생", "다음에 재생 / 대기열에 추가", "곡을 오른쪽으로 밀면 바로 다음, 왼쪽으로 밀면 맨 뒤에", "곡 줄을 옆으로 밀기", "스와이프 밀기 끼워넣기"),
-        Feature("재생", "섞어 듣기", "여러 플레이리스트를 골라 한꺼번에 섞어 재생", "홈 → 섞어 듣기", "믹스 셔플 여러 목록", "mix"),
+        Feature("재생", "섞어 듣기", "여러 플레이리스트를 골라 한꺼번에 섞어 재생", "홈 ⋯ → 모두 섞어 듣기", "믹스 셔플 여러 목록", "mix"),
         Feature("재생", "수면 타이머", "정해진 시간이나 이 곡이 끝나면 멈춰요", "재생 화면 → 달 아이콘", "잠 자기 끄기 타이머", "player"),
         Feature("재생", "두 번 탭 좋아요", "재생 화면 앨범 아트를 두 번 탭하면 좋아요", "재생 화면 앨범 아트", "하트 좋아요 즐겨찾기", "player"),
         // 재생 화면 ⋯
@@ -89,14 +86,14 @@ object Features {
         Feature("소리", "재생 속도", "빠르게·느리게 듣기", "재생 화면 ⋯ → 소리", "배속 속도", "player"),
         Feature("소리", "음악 아닌 구간 건너뛰기", "뮤직비디오의 대사·광고 구간을 자동으로 넘겨요", "설정 → 재생", "스폰서 광고 건너뛰기 인트로", "settings"),
         // 목록·검색
-        Feature("목록·검색", "유튜브에서 찾기", "곡 제목이나 가수로 검색", "홈 → 검색", "검색 찾기", "search"),
-        Feature("목록·검색", "플레이리스트 추가", "유튜브 플레이리스트 링크로 가져오기", "홈 → +", "가져오기 링크 추가", "add"),
+        Feature("목록·검색", "유튜브에서 찾기", "곡 제목이나 가수로 검색", "화면 아래 돋보기 버튼", "검색 찾기", "search"),
+        Feature("목록·검색", "플레이리스트 추가", "유튜브 플레이리스트 링크로 가져오기", "홈 ⋯ → 새 플레이리스트", "가져오기 링크 추가", "add"),
         Feature("목록·검색", "오프라인 저장", "플레이리스트를 받아 두고 인터넷 없이 듣기", "플레이리스트 화면 → 저장", "다운로드 오프라인 데이터"),
         Feature("목록·검색", "당겨서 새로고침", "플레이리스트 화면을 아래로 당겨 새 곡 확인", "플레이리스트 화면", "새로고침 업데이트"),
         Feature("목록·검색", "곡 담기 메뉴", "곡을 길게 누르면 다른 목록에 담기·빼기", "곡 줄 길게 누르기", "추가 담기 복사"),
-        Feature("목록·검색", "청취 통계", "많이 들은 곡과 시간", "홈 → 통계", "통계 기록 순위", "stats"),
+        Feature("목록·검색", "청취 통계", "많이 들은 곡과 시간", "화면 아래 통계 탭", "통계 기록 순위", "stats"),
         // 도구
-        Feature("도구", "도구 모음", "집중 모드·결산·달력·퀴즈 등을 한곳에", "홈 → 도구", "도구", "tools"),
+        Feature("도구", "도구 모음", "집중 모드·결산·달력·퀴즈 등을 한곳에", "화면 아래 도구 탭", "도구", "tools"),
         Feature("도구", "집중 모드", "뽀모도로 타이머 + 배경 소리", "도구 모음", "공부 집중 뽀모도로 백색소음", "tool:FOCUS"),
         Feature("도구", "스탠바이 화면", "큰 시계와 앨범 아트 (충전 중에 좋아요)", "도구 모음", "시계 스탠바이 거치", "standby"),
         Feature("도구", "나만의 결산", "많이 들은 곡·가수·시간", "도구 모음", "결산 랩업 연말", "tool:RECAP"),
@@ -177,7 +174,7 @@ fun FeaturesSheet(onDismiss: () -> Unit) {
             Text("모든 기능", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("누르면 바로 열려요. 화살표가 없는 건 적힌 곳에서 쓸 수 있어요", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(subtle(0.07f))) {
+            Row(Modifier.fillMaxWidth()) {
                 TextField(
                     value = q,
                     onValueChange = { q = it },
@@ -186,12 +183,6 @@ fun FeaturesSheet(onDismiss: () -> Unit) {
                     trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, "지우기") } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

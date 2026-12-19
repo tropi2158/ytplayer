@@ -239,9 +239,10 @@ fun HomeScreen(
                             color = if (state.online) muted else MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { state.panel = Panel.SEARCH }) { Icon(Icons.Default.Search, "유튜브에서 찾기 (Ctrl+F)") }
+                        GlassIconButton(Icons.Default.Search, "유튜브에서 찾기 (Ctrl+F)", { state.panel = Panel.SEARCH }, size = 44.dp)
+                        Spacer(Modifier.width(10.dp))
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreHoriz, "더보기") }
+                            GlassIconButton(Icons.Default.MoreHoriz, "더보기", { menu = true }, size = 44.dp)
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("새 플레이리스트") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = { menu = false; onAdd() })
                                 DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = { menu = false; onMix() })
@@ -532,8 +533,8 @@ fun PlaylistScreen(
             // ----- 머리: 뒤로 / 커버 + 이름 + 버튼 -----
             item(key = "__head__") {
                 Column {
-                    IconButton(onClick = { state.openId = null }) { Icon(Icons.Default.ArrowBackIosNew, "뒤로 (Esc)", Modifier.size(20.dp)) }
-                    Spacer(Modifier.height(6.dp))
+                    GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로 (Esc)", { state.openId = null }, size = 44.dp, iconSize = 18.dp)
+                    Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         PlaylistCover(
                             pl,
@@ -564,7 +565,7 @@ fun PlaylistScreen(
                                     PillButton(Icons.Default.Shuffle, "셔플") { state.shuffleIn(pl.id) }
                                 }
                                 Box {
-                                    IconButton(onClick = { sortOpen = true }) { Icon(Icons.Default.Sort, "정렬", tint = muted) }
+                                    GlassIconButton(Icons.Default.Sort, "정렬", { sortOpen = true }, size = 44.dp)
                                     DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                                         SORTS.forEachIndexed { i, label ->
                                             DropdownMenuItem(
@@ -576,10 +577,13 @@ fun PlaylistScreen(
                                     }
                                 }
                                 Box {
-                                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreHoriz, "메뉴", tint = muted) }
+                                    GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menuOpen = true }, size = 44.dp)
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                         playlistMenu().forEach { item ->
-                                            DropdownMenuItem(text = { Text(item.label) }, onClick = { menuOpen = false; item.onClick() })
+                                            DropdownMenuItem(
+                                                text = { Text(item.label, color = if (item.label == "삭제") IosRed else Color.Unspecified) },
+                                                onClick = { menuOpen = false; item.onClick() }
+                                            )
                                         }
                                     }
                                 }
@@ -599,8 +603,8 @@ fun PlaylistScreen(
                     // ----- 찾기 + 현재 곡으로 -----
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
-                            Modifier.widthIn(max = 360.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.07f)).padding(horizontal = 12.dp),
+                            Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                                .background(iosFill()).padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = muted)
@@ -672,8 +676,8 @@ fun PlaylistScreen(
 fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     HoverPress(onClick = onClick) { hovered ->
         Row(
-            Modifier.clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = if (hovered) 0.16f else 0.10f))
+            Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (hovered) subtle(0.22f) else iosFill())
                 .padding(horizontal = 26.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

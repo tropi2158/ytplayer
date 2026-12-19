@@ -82,30 +82,22 @@ private fun toolIcon(t: Tool) = when (t) {
 // ======================= 도구 모음 =======================
 
 @Composable
-fun ToolsSheet(onDismiss: () -> Unit, onPick: (Tool) -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("도구 모음", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.heightIn(max = 560.dp)
-            ) {
-                items(Tool.entries) { t ->
-                    Column(
-                        Modifier.clip(RoundedCornerShape(16.dp)).background(subtle(0.06f))
-                            .clickable { onDismiss(); onPick(t) }.padding(14.dp)
-                    ) {
-                        Icon(toolIcon(t), null, tint = AlbumAccent.color)
-                        Spacer(Modifier.height(8.dp))
-                        Text(t.label, fontWeight = FontWeight.SemiBold)
-                        Text(t.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                    }
-                }
+fun ToolsPage(bottomInset: androidx.compose.ui.unit.Dp, onPick: (Tool) -> Unit) {
+    TabPage("도구", bottomInset) {
+        // 듣기 / 기록 / 관리로 나눠 담아요
+        listOf(
+            "듣기" to listOf(Tool.FOCUS, Tool.STANDBY, Tool.COLORS, Tool.QUIZ),
+            "기록" to listOf(Tool.RECAP, Tool.CALENDAR),
+            "관리" to listOf(Tool.STORAGE, Tool.SYNC)
+        ).forEach { (title, tools) ->
+            Text(
+                title, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = subtle(0.6f),
+                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp)
+            )
+            InsetGroup {
+                tools.forEachIndexed { i, t -> InsetRow(toolIcon(t), t.label, t.desc, divider = i < tools.lastIndex) { onPick(t) } }
             }
+            Spacer(Modifier.height(18.dp))
         }
     }
 }

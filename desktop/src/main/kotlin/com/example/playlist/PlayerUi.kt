@@ -146,15 +146,15 @@ fun MoreToolsMenu(state: AppState, expanded: Boolean, onDismiss: () -> Unit) {
             onClick = { onDismiss(); state.copyHandoff() }
         )
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Text("재생 속도", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-        Row(Modifier.padding(horizontal = 8.dp)) {
+        Text("재생 속도", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        Row(Modifier.padding(horizontal = 14.dp)) {
             listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
                 FilterChip(selected = e.speed == sp, onClick = { e.updateSpeed(sp) }, label = { Text(speedLabel(sp)) }, modifier = Modifier.padding(2.dp))
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Text("수면 타이머", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-        Row(Modifier.padding(horizontal = 8.dp)) {
+        Text("수면 타이머", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        Row(Modifier.padding(horizontal = 14.dp)) {
             listOf(15, 30, 60, 90).forEach { m ->
                 AssistChip(onClick = { state.startSleepMinutes(m); onDismiss() }, label = { Text("${m}분") }, modifier = Modifier.padding(2.dp))
             }
@@ -291,7 +291,7 @@ fun PlayerOverlay(state: AppState, expand: Animatable<Float, AnimationVector1D>,
             ) {
                 // ----- 위: 접기 / 어디서 재생 중 / 더보기 -----
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "접기 (Esc)", Modifier.size(30.dp)) }
+                    GlassIconButton(Icons.Default.KeyboardArrowDown, "접기 (Esc)", onCollapse, size = 44.dp, iconSize = 28.dp)
                     val plName = state.playlist(cur.pid)?.let { if (it.id == FAV_ID) "좋아요" else it.name }
                         ?: when (cur.pid) { SEARCH_PID -> "검색 결과"; RADIO_PID -> "비슷한 곡 라디오"; else -> "" }
                     Text(
@@ -300,7 +300,7 @@ fun PlayerOverlay(state: AppState, expand: Animatable<Float, AnimationVector1D>,
                         modifier = Modifier.weight(1f)
                     )
                     Box {
-                        IconButton(onClick = { moreOpen = true }) { Icon(Icons.Default.MoreHoriz, "더보기") }
+                        GlassIconButton(Icons.Default.MoreHoriz, "더보기", { moreOpen = true }, size = 44.dp)
                         MoreToolsMenu(state, moreOpen) { moreOpen = false }
                     }
                 }

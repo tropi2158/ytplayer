@@ -52,7 +52,7 @@ fun SearchSheet(vm: MainViewModel, onDismiss: () -> Unit, onTrackMenu: (Track, S
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
             Text("유튜브에서 찾기", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(subtle(0.07f))) {
+            Box(Modifier.fillMaxWidth()) {
                 TextField(
                     value = text,
                     onValueChange = { text = it },
@@ -64,12 +64,6 @@ fun SearchSheet(vm: MainViewModel, onDismiss: () -> Unit, onTrackMenu: (Track, S
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { go() }),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -167,8 +161,7 @@ private fun Bars(values: List<Long>, labels: List<String>, highlight: Int) {
 }
 
 @Composable
-fun StatsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
     var version by remember { mutableIntStateOf(0) }
     val snap = remember(version) { vm.statsSnapshot() }
     val now = System.currentTimeMillis()
@@ -180,12 +173,8 @@ fun StatsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val hourNow = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val peak = snap.hourly.withIndex().maxByOrNull { it.value }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("청취 통계", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    TabPage("청취 통계", bottomInset) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("오늘", minutesLabel(dayValues.last()), Modifier.weight(1f))
                 StatTile("최근 7일", minutesLabel(dayValues.sum()), Modifier.weight(1f))

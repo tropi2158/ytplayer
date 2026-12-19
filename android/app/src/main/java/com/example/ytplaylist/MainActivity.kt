@@ -100,7 +100,7 @@ fun PlayerScreen(vm: MainViewModel) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var showQueue by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var showAdd by remember { mutableStateOf(false) }
     var showNewEmpty by remember { mutableStateOf(false) }
     var newWithTrack by remember { mutableStateOf<Track?>(null) }
@@ -110,9 +110,7 @@ fun PlayerScreen(vm: MainViewModel) {
     var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
     var showSearch by remember { mutableStateOf(false) }
-    var showStats by remember { mutableStateOf(false) }
     var showMix by remember { mutableStateOf(false) }
-    var showTools by remember { mutableStateOf(false) }
     var showFeatures by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf<Tool?>(null) }
     var standby by remember { mutableStateOf(false) }
@@ -120,7 +118,10 @@ fun PlayerScreen(vm: MainViewModel) {
     LaunchedEffect(vm.openSearchRequest) { if (vm.openSearchRequest > 0) showSearch = true }
 
     val hasCurrent = vm.currentIndex >= 0
-    val bottomInset = if (hasCurrent) 92.dp else 0.dp
+    // 화면 아래: 탭 막대 위에 미니 플레이어 (넓은 화면·가로에서는 나란히)
+    val sideBySide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
+    val barSpace = TAB_BAR_HEIGHT + 16.dp
+    val bottomInset = if (hasCurrent && !sideBySide) barSpace + 84.dp else if (hasCurrent) 92.dp else barSpace
     val open: (String) -> Unit = { id ->
         vm.select(id)
         openId = id
@@ -151,14 +152,19 @@ fun PlayerScreen(vm: MainViewModel) {
         LaunchedEffect(FeatureNav.request) {
             val r = FeatureNav.request ?: return@LaunchedEffect
             FeatureNav.request = null
+            val goTab: (AppTab) -> Unit = { t ->
+                openId = null
+                tab = t
+                scope.launch { expand.animateTo(0f, panelSpring) }
+            }
             when {
                 r == "player" -> if (hasCurrent) openPlayer() else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
                 r == "queue" -> showQueue = true
                 r == "eq" -> showEq = true
-                r == "settings" -> showSettings = true
-                r == "stats" -> showStats = true
+                r == "settings" -> goTab(AppTab.SETTINGS)
+                r == "stats" -> goTab(AppTab.STATS)
                 r == "mix" -> showMix = true
-                r == "tools" -> showTools = true
+                r == "tools" -> goTab(AppTab.TOOLS)
                 r == "standby" -> standby = true
                 r == "search" -> showSearch = true
                 r == "add" -> showAdd = true
@@ -208,21 +214,31 @@ fun PlayerScreen(vm: MainViewModel) {
                 ) { id ->
                     val pl = id?.let { pid -> vm.playlists.firstOrNull { it.id == pid } ?: vm.autoLists.firstOrNull { it.id == pid } }
                     if (pl == null) {
-                        HomeScreen(
-                            vm = vm,
-                            s = this@SharedTransitionLayout,
-                            a = this@AnimatedContent,
-                            bottomInset = bottomInset,
-                            onOpen = open,
-                            onPlaylistMenu = { plMenuId = it },
-                            onAdd = { showAdd = true },
-                            onSettings = { showSettings = true },
-                            onSearch = { showSearch = true },
-                            onStats = { showStats = true },
-                            onMix = { showMix = true },
-                            onTrackMenu = { t -> menuTarget = MenuTarget(t, SEARCH_PID, -1) },
-                            onTools = { showTools = true }
-                        )
+                        val screenScope = this@AnimatedContent
+                        androidx.activity.compose.BackHandler(enabled = tab != AppTab.HOME) { tab = AppTab.HOME }
+                        // 탭끼리는 제자리에서 부드럽게 바뀌어요
+                        AnimatedContent(
+                            targetState = tab,
+                            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                            label = "tab"
+                        ) { t ->
+                            when (t) {
+                                AppTab.HOME -> HomeScreen(
+                                    vm = vm,
+                                    s = this@SharedTransitionLayout,
+                                    a = screenScope,
+                                    bottomInset = bottomInset,
+                                    onOpen = open,
+                                    onPlaylistMenu = { plMenuId = it },
+                                    onAdd = { showAdd = true },
+                                    onMix = { showMix = true },
+                                    onTrackMenu = { tr -> menuTarget = MenuTarget(tr, SEARCH_PID, -1) }
+                                )
+                                AppTab.STATS -> StatsPage(vm, bottomInset)
+                                AppTab.TOOLS -> ToolsPage(bottomInset) { if (it == Tool.STANDBY) standby = true else tool = it }
+                                AppTab.SETTINGS -> SettingsPage(vm, bottomInset)
+                            }
+                        }
                         if (id != null) LaunchedEffect(id) { openId = null }
                     } else {
                         PlaylistScreen(
@@ -244,6 +260,24 @@ fun PlayerScreen(vm: MainViewModel) {
         }
         }
 
+        // ----- 탭 막대 (플레이어가 펼쳐지면 아래로 사라져요) -----
+        Box(
+            Modifier
+                .align(if (sideBySide && hasCurrent) Alignment.BottomEnd else Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+                .then(if (sideBySide && hasCurrent) Modifier.width(330.dp) else Modifier)
+                .graphicsLayer {
+                    val e = expand.value
+                    alpha = (1f - e * 3f).coerceIn(0f, 1f)
+                    translationY = e * 160.dp.toPx()
+                }
+        ) {
+            CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
+                IosTabBar(tab, onSelect = { openId = null; tab = it }, onSearch = { showSearch = true })
+            }
+        }
+
         // ----- 미니 플레이어 (모든 화면 위에 떠 있음) -----
         AnimatedVisibility(
             visible = hasCurrent,
@@ -254,7 +288,7 @@ fun PlayerScreen(vm: MainViewModel) {
             Box(
                 Modifier
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                    .padding(start = 12.dp, end = if (sideBySide) 362.dp else 12.dp, bottom = if (sideBySide) 8.dp else barSpace)
                     .graphicsLayer {
                         val e = expand.value
                         alpha = (1f - e * 3f).coerceIn(0f, 1f)
@@ -338,7 +372,6 @@ fun PlayerScreen(vm: MainViewModel) {
     // ----- 시트와 대화상자 -----
     if (showQueue) QueueSheet(vm) { showQueue = false }
     if (showEq) EqualizerSheet { showEq = false }
-    if (showSettings) SettingsSheet(vm) { showSettings = false }
     if (showFeatures) FeaturesSheet { showFeatures = false }
     plMenuId?.let { pid ->
         PlaylistMenuSheet(
@@ -351,14 +384,12 @@ fun PlayerScreen(vm: MainViewModel) {
         )
     }
     if (showSearch) SearchSheet(vm, onDismiss = { showSearch = false }) { t, pid, i -> menuTarget = MenuTarget(t, pid, i) }
-    if (showStats) StatsSheet(vm) { showStats = false }
     if (showMix) MixDialog(vm) { showMix = false }
     // 메모 / 가수 페이지 / 커버 / 목록 공유
     ListUi.noteFor?.let { t -> NoteDialog(t) { ListUi.noteFor = null } }
     ListUi.artist?.let { a -> ArtistSheet(vm, a) { ListUi.artist = null } }
     ListUi.coverFor?.let { id -> CoverDialog(vm, id) { ListUi.coverFor = null } }
     ListUi.shareFor?.let { id -> ShareListSheet(vm, id) { ListUi.shareFor = null } }
-    if (showTools) ToolsSheet({ showTools = false }) { t -> if (t == Tool.STANDBY) standby = true else tool = t }
     when (tool) {
         Tool.FOCUS -> FocusSheet(vm) { tool = null }
         Tool.RECAP -> RecapSheet(vm) { tool = null }
@@ -427,7 +458,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 title = { Text("플레이리스트 삭제") },
                 text = { Text("'${p.name}'을(를) 목록에서 삭제할까요? (유튜브의 원본은 그대로예요)") },
                 confirmButton = {
-                    TextButton(onClick = {
+                    TextButton(destructive = true, onClick = {
                         if (openId == did) openId = null
                         vm.deletePlaylist(did)
                         deleteId = null

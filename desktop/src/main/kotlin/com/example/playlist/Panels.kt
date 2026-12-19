@@ -50,18 +50,13 @@ import java.util.Calendar
 val LocalWindow = staticCompositionLocalOf<ComposeWindow?> { null }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-}
-
-@Composable
 private fun PanelScaffold(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "닫기 (Esc)") }
+            GlassIconButton(Icons.Default.Close, "닫기 (Esc)", onClose)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         content()
     }
 }
@@ -96,7 +91,6 @@ private fun ColumnScope.SearchBody(state: AppState, trackMenu: (Track, String, I
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { state.search(text) }),
-        shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().focusRequester(focus)
     )
     Spacer(Modifier.height(6.dp))
@@ -327,13 +321,9 @@ private fun ColumnScope.SettingsBody(state: AppState) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AllFeaturesEntry(state)
-        SectionTitle("화면")
+        InsetSection("화면") {
         Text("테마", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("시스템", "라이트", "다크", "시간 예약").forEachIndexed { i, l ->
-                FilterChip(selected = state.themeMode == i, onClick = { state.updateThemeMode(i) }, label = { Text(l) })
-            }
-        }
+        Segmented(listOf("시스템", "라이트", "다크", "시간 예약"), state.themeMode, state::updateThemeMode)
         if (state.themeMode == 3) {
             HourStepper("다크 모드 시작 (시)", state.nightStart) { state.updateNight(it, state.nightEnd) }
             HourStepper("다크 모드 끝 (시)", state.nightEnd) { state.updateNight(state.nightStart, it) }
@@ -356,29 +346,25 @@ private fun ColumnScope.SettingsBody(state: AppState) {
         SwitchRow("앨범 아트 배경", "지금 곡의 썸네일을 흐리게 깔아요 (끄면 단색 배경)", state.glass, state::updateGlass)
         SwitchRow("곡 제목 깔끔하게", "[MV], (Official Video), | 뒤 설명 같은 군더더기를 떼고 보여줘요", state.cleanTitles, state::updateCleanTitles)
         Text("글자 크기", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0.9f to "작게", 1f to "보통", 1.15f to "크게", 1.3f to "아주 크게").forEach { (v, l) ->
-                FilterChip(selected = state.fontScale == v, onClick = { state.updateFontScale(v) }, label = { Text(l) })
-            }
-        }
+        val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
+        Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(state.fontScale), { state.updateFontScale(scales[it]) })
         SwitchRow("창을 닫으면 트레이로", "X를 눌러도 꺼지지 않고 작업 표시줄 오른쪽 아이콘으로 숨어 계속 재생해요", state.closeToTray, state::updateCloseToTray)
+        }
 
-        SectionTitle("재생")
+        InsetSection("재생") {
         SwitchRow("이어듣기", "앱을 다시 열면 마지막 곡과 위치부터", state.resumeEnabled, state::updateResume)
         SwitchRow("다음 곡 미리 받기", "곡 사이 끊김 없이 넘어가요", state.prefetch, state::updatePrefetch)
         SwitchRow("비슷한 곡 이어 재생", "대기열이 끝나면 유튜브 추천에서 비슷한 곡을 찾아 계속 틀어요 (반복이 꺼져 있을 때)", state.autoplayRelated, state::updateAutoplayRelated)
         SwitchRow("음악 아닌 구간 건너뛰기", "뮤직비디오의 인트로·아웃트로를 SponsorBlock 데이터로 넘겨요", state.skipOfftopic, state::updateSkipOfftopic)
         Text("곡 전환 페이드", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0 to "끄기", 2000 to "2초", 4000 to "4초", 6000 to "6초").forEach { (v, l) ->
-                FilterChip(selected = state.fadeMs == v, onClick = { state.updateFadeMs(v) }, label = { Text(l) })
-            }
-        }
+        val fades = listOf(0, 2000, 4000, 6000)
+        Segmented(listOf("끄기", "2초", "4초", "6초"), fades.indexOf(state.fadeMs), { state.updateFadeMs(fades[it]) })
         SwitchRow("긴 곡 이어듣기", "10분이 넘는 곡은 들은 위치를 기억해요", state.longResume, state::updateLongResume)
         SwitchRow("열 때 새 곡 확인", "유튜브 플레이리스트에 새로 추가된 곡을 알려줘요", state.checkUpdates, state::updateCheckUpdates)
         SwitchRow("데이터 절약 음질", "낮은 음질로 받아요 (새로 받는 곡부터)", state.lowQuality, state::updateLowQuality)
+        }
 
-        SectionTitle("음악 알람")
+        InsetSection("음악 알람") {
         SwitchRow(
             "음악으로 깨우기",
             if (state.alarmOn) "매일 %02d:%02d · 앱이 켜져 있을 때(트레이 포함) 울려요".format(state.alarmHour, state.alarmMinute) else "정한 시간에 플레이리스트를 서서히 커지는 소리로 틀어요",
@@ -393,21 +379,20 @@ private fun ColumnScope.SettingsBody(state: AppState) {
                 }
             }
         }
-
-        SectionTitle("저장 공간")
-        Text("자동 캐시 크기", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1024, 2048, 5120, 10240).forEach { m ->
-                FilterChip(selected = state.cacheMb == m, onClick = { state.updateCacheMb(m) }, label = { Text("${m / 1024}GB") })
-            }
         }
+
+        InsetSection("저장 공간") {
+        Text("자동 캐시 크기", style = MaterialTheme.typography.titleSmall)
+        val sizes = listOf(1024, 2048, 5120, 10240)
+        Segmented(sizes.map { "${it / 1024}GB" }, sizes.indexOf(state.cacheMb), { state.updateCacheMb(sizes[it]) })
         Text("자동 캐시 ${mb(state.cacheBytes)} · 오프라인 저장 ${mb(state.offlineBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = state::clearCache) { Text("자동 캐시 비우기") }
             OutlinedButton(onClick = state::clearOffline) { Text("저장 곡 모두 삭제") }
         }
+        }
 
-        SectionTitle("백업 (폰과 호환)")
+        InsetSection("백업 (폰과 호환)") {
         Text("폰 앱의 설정 → 백업 → 내보내기 파일을 여기서 가져오면 플레이리스트와 좋아요가 그대로 옮겨져요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { chooseFile(window, "백업 저장", true, "ytplaylist_backup.json")?.let { state.exportTo(it) } }) {
@@ -417,16 +402,17 @@ private fun ColumnScope.SettingsBody(state: AppState) {
                 Icon(Icons.Default.FileUpload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("가져오기")
             }
         }
+        }
 
-        SectionTitle("단축키")
+        InsetSection("단축키") {
         Text(
             "Space 재생/일시정지 · Ctrl+→/← 다음/이전 곡 · →/← 5초 이동 · ↑/↓ 볼륨 · M 음소거 · L 전체 화면/가사 · S 셔플 · R 반복 · Ctrl+F 검색 · Esc 닫기",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        }
 
-        SectionTitle("앱 정보")
-        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InsetSection("앱 정보") {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Playlist for PC ${System.getProperty("jpackage.app-version") ?: "개발용"}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     "이 앱은 유튜브 공식 API가 아니라 공개 라이브러리(NewPipeExtractor)로 유튜브 정보를 읽어요. 유튜브가 구조를 바꾸면 갑자기 플레이리스트를 못 불러오거나 재생이 안 될 수 있어요. " +
@@ -447,9 +433,10 @@ private fun ColumnScope.SettingsBody(state: AppState) {
                 }
             }
         }
-        SectionTitle("기타")
-        TextButton(onClick = { state.clearRecent() }) { Text("최근 들은 곡 기록 지우기") }
-        TextButton(onClick = { state.showOnboardingAgain() }) { Text("사용법 안내 다시 보기") }
+        InsetSection("기타") {
+            TextButton(onClick = { state.showOnboardingAgain() }) { Text("사용법 안내 다시 보기") }
+            TextButton(onClick = { state.clearRecent() }, destructive = true) { Text("최근 들은 곡 기록 지우기") }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -469,7 +456,7 @@ fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit, onCreateEm
                     value = text, onValueChange = { text = it }, singleLine = true,
                     label = { Text("유튜브 플레이리스트 링크") },
                     trailingIcon = { IconButton(onClick = { clipboard.getText()?.text?.let { text = it } }) { Icon(Icons.Default.ContentPaste, "붙여넣기") } },
-                    modifier = Modifier.width(460.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
                 TextButton(onClick = { onCreateEmpty(); onDismiss() }) { Text("링크 없이 빈 플레이리스트 만들기") }
             }
@@ -540,7 +527,7 @@ fun OnboardingDialog(onDone: () -> Unit) {
         onDismissRequest = onDone,
         title = { Text("Playlist for PC") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(480.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("유튜브 플레이리스트를 음악 앱처럼 들어요.")
                 Text("• 폰에서 쓰던 목록은 설정 → 백업 → 가져오기로 옮길 수 있어요 (폰 앱에서 먼저 내보내기)")
                 Text("• 곡에 마우스를 올리면 다음에 재생·대기열·좋아요 버튼이, 오른쪽 클릭하면 메뉴가 나와요")
