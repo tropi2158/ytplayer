@@ -310,7 +310,7 @@ private fun PlayerPanel(
             vm.saveQueueAsPlaylist(it)
         }
         Row(Modifier.fillMaxWidth().expandStagger(expand, 0), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "접기", Modifier.size(30.dp)) }
+            GlassIconButton(Icons.Default.KeyboardArrowDown, "접기", onCollapse, iconSize = 28.dp)
             Text(
                 plName,
                 style = MaterialTheme.typography.labelLarge,
@@ -321,7 +321,7 @@ private fun PlayerPanel(
                 modifier = Modifier.weight(1f)
             )
             Box {
-                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreHoriz, "더보기") }
+                GlassIconButton(Icons.Default.MoreHoriz, "더보기", { more = true })
                 if (more) PlayerMoreSheet(
                     vm,
                     onDismiss = { more = false },

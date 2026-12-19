@@ -8,7 +8,7 @@ BAD=0
 shot() {
   sleep "${2:-2}"
   local focus; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus)
-  case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
+  case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*|*"Pop-Up Window"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
   adb exec-out screencap -p > "shots/$1.png"
 }
 tap() { adb shell input tap "$1" "$2"; }
@@ -42,9 +42,9 @@ adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PK
 shot 09-mini 4
 tap 735 $BAR; shot 09b-mini-settings
 tap 160 $BAR; sleep 1
-tap 828 750; shot 12-list 3
+tap 828 750; shot 12-list 3; shot 12b-list-later 8
 adb shell input keyevent BACK; sleep 1
-tap 400 2030; shot 13-player 3
+tap 400 2030; shot 13-player 3; shot 13b-player-later 8
 adb shell input keyevent BACK; sleep 2
 adb shell cmd uimode night no; shot 10-light-home 3
 tap 735 $BAR; shot 11-light-settings

@@ -344,7 +344,7 @@ fun AppScreen(state: AppState) {
             }
         }
 
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (hasCurrent) 120.dp else 24.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (hasCurrent) 120.dp else 24.dp)) { ToastPill(it) }
 
         if (!state.onboarded) OnboardingDialog { state.finishOnboarding() }
     }

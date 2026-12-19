@@ -314,7 +314,7 @@ fun PlayerScreen(vm: MainViewModel) {
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
-        )
+        ) { ToastPill(it) }
 
         PlayerOverlay(
             vm = vm,

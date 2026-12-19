@@ -2,6 +2,7 @@
 
 package com.example.playlist
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -398,6 +399,26 @@ fun InsetSection(title: String, content: @Composable ColumnScope.() -> Unit) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(subtle(0.06f)).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), content = content
+        )
+    }
+}
+
+/** 아래에 잠깐 뜨는 안내: 네모난 Material 막대 대신 알약 모양 */
+@Composable
+fun ToastPill(data: androidx.compose.material3.SnackbarData) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val pill = RoundedCornerShape(24.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Text(
+            data.visuals.message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .clip(pill)
+                .background((if (dark) Color(0xFF2A2A2D) else Color.White).copy(alpha = 0.96f))
+                .border(0.5.dp, subtle(0.12f), pill)
+                .padding(horizontal = 20.dp, vertical = 13.dp)
         )
     }
 }
