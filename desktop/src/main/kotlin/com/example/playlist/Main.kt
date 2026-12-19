@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -122,7 +123,7 @@ fun main() {
             onKeyEvent = { handleKey(state, it) }
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(960, 660) }
-            CompositionLocalProvider(LocalWindow provides window) {
+            CompositionLocalProvider(LocalWindow provides window, LocalMotion provides (visible && !winState.isMinimized)) {
                 AppTheme(state) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize()) {
@@ -260,7 +261,9 @@ fun AppScreen(state: AppState) {
         LaunchedEffect(state.collapseRequest) { if (state.collapseRequest > 0) closePlayer() }
         LaunchedEffect(Unit) { snapshotFlow { expand.targetValue > 0.5f }.collect { state.expanded = it } }
 
-        GlassBackground(state.bgColors, art = state.engine.current?.track?.thumb)
+        // 재생 화면이 다 덮으면 뒤 화면은 그리지도 움직이지도 않아요
+        val covered by remember { derivedStateOf { expand.value >= 0.999f } }
+        GlassBackground(state.bgColors, Modifier.drawWithContent { if (!covered) drawContent() }, art = state.engine.current?.track?.thumb, moving = !covered)
 
         Column(
             Modifier.fillMaxSize().graphicsLayer {
@@ -269,7 +272,7 @@ fun AppScreen(state: AppState) {
                 scaleX = sc
                 scaleY = sc
                 alpha = 1f - 0.4f * v
-            }
+            }.drawWithContent { if (!covered) drawContent() }
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 SharedTransitionLayout(Modifier.fillMaxSize()) {

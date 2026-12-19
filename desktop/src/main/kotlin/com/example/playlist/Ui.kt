@@ -72,7 +72,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Image as SkImage
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.PI
@@ -100,7 +106,7 @@ fun Modifier.wheelToHorizontal(state: ScrollableState, scope: kotlinx.coroutines
         scope.launch { state.scrollBy(amount * 70f) }
     }
 
-/** 재생 중일 때만 매 프레임 바뀌는 시계 ('그리기'에서만 읽기) */
+/** 재생 중일 때만 매 프레임 바뀌는 시계 ('그리기'에서만 읽기). 꼭 60프레임이 필요한 파동에만 써요 */
 @Composable
 fun rememberFrameClock(running: Boolean): State<Long> {
     val t = remember { mutableLongStateOf(0L) }
@@ -109,6 +115,30 @@ fun rememberFrameClock(running: Boolean): State<Long> {
     }
     return t
 }
+
+/** 창이 보이는 동안만 배경·막대를 움직여요 (최소화하거나 트레이로 숨기면 멈춤) */
+val LocalMotion = compositionLocalOf { true }
+
+/**
+ * 느린 움직임용 시계. PC에서는 한 곳만 바뀌어도 창 전체를 다시 그리므로,
+ * 모두 같은 박자(stepMs의 배수)에 맞춰 바꿔서 그리는 횟수를 줄여요.
+ */
+@Composable
+fun rememberPacedClock(running: Boolean, stepMs: Long = 40L): State<Long> {
+    val t = remember { mutableLongStateOf(nowMs()) }
+    val on = running && LocalMotion.current
+    LaunchedEffect(on, stepMs) {
+        if (on) while (true) {
+            val now = nowMs()
+            t.longValue = now
+            delay(stepMs - now % stepMs)
+        }
+    }
+    return t
+}
+
+/** 시계 값을 0~2π 로 (periodMs 동안 한 바퀴) */
+private fun phaseOf(ms: Long, periodMs: Long): Float = (ms % periodMs) / periodMs.toFloat() * (2.0 * PI).toFloat()
 
 @Composable
 fun rememberSlowClock(running: Boolean): State<Long> {
@@ -301,9 +331,9 @@ private fun DrawScope.glassRim(outline: Outline, dark: Boolean, soft: Boolean) {
 
 /** 몽환적인 커버 색 그라데이션 배경 (그리기 단계에서만 움직임) */
 @Composable
-fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Boolean = false, art: String? = null) {
+fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Boolean = false, art: String? = null, moving: Boolean = true) {
     if (LocalGlass.current && art != null) {
-        ArtBackground(art, modifier, deep)
+        ArtBackground(art, modifier, deep, moving)
         return
     }
     val cs = MaterialTheme.colorScheme
@@ -314,11 +344,7 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
     val c0 = animateColorAsState(colors.getOrElse(0) { cs.primary }, tween(1800), label = "bg0")
     val c1 = animateColorAsState(colors.getOrElse(1) { cs.secondary }, tween(1800), label = "bg1")
     val c2 = animateColorAsState(colors.getOrElse(2) { cs.primary }, tween(1800), label = "bg2")
-    val drift = rememberInfiniteTransition(label = "drift")
-    val phase = drift.animateFloat(
-        0f, (2.0 * PI).toFloat(),
-        infiniteRepeatable(tween(9_000, easing = LinearEasing)), label = "phase"
-    )
+    val clock = rememberPacedClock(moving && glass)
     val k = when {
         deep && dark -> 1.35f
         dark -> 1f
@@ -332,7 +358,7 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
             val w = size.width
             val h = size.height
             val m = size.maxDimension
-            val ph = phase.value
+            val ph = phaseOf(clock.value, 9_000)
             val mono = colors.isNotEmpty() && colors.all { abs(it.red - it.green) < 0.02f && abs(it.green - it.blue) < 0.02f }
             fun blob(color: Color, cx: Float, cy: Float, r: Float, alpha: Float) {
                 val a = (alpha * k).coerceIn(0f, 1f)
@@ -556,7 +582,7 @@ fun TrackRow(
 @Composable
 fun ThinProgress(state: AppState, modifier: Modifier) {
     val e = state.engine
-    val clock = rememberFrameClock(e.isPlaying)
+    val clock = rememberPacedClock(e.isPlaying, 200L)
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val barColor = AlbumAccent.color
     Box(
@@ -625,37 +651,71 @@ object AlbumAccent {
 
 // ======================= 앨범 아트 배경 =======================
 
+/** 흐린 썸네일을 작은 그림으로 한 번만 구워 둬요 (창 전체를 매 프레임 흐리게 하면 GPU를 많이 써요) */
+private object BlurredArt {
+    private const val W = 480
+    private const val H = 270
+    private val cache = object : LinkedHashMap<String, ImageBitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 6
+    }
+
+    fun cached(url: String): ImageBitmap? = synchronized(cache) { cache[url] }
+
+    fun load(url: String): ImageBitmap? {
+        cached(url)?.let { return it }
+        val img = runCatching { SkImage.makeFromEncoded(Net.getBytes(url) ?: return null) }.getOrNull() ?: return null
+        // 화면을 꽉 채우게 가운데를 잘라 작게 → 흐리게 + 채도 살짝 낮게
+        val scale = maxOf(W / img.width.toFloat(), H / img.height.toFloat())
+        val sw = W / scale
+        val sh = H / scale
+        val src = org.jetbrains.skia.Rect.makeXYWH((img.width - sw) / 2f, (img.height - sh) / 2f, sw, sh)
+        val dst = org.jetbrains.skia.Rect.makeWH(W.toFloat(), H.toFloat())
+        val small = org.jetbrains.skia.Surface.makeRasterN32Premul(W, H)
+        small.canvas.drawImageRect(img, src, dst, org.jetbrains.skia.SamplingMode.LINEAR, null, true)
+        val k = ColorMatrix().apply { setToSaturation(0.85f) }.values
+        val m = FloatArray(20) { if (it % 5 == 4) k[it] / 255f else k[it] }
+        val paint = org.jetbrains.skia.Paint().apply {
+            imageFilter = org.jetbrains.skia.ImageFilter.makeBlur(BLUR, BLUR, org.jetbrains.skia.FilterTileMode.CLAMP)
+            colorFilter = org.jetbrains.skia.ColorFilter.makeMatrix(org.jetbrains.skia.ColorMatrix(*m))
+        }
+        val big = org.jetbrains.skia.Surface.makeRasterN32Premul(W, H)
+        big.canvas.drawImage(small.makeImageSnapshot(), 0f, 0f, paint)
+        val done = big.makeImageSnapshot().toComposeImageBitmap()
+        synchronized(cache) { cache[url] = done }
+        return done
+    }
+
+    /** 1240x840 창에 60dp로 흐리게 하던 것과 비슷해 보이는 세기 */
+    private const val BLUR = 9f
+}
+
 /** 지금 곡 썸네일을 크게 흐리고 어둡게 깐 배경 (천천히 떠다님) */
 @Composable
-private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean) {
+private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, moving: Boolean) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < 0.5f
     val base = if (dark) Color(0xFF050507) else cs.background
-    val drift = rememberInfiniteTransition(label = "artDrift")
-    val phase = drift.animateFloat(
-        0f, (2.0 * PI).toFloat(),
-        infiniteRepeatable(tween(9_000, easing = LinearEasing)), label = "artPhase"
-    )
-    val ctx = coil3.compose.LocalPlatformContext.current
+    val clock = rememberPacedClock(moving)
     Box(modifier.fillMaxSize().drawBehind { drawRect(base) }) {
         androidx.compose.animation.Crossfade(targetState = art, animationSpec = tween(900), label = "artBg") { url ->
-            val req = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).size(160).build() }
-            AsyncImage(
-                model = req, contentDescription = null, contentScale = ContentScale.Crop,
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.85f) }
-                ),
-                modifier = Modifier.fillMaxSize()
-                    .blur(60.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
-                    .graphicsLayer {
-                        val ph = phase.value
+            val bmp by produceState(BlurredArt.cached(url), url) {
+                if (value == null) value = withContext(Dispatchers.IO) { runCatching { BlurredArt.load(url) }.getOrNull() }
+            }
+            val shown = animateFloatAsState(if (bmp != null) 1f else 0f, tween(500), label = "artIn")
+            bmp?.let { b ->
+                androidx.compose.foundation.Image(
+                    bitmap = b, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val ph = phaseOf(clock.value, 9_000)
                         val sc = 1.3f + 0.04f * sin(ph)
+                        alpha = shown.value
                         scaleX = sc
                         scaleY = sc
                         translationX = size.width * 0.03f * cos(ph)
                         translationY = size.height * 0.02f * sin(ph * 2f)
                     }
-            )
+                )
+            }
         }
         Box(
             Modifier.fillMaxSize().drawBehind {
@@ -675,17 +735,17 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean) {
 
 @Composable
 fun NowPlayingBars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
-    val tr = rememberInfiniteTransition(label = "bars")
-    val ph = tr.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "barsPhase")
+    val clock = rememberPacedClock(playing)
     val amp by animateFloatAsState(if (playing) 1f else 0f, tween(300), label = "barsAmp")
     androidx.compose.foundation.Canvas(modifier) {
         val n = 4
         val gap = size.width * 0.12f
         val bw = (size.width - gap * (n - 1)) / n
+        val ph = phaseOf(clock.value, 1_100)
         val speeds = floatArrayOf(1f, 2f, 1f, 3f)
         val offs = floatArrayOf(0f, 1.3f, 2.6f, 0.7f)
         for (i in 0 until n) {
-            val wave = 0.5f + 0.5f * sin(ph.value * speeds[i] + offs[i])
+            val wave = 0.5f + 0.5f * sin(ph * speeds[i] + offs[i])
             val h = size.height * (0.22f + amp * 0.78f * wave)
             drawRoundRect(color, topLeft = Offset(i * (bw + gap), size.height - h), size = Size(bw, h), cornerRadius = CornerRadius(bw / 2f))
         }

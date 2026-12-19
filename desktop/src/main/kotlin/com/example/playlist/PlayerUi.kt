@@ -83,7 +83,7 @@ fun SeekBar(state: AppState, compact: Boolean = false) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val dragState = rememberUpdatedState(drag)
     var hovered by remember { mutableStateOf(false) }
-    val clock = rememberFrameClock(e.isPlaying && drag == null)
+    val clock = rememberPacedClock(e.isPlaying && drag == null, 200L)
     val slow = rememberSlowClock(e.isPlaying)
     val thumb = animateFloatAsState(if (drag != null || hovered) 1f else 0f, spring(0.5f, 480f), label = "thumb")
     val primary by androidx.compose.animation.animateColorAsState(AlbumAccent.color, tween(600), label = "seekAccent")
@@ -271,7 +271,9 @@ fun PlayerOverlay(state: AppState, expand: Animatable<Float, AnimationVector1D>,
                 .fillMaxSize()
                 .graphicsLayer {
                     translationY = (1f - expand.value) * heightPx
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    // 다 열리면 모서리를 펴서 뒤 화면이 비치지 않게 해요
+                    val r = 28.dp * ((1f - expand.value) * 8f).coerceIn(0f, 1f)
+                    shape = RoundedCornerShape(topStart = r, topEnd = r)
                     clip = true
                 }
                 .background(cs.surface)
@@ -711,7 +713,16 @@ private fun UpNext(state: AppState) {
 fun AudioVisualizer(state: AppState, modifier: Modifier = Modifier.fillMaxWidth().height(64.dp)) {
     val e = state.engine
     val n = Spectrum.BANDS
-    val clock = rememberFrameClock(true)
+    // 멈추면 파동이 가라앉을 시간만 더 그리고 쉬어요
+    var settling by remember { mutableStateOf(false) }
+    LaunchedEffect(e.isPlaying) {
+        if (e.isPlaying) settling = true
+        else {
+            kotlinx.coroutines.delay(1500)
+            settling = false
+        }
+    }
+    val clock = rememberFrameClock((e.isPlaying || settling) && LocalMotion.current)
     val target = remember { FloatArray(n) }
     val shown = remember { FloatArray(n) }
     val smooth = remember { FloatArray(n) }

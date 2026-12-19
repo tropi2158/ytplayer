@@ -427,7 +427,7 @@ private fun ColumnScope.SettingsBody(state: AppState) {
         SectionTitle("앱 정보")
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Playlist for PC 1.0.0", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Playlist for PC ${System.getProperty("jpackage.app-version") ?: "개발용"}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     "이 앱은 유튜브 공식 API가 아니라 공개 라이브러리(NewPipeExtractor)로 유튜브 정보를 읽어요. 유튜브가 구조를 바꾸면 갑자기 플레이리스트를 못 불러오거나 재생이 안 될 수 있어요. " +
                         "그때도 이미 받아둔 곡, 플레이리스트 목록, 좋아요, 통계는 그대로이고, 대부분 새 버전을 설치하면 해결돼요.",
