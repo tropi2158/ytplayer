@@ -333,7 +333,7 @@ fun PlayPauseIcon(playing: Boolean, size: Dp) {
 }
 
 @Composable
-private fun MiniProgress(vm: MainViewModel) {
+private fun MiniProgress(vm: MainViewModel, bottom: Dp = 10.dp) {
     val clock = rememberFrameClock(vm.isPlaying)
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val barColor = MaterialTheme.colorScheme.primary
@@ -341,7 +341,7 @@ private fun MiniProgress(vm: MainViewModel) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .padding(bottom = 10.dp)
+            .padding(bottom = bottom)
             .height(3.dp)
             .drawBehind {
                 clock.value
@@ -363,6 +363,8 @@ private fun MiniProgress(vm: MainViewModel) {
 @Composable
 fun MiniPlayer(
     vm: MainViewModel,
+    /** 태블릿: 옆에 놓이는 탭 막대와 높이를 맞추고 손잡이를 숨겨요 */
+    compact: Boolean = false,
     onOpen: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
     onVerticalEnd: (Float) -> Unit
@@ -396,6 +398,7 @@ fun MiniPlayer(
     GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (compact) Modifier.height(TAB_BAR_HEIGHT) else Modifier)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
@@ -434,19 +437,20 @@ fun MiniPlayer(
                     }
                 }
             },
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(if (compact) 31.dp else 28.dp),
         strong = true,
         onClick = onOpen,
         pressScale = 0.98f
     ) {
-        Column {
-            Box(
+        Column(if (compact) Modifier.padding(horizontal = 8.dp) else Modifier) {
+            if (!compact) Box(
                 Modifier.padding(top = 6.dp).size(width = 32.dp, height = 4.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
             Row(
-                Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                if (compact) Modifier.weight(1f).padding(start = 6.dp, end = 4.dp, top = 4.dp)
+                else Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 곡 정보만 좌우로 미끄러져요 (버튼은 제자리)
@@ -471,7 +475,7 @@ fun MiniPlayer(
                     ) { art ->
                         AsyncImage(
                             model = art, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(if (compact) 42.dp else 48.dp)
                                 .onGloballyPositioned { ArtMorph.mini = it.boundsInRoot() }
                                 .graphicsLayer { alpha = if (ArtMorph.flying) 0f else 1f }
                                 .clip(RoundedCornerShape(10.dp))
@@ -507,7 +511,7 @@ fun MiniPlayer(
                 }
                 IconButton(onClick = vm::next) { Icon(Icons.Default.SkipNext, "다음") }
             }
-            MiniProgress(vm)
+            MiniProgress(vm, if (compact) 6.dp else 10.dp)
         }
     }
 }

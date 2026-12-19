@@ -53,7 +53,7 @@ adb shell cmd uimode night yes
 adb shell wm size 2560x1600; adb shell wm density 320
 tap 2000 1500; shot 20-tablet-tab 6
 adb shell input keyevent BACK; sleep 2
-shot 21-tablet-home 2
+shot 21-tablet-home 2; shot 21b-tablet-later 10
 adb shell input swipe 1200 1100 1200 500 400; shot 22-tablet-scrolled 3
 adb shell wm size reset; adb shell wm density reset
 # 앱이 죽었으면 실패로 알려요

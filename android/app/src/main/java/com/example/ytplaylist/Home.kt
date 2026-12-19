@@ -287,9 +287,8 @@ fun HomeScreen(
 
     LazyVerticalGrid(
         // 태블릿처럼 넓으면 커버를 더 크게
-        columns = GridCells.Adaptive(
-            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840) 210.dp else 150.dp
-        ),
+        columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840)
+            FillCells(210.dp, vm.playlists.size + 1) else GridCells.Adaptive(150.dp),
         modifier = Modifier.fillMaxSize().fadeUnderStatusBar(),
         contentPadding = PaddingValues(
             start = 20.dp, end = 20.dp,
@@ -400,6 +399,16 @@ fun HomeScreen(
                 RecsRow(vm, onTrackMenu, Modifier.riseIn(a, 120, 3))
             }
         }
+    }
+}
+
+/** 넓은 화면: 목록이 한 줄을 못 채우면 칸 수를 줄여 화면 폭을 채워요 (너무 커지지 않게 최소 4칸) */
+private data class FillCells(val minSize: Dp, val count: Int) : GridCells {
+    override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val fit = maxOf((availableSize + spacing) / (minSize.roundToPx() + spacing), 1)
+        val n = count.coerceIn(minOf(4, fit), fit)
+        val total = availableSize - spacing * (n - 1)
+        return List(n) { total / n + if (it < total % n) 1 else 0 }
     }
 }
 

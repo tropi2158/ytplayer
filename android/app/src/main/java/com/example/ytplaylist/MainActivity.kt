@@ -293,7 +293,7 @@ fun PlayerScreen(vm: MainViewModel) {
             Box(
                 Modifier
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = if (sideBySide) 362.dp else 12.dp, bottom = if (sideBySide) 8.dp else barSpace)
+                    .padding(start = if (sideBySide) 20.dp else 12.dp, end = if (sideBySide) 362.dp else 12.dp, bottom = if (sideBySide) 8.dp else barSpace)
                     .graphicsLayer {
                         val e = expand.value
                         alpha = (1f - e * 3f).coerceIn(0f, 1f)
@@ -303,6 +303,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
                 MiniPlayer(
                     vm,
+                    compact = sideBySide,
                     onOpen = openPlayer,
                     onVerticalDrag = { dy ->
                         scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
