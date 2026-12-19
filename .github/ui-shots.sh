@@ -48,6 +48,14 @@ tap 400 2030; shot 13-player 3; shot 13b-player-later 8
 adb shell input keyevent BACK; sleep 2
 adb shell cmd uimode night no; shot 10-light-home 3
 tap 735 $BAR; shot 11-light-settings
+# 태블릿 가로 화면 (1280x800dp): 미니 플레이어와 탭 막대가 나란히 놓여요
+adb shell cmd uimode night yes
+adb shell wm size 2560x1600; adb shell wm density 320
+tap 2000 1500; shot 20-tablet-tab 6
+adb shell input keyevent BACK; sleep 2
+shot 21-tablet-home 2
+adb shell input swipe 1200 1100 1200 500 400; shot 22-tablet-scrolled 3
+adb shell wm size reset; adb shell wm density reset
 # 앱이 죽었으면 실패로 알려요
 adb logcat -d -s AndroidRuntime:E > shots/crash.txt
 if grep -q "FATAL EXCEPTION" shots/crash.txt; then cat shots/crash.txt; exit 1; fi

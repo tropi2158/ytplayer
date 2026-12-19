@@ -553,9 +553,9 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                     // 홈: 훨씬 어둡게 누르고, 위쪽만 살짝 숨 쉬게
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.58f),
-                            0.4f to Color.Black.copy(alpha = 0.72f),
-                            1f to Color.Black.copy(alpha = 0.92f)
+                            0f to Color.Black.copy(alpha = 0.76f),
+                            0.4f to Color.Black.copy(alpha = 0.85f),
+                            1f to Color.Black.copy(alpha = 0.95f)
                         )
                     )
                     // 몽환적인 빛 안개: 앨범 색 덩어리 셋이 아주 천천히 떠다녀요 (끊김 없이 이어지는 주기)
@@ -574,8 +574,8 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                         val radius = maxOf(w, h) * r
                         drawCircle(
                             Brush.radialGradient(
-                                0f to c.copy(alpha = 0.20f),
-                                0.45f to c.copy(alpha = 0.08f),
+                                0f to c.copy(alpha = 0.13f),
+                                0.45f to c.copy(alpha = 0.05f),
                                 1f to Color.Transparent,
                                 center = center, radius = radius
                             ),

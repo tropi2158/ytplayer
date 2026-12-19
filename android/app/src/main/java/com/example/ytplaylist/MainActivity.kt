@@ -261,6 +261,8 @@ fun PlayerScreen(vm: MainViewModel) {
         }
 
         }
+        // 떠 있는 막대 뒤: 목록 글자가 막대 사이로 비치지 않게 아래로 갈수록 배경색으로 덮어요
+        BottomScrim(bottomInset + 48.dp, Modifier.align(Alignment.BottomCenter))
         }
 
         // ----- 탭 막대 (플레이어가 펼쳐지면 아래로 사라져요) -----

@@ -473,6 +473,20 @@ fun Modifier.fadeUnderStatusBar(): Modifier {
     }
 }
 
+/** 화면 맨 아래에 까는 어두운(밝은 테마에선 밝은) 그라데이션. 누르기는 그대로 뒤로 통과해요 */
+@Composable
+fun BottomScrim(height: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val c = if (isDark()) Color(0xFF050507) else MaterialTheme.colorScheme.background
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(
+        modifier.fillMaxWidth().height(height + nav).background(
+            Brush.verticalGradient(
+                0f to c.copy(alpha = 0f), 0.35f to c.copy(alpha = 0.6f), 0.6f to c.copy(alpha = 0.94f), 1f to c
+            )
+        )
+    )
+}
+
 /** 큰 제목(34pt) 아래로 내용이 이어지는 탭 화면 */
 @Composable
 fun TabPage(title: String, bottomInset: androidx.compose.ui.unit.Dp, content: @Composable ColumnScope.() -> Unit) {
