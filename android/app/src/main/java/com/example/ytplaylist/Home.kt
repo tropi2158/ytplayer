@@ -290,7 +290,7 @@ fun HomeScreen(
         columns = GridCells.Adaptive(
             if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840) 210.dp else 150.dp
         ),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().fadeUnderStatusBar(),
         contentPadding = PaddingValues(
             start = 20.dp, end = 20.dp,
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,

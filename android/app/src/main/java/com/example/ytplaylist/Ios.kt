@@ -35,12 +35,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -452,10 +458,24 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     SETTINGS("설정", Icons.Default.Settings)
 }
 
+/** 위로 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 서서히 사라지게 (iOS 스크롤 가장자리 효과) */
+@Composable
+fun Modifier.fadeUnderStatusBar(): Modifier {
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    if (top <= 0f) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black, endY = top * 1.15f),
+            blendMode = BlendMode.DstIn
+        )
+    }
+}
+
 /** 큰 제목(34pt) 아래로 내용이 이어지는 탭 화면 */
 @Composable
 fun TabPage(title: String, bottomInset: androidx.compose.ui.unit.Dp, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().fadeUnderStatusBar(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(rememberScrollState())
                 .statusBarsPadding().navigationBarsPadding()
