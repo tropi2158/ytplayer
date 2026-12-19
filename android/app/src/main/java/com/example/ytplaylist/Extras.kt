@@ -115,8 +115,8 @@ private fun minutesLabel(ms: Long): String {
 
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier) {
-    GlassSurface(modifier = modifier, shape = RoundedCornerShape(20.dp), strong = true) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+    InsetGroup(modifier) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -153,6 +153,7 @@ private fun Bars(values: List<Long>, labels: List<String>, highlight: Int) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                     modifier = Modifier.weight(1f)
                 )
             }

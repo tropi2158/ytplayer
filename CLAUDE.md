@@ -19,8 +19,8 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 26 / "4.3"). 기능을 내보낼 때마다 올려요.
-- PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.2.3). 둘을 같이 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 27 / "4.4"). 기능을 내보낼 때마다 올려요.
+- PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
   올라가 있는 APK와 인증서가 다르면 릴리스에 올리지 않아요. 사용자 PC 백업: `C:\Users\acehc\Documents\playlist-keystore\`.
@@ -30,6 +30,7 @@
 
 - **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·메모·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
 - **화면**: `Home.kt`(그리드 홈, 자동 목록, 추천 줄), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
+- **iOS 27 키트 부품**: `Ios.kt` — `Switch`·`Slider`·`TextButton`·`AlertDialog`·`DropdownMenu`·`ModalBottomSheet` 등을 material3와 **같은 이름**으로 다시 만든 것. `material3.*`로 가져오면 이 부품이 쓰이고, 이름을 콕 집어 import하면 Material 모양이 나와요. 탭 화면은 `TabPage`, 묶음은 `InsetGroup`/`InsetRow`, 고르기는 `Segmented` (PC도 같은 이름의 `Ios.kt`, 묶음은 `InsetSection`)
 - **디자인**: `Glass.kt`(앨범 아트 배경 `ArtBackground`, 리퀴드 글라스, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
 - **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`, `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`
 
@@ -57,4 +58,6 @@
 
 - 창은 `undecorated` + 자체 제목줄(`Main.kt`의 `AppTitleBar`, `ResizeEdges`). 창 맨 위 32dp는 끌기 영역이라 거기에 버튼을 두지 마세요.
 - 모바일에 기능을 넣으면 PC에도 맞춰 달라는 경우가 많아요(라디오, 제목 정리, 추천 줄, 비주얼라이저 등 이미 이식됨).
+- PC는 한 곳만 바뀌어도 창 전체를 다시 그려요. 큰 `.blur()`를 움직이는 그림에 걸거나 매 프레임 상태를 바꾸지 마세요 → `rememberPacedClock`, `LocalMotion`, `BlurredArt`.
+- 화면 확인: `ui/**` 브랜치에 push하면 릴리스 없이 컴파일하고 모바일 화면 사진(`android-shots`)과 PC 점검 도구(`pc-probe`, `UiCheck.kt`)를 올려요.
 - 실기기 테스트는 사용자가 해요. 확인 못 한 부분은 솔직하게 알려 주세요.

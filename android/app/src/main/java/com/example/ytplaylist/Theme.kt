@@ -141,6 +141,7 @@ fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
     }
 
     val base = LocalDensity.current

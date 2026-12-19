@@ -26,9 +26,17 @@ adb shell input swipe 540 1700 540 700 300; shot 07-settings-scrolled
 tap 945 $BAR; shot 08-search 3
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1
 tap 160 $BAR
-# 곡 하나를 열어 미니 플레이어가 탭 막대 위에 놓이는지 확인 (재생이 막혀도 막대는 떠요)
-adb shell am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=jNQXAC9IVRw" $PKG
-shot 09-mini 15
+# 시험용 목록을 넣고 섞어 듣기 → 미니 플레이어가 탭 막대 위에 놓이는지 (소리가 막혀도 막대는 떠요)
+adb shell "am start -a android.intent.action.VIEW -d 'playlist://import?n=Test&v=jNQXAC9IVRw,aqz-KE-bpKQ,dQw4w9WgXcQ,9bZkp7q19f0' $PKG"
+sleep 10
+adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' $PKG"
+shot 09-mini 4
+tap 735 $BAR; shot 09b-mini-settings
+tap 160 $BAR; sleep 1
+tap 828 750; shot 12-list 3
+adb shell input keyevent BACK; sleep 1
+tap 400 1990; shot 13-player 3
+adb shell input keyevent BACK; sleep 2
 adb shell cmd uimode night no; shot 10-light-home 3
 tap 735 $BAR; shot 11-light-settings
 # 앱이 죽었으면 실패로 알려요

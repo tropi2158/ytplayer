@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.example.playlist"
-version = "1.2.3"
+version = "1.3.0"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -58,7 +58,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Playlist"
-            packageVersion = "1.2.3"
+            packageVersion = "1.3.0"
             description = "YouTube playlist music player"
             vendor = "tropicalgd2158"
             includeAllModules = true

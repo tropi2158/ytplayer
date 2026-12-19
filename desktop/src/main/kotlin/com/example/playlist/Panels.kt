@@ -235,14 +235,14 @@ private fun Bars(values: List<Long>, labels: List<String>, highlight: Int) {
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            labels.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+            labels.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.weight(1f)) }
         }
     }
 }
 
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier) {
-    GlassSurface(modifier = modifier, shape = RoundedCornerShape(20.dp)) {
+    Box(modifier.clip(RoundedCornerShape(22.dp)).background(subtle(0.06f))) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

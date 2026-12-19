@@ -511,6 +511,8 @@ fun IosTabBar(selected: AppTab, onSelect: (AppTab) -> Unit, onSearch: () -> Unit
     val accent = AlbumAccent.color.let { if (!isDark() && it == Color.White) cs.primary else it }
     Row(modifier.widthIn(max = 460.dp).fillMaxWidth().height(TAB_BAR_HEIGHT), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassSurface(Modifier.weight(1f).fillMaxHeight(), shape = CircleShape, strong = true) {
+            // 뒤 글자가 비쳐도 탭 이름이 또렷하게
+            Box(Modifier.fillMaxSize().background(sheetColor().copy(alpha = 0.55f)))
             BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp).selectableGroup()) {
                 val w = maxWidth / AppTab.entries.size
                 val x by animateDpAsState(w * selected.ordinal, spring(dampingRatio = 0.75f, stiffness = 380f), label = "tabPill")
@@ -532,6 +534,7 @@ fun IosTabBar(selected: AppTab, onSelect: (AppTab) -> Unit, onSearch: () -> Unit
             }
         }
         GlassSurface(Modifier.size(TAB_BAR_HEIGHT), shape = CircleShape, strong = true, onClick = { tick(); onSearch() }) {
+            Box(Modifier.fillMaxSize().background(sheetColor().copy(alpha = 0.55f)))
             Icon(Icons.Default.Search, "유튜브에서 찾기", Modifier.size(26.dp).align(Alignment.Center))
         }
     }
