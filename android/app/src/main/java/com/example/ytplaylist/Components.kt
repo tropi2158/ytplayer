@@ -61,6 +61,7 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.lerp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -100,9 +101,17 @@ fun GlassChip(label: String, selected: Boolean = false, icon: ImageVector? = nul
 @Composable
 private fun TrackRowContent(
     t: Track, selected: Boolean, playing: Boolean, cached: Boolean, pinned: Boolean, favorite: Boolean,
-    isNew: Boolean = false
+    isNew: Boolean = false, picked: Boolean? = null
 ) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.animation.AnimatedVisibility(picked != null) {
+            Icon(
+                if (picked == true) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                if (picked == true) "고름" else "안 고름",
+                Modifier.padding(end = 12.dp).size(24.dp),
+                tint = if (picked == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+            )
+        }
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             AsyncImage(
                 model = t.thumb,
@@ -190,7 +199,9 @@ fun TrackRow(
     onSwipeRight: () -> Unit,
     onSwipeLeft: () -> Unit,
     modifier: Modifier = Modifier,
-    isNew: Boolean = false
+    isNew: Boolean = false,
+    /** 여러 곡 고르기: null = 평소, true/false = 고름 표시 (이때는 옆으로 밀기를 꺼요) */
+    picked: Boolean? = null
 ) {
     val tick = rememberTick()
     val source = remember { MutableInteractionSource() }
@@ -239,7 +250,8 @@ fun TrackRow(
         val dragModifier = Modifier
             .fillMaxWidth()
             .offset { IntOffset(offset.value.roundToInt(), 0) }
-            .pointerInput(t.url) {
+            .pointerInput(t.url, picked == null) {
+                if (picked != null) return@pointerInput
                 var acc = 0f
                 var armed = false
                 detectHorizontalDragGestures(
@@ -274,11 +286,11 @@ fun TrackRow(
 
         if (selected) {
             Box(dragModifier.clip(shape).background(subtle(0.08f)).then(click)) {
-                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew)
+                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew, picked)
             }
         } else {
             Box(dragModifier.clip(shape).then(click)) {
-                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew)
+                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew, picked)
             }
         }
     }
@@ -365,8 +377,11 @@ fun MiniPlayer(
     vm: MainViewModel,
     onOpen: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
-    onVerticalEnd: (Float) -> Unit
+    onVerticalEnd: (Float) -> Unit,
+    /** 0 = 보통, 1 = 접힌 탭 막대 사이에 들어가는 한 줄 */
+    compact: Float = 0f
 ) {
+    val c = compact.coerceIn(0f, 1f)
     val longTick = rememberLongTick()
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -441,12 +456,12 @@ fun MiniPlayer(
     ) {
         Column {
             Box(
-                Modifier.padding(top = 6.dp).size(width = 32.dp, height = 4.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                Modifier.padding(top = 6.dp * (1f - c)).size(width = 32.dp, height = 4.dp * (1f - c)).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f * (1f - c)))
                     .align(Alignment.CenterHorizontally)
             )
             Row(
-                Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.padding(start = 10.dp, end = 4.dp * (1f - c), top = 4.dp * (1f - c), bottom = 4.dp * (1f - c)).heightIn(min = BAR_COMPACT_HEIGHT * c),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 곡 정보만 좌우로 미끄러져요 (버튼은 제자리)
@@ -471,7 +486,7 @@ fun MiniPlayer(
                     ) { art ->
                         AsyncImage(
                             model = art, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(lerp(48.dp, 34.dp, c))
                                 .onGloballyPositioned { ArtMorph.mini = it.boundsInRoot() }
                                 .graphicsLayer { alpha = if (ArtMorph.flying) 0f else 1f }
                                 .clip(RoundedCornerShape(10.dp))
@@ -492,8 +507,8 @@ fun MiniPlayer(
                         label = "miniTitle"
                     ) { (title, artist) ->
                         Column(Modifier.fillMaxWidth()) {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text(
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = if (c > 0.5f) MaterialTheme.typography.bodyMedium else LocalTextStyle.current)
+                            if (c < 0.5f) Text(
                                 artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -505,9 +520,10 @@ fun MiniPlayer(
                     IconButton(onClick = vm::togglePlay) { PlayPauseIcon(vm.isPlaying, 24.dp) }
                     if (vm.isBuffering) CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 2.dp)
                 }
-                IconButton(onClick = vm::next) { Icon(Icons.Default.SkipNext, "다음") }
+                // 접히면 '다음' 버튼은 숨겨요 (옆으로 밀면 다음 곡)
+                if (c < 0.6f) IconButton(onClick = vm::next, modifier = Modifier.width(48.dp * (1f - c)).alpha((1f - c * 2f).coerceIn(0f, 1f))) { Icon(Icons.Default.SkipNext, "다음") }
             }
-            MiniProgress(vm)
+            if (c < 0.98f) Box(Modifier.height(13.dp * (1f - c)).alpha(1f - c)) { MiniProgress(vm) }
         }
     }
 }

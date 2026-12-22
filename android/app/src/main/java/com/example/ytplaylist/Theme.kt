@@ -147,6 +147,7 @@ fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
     val base = LocalDensity.current
     CompositionLocalProvider(
         LocalGlass provides vm.glass,
+        LocalGlassClear provides vm.glassClear,
         LocalHaptics provides vm.haptics,
         LocalDensity provides Density(base.density, base.fontScale * vm.fontScale)
     ) {

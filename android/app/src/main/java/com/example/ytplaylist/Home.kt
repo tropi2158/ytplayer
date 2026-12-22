@@ -179,7 +179,8 @@ private fun AutoCover(p: Playlist) {
     val (colors, icon) = when (p.id) {
         AUTO_TOP -> listOf(Color(0xFFFFB347), Color(0xFFFF5E62)) to Icons.Default.Whatshot
         AUTO_NEW -> listOf(Color(0xFF43E97B), Color(0xFF38A1F3)) to Icons.Default.FiberNew
-        else -> listOf(Color(0xFF8E9EAB), Color(0xFF3D4B5C)) to Icons.Default.History
+        AUTO_RECENT -> listOf(Color(0xFF7F7FD5), Color(0xFF4B6CB7)) to Icons.Default.History
+        else -> listOf(Color(0xFF8E9EAB), Color(0xFF3D4B5C)) to Icons.Default.Bedtime
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)

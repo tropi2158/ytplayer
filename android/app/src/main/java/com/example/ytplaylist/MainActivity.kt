@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,7 +99,12 @@ fun PlayerScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) { while (true) { delay(8000); vm.refreshCacheInfo() } }
 
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { vm.toasts.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.toasts.collect { n ->
+            if (n.undo == null) snackbar.showSnackbar(n.text)
+            else if (snackbar.showSnackbar(n.text, "되돌리기", duration = androidx.compose.material3.SnackbarDuration.Long) == androidx.compose.material3.SnackbarResult.ActionPerformed) n.undo.invoke()
+        }
+    }
 
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var showQueue by remember { mutableStateOf(false) }
@@ -123,6 +129,7 @@ fun PlayerScreen(vm: MainViewModel) {
     val hasCurrent = vm.currentIndex >= 0
     // 화면 아래: 탭 막대 위에 미니 플레이어 (넓은 화면·가로에서는 나란히)
     val sideBySide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
+    val foldedSide = 20.dp + BAR_COMPACT_HEIGHT + 8.dp
     val barSpace = TAB_BAR_HEIGHT + 16.dp
     val bottomInset = if (hasCurrent && !sideBySide) barSpace + 84.dp else if (hasCurrent) 92.dp else barSpace
     val open: (String) -> Unit = { id ->
@@ -130,7 +137,40 @@ fun PlayerScreen(vm: MainViewModel) {
         openId = id
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // 시트·메뉴·알림창 유리가 비출 화면 전체
+    val sceneDrop = rememberBackdrop()
+    DisposableEffect(sceneDrop) {
+        GlassScene.root = sceneDrop
+        onDispose { if (GlassScene.root === sceneDrop) GlassScene.root = null }
+    }
+    GlassLightSensor(vm.glass && vm.glassTilt)
+
+    // 아래로 스크롤하면 막대 접기, 위로 올리면 펼치기 (탭·화면이 바뀌면 펼친 채로 시작)
+    var folded by remember { mutableStateOf(false) }
+    LaunchedEffect(tab, openId, vm.barCollapse) { folded = false }
+    val foldPx = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+    val foldScroll = remember(foldPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var acc = 0f
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                val y = consumed.y
+                if (y != 0f) {
+                    if (y * acc < 0f) acc = 0f
+                    acc += y
+                    if (acc < -foldPx) folded = true else if (acc > foldPx) folded = false
+                } else if (available.y > 0f) folded = false // 맨 위에 닿음
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val fold by androidx.compose.animation.core.animateFloatAsState(
+        if (folded && vm.barCollapse && !sideBySide) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 300f), label = "fold"
+    )
+
+    BoxWithConstraints(Modifier.fillMaxSize().backdropSource(sceneDrop)) {
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val expand = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
@@ -179,8 +219,8 @@ fun PlayerScreen(vm: MainViewModel) {
         LaunchedEffect(hasCurrent) { if (!hasCurrent) expand.snapTo(0f) }
 
         // 리퀴드 글래스가 굴절시킬 뒤 화면: 배경만(목록 속 유리) / 배경+화면 내용(위에 떠 있는 미니 플레이어)
-        val bgBackdrop = rememberBackdrop(detailed = true)
-        val screenBackdrop = rememberBackdrop(detailed = true)
+        val bgBackdrop = rememberBackdrop()
+        val screenBackdrop = rememberBackdrop()
         Box(Modifier.fillMaxSize().backdropSource(screenBackdrop)) {
         // 한 장의 배경 (화면이 바뀌어도 그대로, 곡이 바뀌면 색만 번짐)
         Box(Modifier.fillMaxSize().backdropSource(bgBackdrop)) { GlassBackground(vm.bgColors, art = vm.nowArt) }
@@ -188,7 +228,7 @@ fun PlayerScreen(vm: MainViewModel) {
 
         // ----- 화면: 홈 <-> 플레이리스트 -----
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
+            Modifier.fillMaxSize().nestedScroll(foldScroll).graphicsLayer {
                 // 플레이어가 펼쳐질수록 뒤 화면이 살짝 작아지고 흐려져요
                 val e = expand.value
                 val sc = 1f - 0.06f * e
@@ -277,7 +317,10 @@ fun PlayerScreen(vm: MainViewModel) {
                 }
         ) {
             CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
-                IosTabBar(tab, onSelect = { openId = null; tab = it }, onSearch = { showSearch = true })
+                IosTabBar(
+                    tab, onSelect = { openId = null; tab = it }, onSearch = { showSearch = true },
+                    compact = fold, onExpand = { folded = false }
+                )
             }
         }
 
@@ -291,7 +334,12 @@ fun PlayerScreen(vm: MainViewModel) {
             Box(
                 Modifier
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = if (sideBySide) 362.dp else 12.dp, bottom = if (sideBySide) 8.dp else barSpace)
+                    .padding(
+                        // 접히면 탭 동그라미와 검색 버튼 사이로 내려와요
+                        start = androidx.compose.ui.unit.lerp(12.dp, foldedSide, fold.coerceIn(0f, 1f)),
+                        end = if (sideBySide) 362.dp else androidx.compose.ui.unit.lerp(12.dp, foldedSide, fold.coerceIn(0f, 1f)),
+                        bottom = if (sideBySide) 8.dp else androidx.compose.ui.unit.lerp(barSpace, 8.dp, fold.coerceIn(0f, 1f))
+                    )
                     .graphicsLayer {
                         val e = expand.value
                         alpha = (1f - e * 3f).coerceIn(0f, 1f)
@@ -305,16 +353,17 @@ fun PlayerScreen(vm: MainViewModel) {
                     onVerticalDrag = { dy ->
                         scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
                     },
-                    onVerticalEnd = settle
+                    onVerticalEnd = settle,
+                    compact = fold
                 )
                 }
             }
         }
 
-        SnackbarHost(
+        CompositionLocalProvider(LocalBackdrop provides screenBackdrop) { SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
-        ) { ToastPill(it) }
+        ) { ToastPill(it) } }
 
         PlayerOverlay(
             vm = vm,

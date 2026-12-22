@@ -54,6 +54,7 @@ const val SEARCH_PID = "__search__"
 const val RADIO_PID = "__radio__"
 const val AUTO_TOP = "__auto_top__"
 const val AUTO_NEW = "__auto_new__"
+const val AUTO_RECENT = "__auto_recent__"
 const val AUTO_OLD = "__auto_old__"
 fun isAutoId(id: String) = id.startsWith("__auto_")
 

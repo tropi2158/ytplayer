@@ -42,6 +42,8 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** 재생 대기열 한 줄 (index = 플레이어 안의 실제 위치) */
+data class Notice(val text: String, val undo: (() -> Unit)? = null)
+
 data class QueueEntry(
     val index: Int,
     val mediaId: String,
@@ -77,9 +79,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var retry by mutableStateOf<(() -> Unit)?>(null)
         private set
 
-    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _toasts = MutableSharedFlow<Notice>(extraBufferCapacity = 8)
     val toasts = _toasts.asSharedFlow()
-    fun toast(m: String) { _toasts.tryEmit(m) }
+    /** undo 가 있으면 안내 옆에 '되돌리기'가 떠요 */
+    fun toast(m: String, undo: (() -> Unit)? = null) { _toasts.tryEmit(Notice(m, undo)) }
 
     // ================= 재생 상태 =================
     var currentIndex by mutableIntStateOf(-1)
@@ -214,7 +217,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .sortedBy { statByUrl[it.url]?.last ?: 0L }.take(50)
             val fresh = lib.filter { now - SongPrefs.addedTime(it.url) < 14L * 86_400_000L }
                 .sortedByDescending { SongPrefs.addedTime(it.url) }.take(50)
+            val lately = recent.map { it.track }.distinctBy { it.url }
             autoLists = listOfNotNull(
+                Playlist(AUTO_RECENT, "최근 들은 곡", "", lately).takeIf { lately.size >= 3 },
                 Playlist(AUTO_TOP, "많이 들은 곡", "", top).takeIf { top.size >= 3 },
                 Playlist(AUTO_NEW, "새로 들어온 곡", "", fresh).takeIf { fresh.isNotEmpty() },
                 Playlist(AUTO_OLD, "한동안 안 들은 곡", "", old).takeIf { old.size >= 3 }
@@ -660,7 +665,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun pushRecent(pid: String, url: String) {
         val t = findTrack(url) ?: Track(url, nowTitle, nowArtist, nowArt, durationMs / 1000)
-        recent = (listOf(RecentItem(pid, t)) + recent.filterNot { it.track.url == url }).take(20)
+        recent = (listOf(RecentItem(pid, t)) + recent.filterNot { it.track.url == url }).take(50)
         Store.saveRecent(prefs, recent)
     }
 
@@ -869,9 +874,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             toast("중복된 곡이 없어요")
             return
         }
+        val before = playlists.first { it.id == id }
         updatePlaylists(playlists.map { if (it.id == id) it.copy(tracks = it.tracks.distinctBy { t -> t.url }) else it })
         if (id == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
-        toast("중복된 곡 ${n}개를 정리했어요")
+        toast("중복된 곡 ${n}개를 정리했어요", restorer(before))
     }
 
     fun updateAutoplayRelated(v: Boolean) { autoplayRelated = v; putBool("autoplay_related", v) }
@@ -1017,8 +1023,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePlaylist(id: String) {
         if (id == FAV_ID) return
         PinnedDownloader.cancel(id)
+        val at = playlists.indexOfFirst { it.id == id }
+        val before = playlists.getOrNull(at) ?: return
         updatePlaylists(playlists.filterNot { it.id == id })
         if (selectedId == id) select((playlists.firstOrNull { it.id != FAV_ID } ?: playlists.first()).id)
+        toast("'${before.name}'을(를) 삭제했어요", restorer(before, at))
     }
 
     /** 재생 중인 곡이나 목록의 곡을 Track으로 찾기 */
@@ -1059,15 +1068,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast("'${if (targetId == FAV_ID) "좋아요" else target.name}'에 추가했어요")
     }
 
-    fun removeFromPlaylist(pid: String, index: Int) {
-        updatePlaylists(playlists.map {
-            if (it.id == pid && index in it.tracks.indices) {
-                val gone = it.tracks[index].url
-                val rest = it.tracks.filterIndexed { i, _ -> i != index }
-                if (it.url.isBlank()) it.copy(tracks = rest)
-                else it.copy(tracks = rest, added = it.added.filter { a -> a.url != gone }, hidden = it.hidden + gone)
-            } else it
-        })
+    /** 바꾸기 전의 목록 하나를 그대로 되돌리는 동작 (그 사이 지워졌으면 원래 자리에 다시 넣어요) */
+    private fun restorer(before: Playlist, at: Int = -1): () -> Unit = {
+        if (playlists.any { it.id == before.id }) updatePlaylists(playlists.map { if (it.id == before.id) before else it })
+        else updatePlaylists(playlists.toMutableList().apply { add(at.coerceIn(0, size), before) })
+        if (before.id == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        toast("되돌렸어요")
+    }
+
+    fun removeFromPlaylist(pid: String, index: Int) = removeMany(pid, setOf(index))
+
+    fun removeMany(pid: String, indices: Set<Int>) {
+        val before = playlists.firstOrNull { it.id == pid } ?: return
+        val hit = indices.filter { it in before.tracks.indices }.toSet()
+        if (hit.isEmpty()) return
+        val gone = hit.map { before.tracks[it].url }.toSet()
+        val rest = before.tracks.filterIndexed { i, _ -> i !in hit }
+        val after = if (before.url.isBlank()) before.copy(tracks = rest)
+        else before.copy(tracks = rest, added = before.added.filter { it.url !in gone }, hidden = before.hidden + gone)
+        updatePlaylists(playlists.map { if (it.id == pid) after else it })
+        if (pid == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        toast(if (hit.size == 1) "목록에서 뺐어요" else "${hit.size}곡을 목록에서 뺐어요", restorer(before))
+    }
+
+    /** 고른 곡들을 한꺼번에 담기 (이미 있는 곡은 건너뜀) */
+    fun copyMany(list: List<Track>, targetId: String) {
+        val target = playlists.firstOrNull { it.id == targetId } ?: return
+        val have = target.tracks.map { it.url }.toSet()
+        val fresh = list.distinctBy { it.url }.filter { it.url !in have }
+        val name = if (targetId == FAV_ID) "좋아요" else target.name
+        if (fresh.isEmpty()) {
+            toast("모두 '$name'에 이미 있는 곡이에요")
+            return
+        }
+        val after = when {
+            targetId == FAV_ID -> target.copy(tracks = fresh + target.tracks)
+            target.url.isBlank() -> target.copy(tracks = target.tracks + fresh)
+            else -> target.copy(tracks = target.tracks + fresh, added = (target.added + fresh).distinctBy { it.url }, hidden = target.hidden - fresh.map { it.url }.toSet())
+        }
+        updatePlaylists(playlists.map { if (it.id == targetId) after else it })
+        if (targetId == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        val skipped = list.distinctBy { it.url }.size - fresh.size
+        toast("'$name'에 ${fresh.size}곡을 담았어요" + if (skipped > 0) " (${skipped}곡은 이미 있어요)" else "", restorer(target))
+    }
+
+    /** 고른 곡들을 고른 순서 그대로 바로 다음에 */
+    fun playNextMany(list: List<Track>, pid: String) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        val items = list.map { it.toMediaItem(pid) }
+        if (c.mediaItemCount == 0) {
+            c.setMediaItems(items)
+            c.prepare()
+            c.play()
+        } else c.addMediaItems(c.currentMediaItemIndex + 1, items)
+        toast(if (c.shuffleModeEnabled) "${list.size}곡을 대기열에 추가했어요 (셔플 중이라 순서는 섞여요)" else "${list.size}곡을 다음 곡으로 넣었어요")
+    }
+
+    /** 앞뒤로 조금 (이전/다음 버튼을 길게 누를 때) */
+    fun nudge(ms: Long) {
+        val d = durationMs
+        val to = livePosition() + ms
+        seek(if (d > 0) to.coerceIn(0L, (d - 1500L).coerceAtLeast(0L)) else to.coerceAtLeast(0L))
     }
 
     // ================= 오프라인 저장 =================
@@ -1247,7 +1309,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun queueRemove(index: Int) {
         val c = controller ?: return
-        if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
+        if (index !in 0 until c.mediaItemCount) return
+        val item = c.getMediaItemAt(index)
+        c.removeMediaItem(index)
+        toast("대기열에서 뺐어요") { controller?.let { it.addMediaItem(index.coerceAtMost(it.mediaItemCount), item) } }
     }
 
     fun queueMove(from: Int, to: Int) {
@@ -1379,6 +1444,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateDynamic(v: Boolean) { dynamicColor = v; putBool("dynamic", v) }
     fun updateGlass(v: Boolean) { glass = v; putBool("glass", v) }
+    /** 글래스 느낌: 투명 / 색조 */
+    var glassClear by mutableStateOf(prefs.getBoolean("glass_clear", true))
+    /** 기울이면 유리의 반사광이 움직임 */
+    var glassTilt by mutableStateOf(prefs.getBoolean("glass_tilt", true))
+    /** 아래로 스크롤하면 탭 막대 접기 */
+    var barCollapse by mutableStateOf(prefs.getBoolean("bar_collapse", true))
+    fun updateGlassClear(v: Boolean) { glassClear = v; putBool("glass_clear", v) }
+    fun updateGlassTilt(v: Boolean) { glassTilt = v; putBool("glass_tilt", v) }
+    fun updateBarCollapse(v: Boolean) { barCollapse = v; putBool("bar_collapse", v) }
     fun updateArtColor(v: Boolean) { useArtColor = v; putBool("art_color", v) }
     fun updateHaptics(v: Boolean) { haptics = v; putBool("haptics", v) }
     fun updateOneHand(v: Boolean) { oneHand = v; putBool("one_hand", v) }

@@ -59,6 +59,13 @@ fun PlaylistScreen(
     onDelete: () -> Unit
 ) {
     BackHandler { onBack() }
+    // 여러 곡 고르기 (null = 평소)
+    var picks by remember(pl.id) { mutableStateOf<Set<Int>?>(null) }
+    var pickTarget by remember { mutableStateOf(false) }
+    BackHandler(enabled = picks != null) { picks = null }
+    LaunchedEffect(pl.tracks.size) { if (picks != null) picks = emptySet() }
+    val picked = picks?.sorted()?.mapNotNull { pl.tracks.getOrNull(it) }.orEmpty()
+    if (pickTarget) PickTargetSheet(vm, pl.id, picked, onDismiss = { pickTarget = false }) { pickTarget = false; picks = null }
     var sort by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
@@ -97,6 +104,11 @@ fun PlaylistScreen(
                         )
                     }
                     if (pl.tracks.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("여러 곡 고르기") },
+                            leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
+                            onClick = { menuOpen = false; picks = emptySet() }
+                        )
                         if (downloading != null) {
                             DropdownMenuItem(
                                 text = { Text("오프라인 저장 멈추기") },
@@ -264,10 +276,14 @@ fun PlaylistScreen(
             Box(Modifier.weight(1f).fillMaxHeight()) {
             val canPull = pl.url.isNotBlank()
             val refreshing = canPull && vm.loading && pl.tracks.isNotEmpty()
+            // 떠 있는 버튼들이 배경 + 곡 목록을 함께 굴절시켜요
+            val listDrop = rememberBackdrop()
+            val bgDrop = LocalBackdrop.current
+            val over = remember(bgDrop, listDrop) { if (bgDrop == null) listDrop else StackBackdrop(listOf(bgDrop, listDrop)) }
             PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { if (canPull) vm.refreshPlaylist(pl.id) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().backdropSource(listDrop)
             ) {
             LazyColumn(
                 state = listState,
@@ -331,20 +347,36 @@ fun PlaylistScreen(
                             pinned = pinned,
                             favorite = pl.id != FAV_ID && vm.isFavorite(t.url),
                             dimmed = !vm.online && !cached && !pinned,
-                            onClick = { vm.playIn(pl.id, i) },
-                            onLongClick = { onTrackMenu(t, pl.id, i) },
+                            onClick = {
+                                val s0 = picks
+                                if (s0 == null) vm.playIn(pl.id, i) else picks = if (i in s0) s0 - i else s0 + i
+                            },
+                            onLongClick = { if (picks == null) onTrackMenu(t, pl.id, i) },
                             onSwipeRight = { vm.playNext(t, pl.id) },
                             onSwipeLeft = { vm.addToQueue(t, pl.id) },
                             // 처음 보이는 곡들이 위에서부터 차례로 떠올라요
                             modifier = Modifier.animateItem().riseIn(a, 140 + 28 * pos.coerceAtMost(14), 2),
-                            isNew = t.url in vm.newUrls
+                            isNew = t.url in vm.newUrls,
+                            picked = picks?.contains(i)
                         )
                     }
                 }
             }
             }
-                if (showJump) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                CompositionLocalProvider(LocalBackdrop provides over) {
+                picks?.let { sel ->
+                    val visible = shown.map { it.index }.toSet()
+                    PickBar(
+                        count = sel.size, all = sel.isNotEmpty() && sel.containsAll(visible), canRemove = !isAutoId(pl.id),
+                        onAll = { picks = if (sel.containsAll(visible)) emptySet() else sel + visible },
+                        onNext = { vm.playNextMany(picked, pl.id); picks = null },
+                        onAdd = { pickTarget = true },
+                        onRemove = { vm.removeMany(pl.id, sel); picks = null },
+                        onDone = { picks = null },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
+                if (showJump && picks == null) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
                     PillButton(Icons.Default.MyLocation, "현재 곡", Modifier) {
                         scope.launch { listState.animateScrollToItem((curPos + headerCount - 2).coerceAtLeast(0)) }
                     }
@@ -357,26 +389,70 @@ fun PlaylistScreen(
 }
 
 
-/** 납작한 알약 버튼 (Apple Music의 재생/셔플 버튼 느낌) */
+/** 유리 알약 버튼 (재생 / 셔플 / 현재 곡) */
 @Composable
 fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    val tick = rememberTick()
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 650f), label = "pill")
-    Row(
-        modifier
-            .graphicsLayer { scaleX = sc; scaleY = sc }
-            .heightIn(min = 50.dp)
-            .clip(CircleShape)
-            .background(iosFill())
-            .clickable(interactionSource = src, indication = null) { tick(); onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = AlbumAccent.color)
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, color = AlbumAccent.color)
+    GlassSurface(modifier = modifier.heightIn(min = 50.dp), shape = CircleShape, onClick = onClick) {
+        Row(
+            Modifier.heightIn(min = 50.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, null, Modifier.size(20.dp), tint = AlbumAccent.color)
+            Spacer(Modifier.width(6.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, color = AlbumAccent.color)
+        }
+    }
+}
+
+/** 여러 곡 고르기 막대: 목록 위에 떠서 뒤 곡들이 비쳐요 */
+@Composable
+private fun PickBar(count: Int, all: Boolean, canRemove: Boolean, onAll: () -> Unit, onNext: () -> Unit, onAdd: () -> Unit, onRemove: () -> Unit, onDone: () -> Unit, modifier: Modifier) {
+    val on = count > 0
+    GlassSurface(modifier.widthIn(max = 460.dp).fillMaxWidth().height(60.dp), shape = CircleShape, strong = true) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (on) "${count}곡" else "곡을 골라요", fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+            IconButton(onClick = onAll) { Icon(if (all) Icons.Default.RemoveDone else Icons.Default.DoneAll, if (all) "모두 해제" else "모두 고르기") }
+            IconButton(onClick = onNext, enabled = on) { Icon(Icons.Default.SkipNext, "다음에 재생") }
+            IconButton(onClick = onAdd, enabled = on) { Icon(Icons.Default.PlaylistAdd, "플레이리스트에 담기") }
+            if (canRemove) IconButton(onClick = onRemove, enabled = on) { Icon(Icons.Default.RemoveCircleOutline, "이 목록에서 빼기", tint = if (on) IosRed else LocalContentColor.current) }
+            IconButton(onClick = onDone) { Icon(Icons.Default.Close, "고르기 끝내기") }
+        }
+    }
+}
+
+/** 고른 곡들을 담을 플레이리스트 고르기 */
+@Composable
+private fun PickTargetSheet(vm: MainViewModel, from: String, tracks: List<Track>, onDismiss: () -> Unit, onDone: () -> Unit) {
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        NameDialog("새 플레이리스트", "", "만들고 담기", onDismiss = { naming = false; onDismiss() }) {
+            vm.saveTracksAsPlaylist(it.ifBlank { "새 플레이리스트" }, tracks)
+            onDone()
+        }
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("${tracks.size}곡을 어디에 담을까요?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+            @Composable
+            fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(icon, null)
+                    Spacer(Modifier.width(16.dp))
+                    Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            line(Icons.Default.Add, "새 플레이리스트 만들기") { naming = true }
+            vm.playlists.filter { it.id != from }.forEach { p ->
+                line(if (p.id == FAV_ID) Icons.Default.Favorite else Icons.Default.LibraryMusic, "${if (p.id == FAV_ID) "좋아요" else p.name} · ${p.tracks.size}곡") {
+                    vm.copyMany(tracks, p.id)
+                    onDone()
+                }
+            }
+        }
     }
 }

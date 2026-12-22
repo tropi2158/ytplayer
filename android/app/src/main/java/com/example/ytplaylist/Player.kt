@@ -121,7 +121,7 @@ fun PlayerOverlay(
                 .onGloballyPositioned { ArtMorph.panel = it }
                 .background(cs.surface)
         ) {
-            val panelBackdrop = rememberBackdrop(detailed = true)
+            val panelBackdrop = rememberBackdrop()
             Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
@@ -248,14 +248,14 @@ private fun PlayerPanel(
             PlainControl(48.dp, vm::toggleShuffle) {
                 Icon(Icons.Default.Shuffle, "셔플", Modifier.size(22.dp), tint = if (vm.shuffle) AlbumAccent.color else dim)
             }
-            PlainControl(64.dp, vm::previous) {
+            PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) {
                 Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(42.dp), tint = on)
             }
             PlainControl(84.dp, vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 58.dp)
                 if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }
-            PlainControl(64.dp, vm::next) {
+            PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) {
                 Icon(Icons.Default.SkipNext, "다음", Modifier.size(42.dp), tint = on)
             }
             PlainControl(48.dp, vm::cycleRepeat) {
@@ -806,17 +806,38 @@ private fun UpNext(vm: MainViewModel) {
 
 
 /** 판 없는 아이콘 버튼: 누르면 살짝 작아졌다 튕겨 돌아와요 */
+/**
+ * 판 없는 재생 버튼. onHold 가 있으면 길게 누르는 동안 0.25초마다 불러요
+ * (넘길 초: 처음엔 3초씩, 오래 누르면 10초씩)
+ */
 @Composable
-private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, content: @Composable () -> Unit) {
     val tick = rememberTick()
+    val longTick = rememberLongTick()
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val sc by animateFloatAsState(if (pressed) 0.82f else 1f, spring(dampingRatio = 0.45f, stiffness = 700f), label = "ctl")
+    var holding by remember { mutableStateOf(false) }
+    val hold by rememberUpdatedState(onHold)
+    LaunchedEffect(holding, pressed) {
+        if (!holding) return@LaunchedEffect
+        var n = 0
+        while (pressed) {
+            hold?.invoke(if (n < 8) 3000L else 10_000L)
+            n++
+            kotlinx.coroutines.delay(250)
+        }
+        holding = false
+    }
     Box(
         Modifier.size(size)
             .graphicsLayer { scaleX = sc; scaleY = sc }
             .clip(CircleShape)
-            .clickable(interactionSource = src, indication = null) { tick(); onClick() },
+            .combinedClickable(
+                interactionSource = src, indication = null,
+                onLongClick = if (onHold == null) null else { { longTick(); holding = true } },
+                onClick = { tick(); onClick() }
+            ),
         contentAlignment = Alignment.Center
     ) { content() }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.ytplaylist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "4.4"
+        versionCode = 28
+        versionName = "4.5"
     }
 
     // 서명 키는 저장소에 넣지 않아요. CI는 GitHub Secrets에서 키 파일과 비밀번호를 받아요.

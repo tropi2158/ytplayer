@@ -519,6 +519,15 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                     SwitchRow("배경화면 색상 사용", "폰 배경화면에서 색을 가져와요 (다른 색 설정보다 우선)", vm.dynamicColor, vm::updateDynamic)
                 }
                 SwitchRow("리퀴드 글래스", "반투명 유리 질감과 앨범 아트 배경", vm.glass, vm::updateGlass)
+                if (vm.glass) {
+                    Segmented(listOf("투명", "색조"), if (vm.glassClear) 0 else 1, { tick(); vm.updateGlassClear(it == 0) })
+                    Text(
+                        if (vm.glassClear) "뒤가 맑게 비치고 가장자리가 또렷하게 휘어요" else "유리를 더 불투명하게 해서 글자가 잘 읽혀요",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
+                }
+                SwitchRow("스크롤하면 아래 막대 접기", "아래로 내리면 탭과 미니 플레이어가 한 줄로 모여요", vm.barCollapse, vm::updateBarCollapse)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
                 Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(vm.fontScale), { tick(); vm.updateFontScale(scales[it]) })
