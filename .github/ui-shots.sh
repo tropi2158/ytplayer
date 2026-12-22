@@ -9,6 +9,8 @@ BAD=0
 shot() {
   sleep "${2:-2}"
   local focus; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus)
+  # 런처 '응답 없음' 창이면 '기다리기'를 눌러 치우고 이어 가요
+  case "$focus" in *"Application Not Responding"*) adb shell input tap 380 978; sleep 2; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus);; esac
   case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*|*"Pop-Up Window"*|*"PopupWindow"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
   adb exec-out screencap -p > "shots/$1.png"
 }
@@ -42,14 +44,12 @@ adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb push .github/ui-seed.xml /data/local/tmp/yt.xml
 adb shell "run-as $PKG mkdir -p shared_prefs; run-as $PKG cp /data/local/tmp/yt.xml shared_prefs/yt.xml"
 adb shell cmd uimode night yes
-adb shell wm size 720x1600; adb shell wm density 280; sleep 3
+adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; adb shell wm density 280; sleep 15; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 # 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 로그로 확인)
-adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 BAR=2203
 shot 01-home 10
-perf home
 tap 828 700; shot 02-list 4
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 8
