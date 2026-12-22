@@ -1,6 +1,6 @@
 package com.example.ytplaylist
 
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.boundsInWindow
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.RuntimeShader
@@ -640,39 +640,64 @@ internal fun DrawScope.drawBackdrop(b: Backdrop, at: Offset) {
 
 /**
  * 유리 위 글자색: 유리를 어둡게 하는 대신, 뒤가 밝은 그림이면 글자와 아이콘이 검정으로 바뀌어요 (iOS 26 방식).
- * 뒤 화면을 아주 작게(24x8) 찍어 평균 밝기를 재요. 1초에 두 번이라 가벼워요. 어두운 테마에서만 써요.
+ * 유리마다 따로 재면 화면이 멈출 만큼 무거워서, 창 전체를 아주 작게 한 장만(뒤쪽 스레드에서) 찍고 모두 그걸 봐요.
  */
+object InkSampler {
+    class Shot(val px: IntArray, val w: Int, val h: Int, val winW: Int, val winH: Int)
+
+    var shot by mutableStateOf<Shot?>(null)
+        private set
+
+    /** 화면이 켜져 있는 동안만 불러 주세요 */
+    suspend fun run(window: android.view.Window) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var same = 0
+        while (true) {
+            // 화면이 그대로면 천천히, 움직이면 자주
+            kotlinx.coroutines.delay(if (same > 3) 1500 else 600)
+            val dv = window.peekDecorView() ?: continue
+            val ww = dv.width; val wh = dv.height
+            if (ww < 2 || wh < 2) continue
+            val w = 40; val h = (40f * wh / ww).toInt().coerceIn(20, 100)
+            val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    val ok = kotlinx.coroutines.withTimeoutOrNull(1000) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { c ->
+                            android.view.PixelCopy.request(window, bmp, { r -> if (c.isActive) c.resumeWith(Result.success(r == android.view.PixelCopy.SUCCESS)) }, handler)
+                        }
+                    } ?: false
+                    if (!ok) null else IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+                }.getOrNull()
+            } ?: continue
+            if (shot?.px?.contentEquals(next) == true) same++ else { same = 0; shot = Shot(next, w, h, ww, wh) }
+        }
+    }
+
+    /** 창 안 이 자리의 평균 밝기 (0~1) */
+    fun luma(s: Shot, r: Rect): Float {
+        val x0 = (r.left / s.winW * s.w).toInt().coerceIn(0, s.w - 1); val x1 = (r.right / s.winW * s.w).toInt().coerceIn(x0, s.w - 1)
+        val y0 = (r.top / s.winH * s.h).toInt().coerceIn(0, s.h - 1); val y1 = (r.bottom / s.winH * s.h).toInt().coerceIn(y0, s.h - 1)
+        var sum = 0f; var n = 0
+        for (y in y0..y1) for (x in x0..x1) {
+            val v = s.px[y * s.w + x]
+            sum += (0.2126f * (v shr 16 and 255) + 0.7152f * (v shr 8 and 255) + 0.0722f * (v and 255)) / 255f; n++
+        }
+        return if (n == 0) 0f else sum / n
+    }
+}
+
 @Composable
-fun rememberGlassInk(backdrop: Backdrop?, enabled: Boolean, lift: Float, still: Boolean = false): Pair<Modifier, Boolean> {
-    if (!enabled || backdrop == null) return Modifier to false
+fun rememberGlassInk(enabled: Boolean): Pair<Modifier, Boolean> {
+    if (!enabled) return Modifier to false
     var bright by remember { mutableStateOf(false) }
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val probe = rememberGraphicsLayer()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
-    androidx.compose.runtime.LaunchedEffect(backdrop) {
-        var n = 0
-        while (true) {
-            // 멈춰 있는 커버 위에서는 처음 몇 번만 재고 거의 쉬어요
-            kotlinx.coroutines.delay(if (still && n++ > 4) 8000 else 500)
-            val c = place[0]?.takeIf { it.isAttached && it.size.width > 1 && it.size.height > 1 } ?: continue
-            val luma = runCatching {
-                val at = c.unscaledOnScreen()
-                val w = 24; val h = 8
-                probe.record(density, dir, IntSize(w, h)) {
-                    scale(w / c.size.width.toFloat(), h / c.size.height.toFloat(), Offset.Zero) { drawBackdrop(backdrop, at) }
-                }
-                val b = probe.toImageBitmap().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                val px = IntArray(w * h)
-                b.getPixels(px, 0, w, 0, 0, w, h)
-                b.recycle()
-                var sum = 0f
-                for (v in px) sum += (0.2126f * (v shr 16 and 255) + 0.7152f * (v shr 8 and 255) + 0.0722f * (v and 255)) / 255f
-                sum / px.size
-            }.getOrNull() ?: continue
-            val seen = luma + (1f - luma) * lift
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { InkSampler.shot }.collect { s ->
+            val c = place[0]?.takeIf { it.isAttached } ?: return@collect
+            val l = InkSampler.luma(s ?: return@collect, c.boundsInWindow())
             // 경계에서 깜빡이지 않게 켜질 때와 꺼질 때 기준을 다르게
-            bright = if (bright) seen > 0.50f else seen > 0.60f
+            bright = if (bright) l > 0.44f else l > 0.62f
         }
     }
     return Modifier.onGloballyPositioned { place[0] = it } to bright

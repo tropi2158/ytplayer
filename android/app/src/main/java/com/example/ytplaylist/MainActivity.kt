@@ -2,6 +2,8 @@
 
 package com.example.ytplaylist
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 
 import android.Manifest
@@ -144,6 +146,13 @@ fun PlayerScreen(vm: MainViewModel) {
         onDispose { if (GlassScene.root === sceneDrop) GlassScene.root = null }
     }
     GlassLightSensor(vm.glass && vm.glassTilt)
+    // 유리 위 글자색을 정하려고 화면 밝기를 가끔 살펴요 (어두운 테마, 화면이 켜져 있을 때만)
+    val inkOn = vm.glass && liquidSupported && MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(inkOn, act) {
+        if (inkOn && act != null) life.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { InkSampler.run(act.window) }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().backdropSource(sceneDrop)) {
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)

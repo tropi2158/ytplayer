@@ -134,7 +134,7 @@ fun GlassSurface(
         val gel = rememberGel()
         val self = rememberBackdrop()
         // 목록이나 커버 위에 떠 있는 유리만 글자색을 바꿔요
-        val (inkMod, flip) = rememberGlassInk(backdrop, dark && tint == null && (strong || inkOver || backdrop is StackBackdrop), spec.tint.alpha, still = inkOver)
+        val (inkMod, flip) = rememberGlassInk(dark && tint == null && (strong || inkOver || backdrop is StackBackdrop))
         val ink = animateColorAsState(if (flip) Color(0xFF141416) else cs.onSurface, tween(260), label = "ink")
         Box(
             modifier = modifier.then(inkMod)
