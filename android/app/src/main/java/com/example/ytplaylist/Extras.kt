@@ -221,7 +221,7 @@ fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                 ) {
                     Text("${i + 1}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(26.dp))
                     AsyncImage(
-                        model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
                         modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                     )
                     Spacer(Modifier.width(10.dp))

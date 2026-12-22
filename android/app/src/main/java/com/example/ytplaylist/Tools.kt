@@ -206,7 +206,7 @@ fun StandbyScreen(vm: MainViewModel, onExit: () -> Unit) {
     ) {
         if (!night && vm.nowArt != null) {
             AsyncImage(
-                model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
+                model = vm.nowArt, contentDescription = null, contentScale = ThumbCrop,
                 modifier = Modifier.fillMaxSize().blur(60.dp).graphicsLayerAlpha(0.35f)
             )
         }
@@ -224,7 +224,7 @@ fun StandbyScreen(vm: MainViewModel, onExit: () -> Unit) {
             if (vm.playingUrl.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
-                        model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = vm.nowArt, contentDescription = null, contentScale = ThumbCrop,
                         modifier = Modifier.size(if (landscape) 150.dp else 110.dp).clip(RoundedCornerShape(16.dp)).graphicsLayerAlpha(if (night) 0.4f else 1f)
                     )
                     Spacer(Modifier.width(18.dp))
@@ -289,7 +289,7 @@ fun RecapSheet(vm: MainViewModel, onDismiss: () -> Unit) {
         HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = 12.dp), pageSpacing = 12.dp) { page ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ShareCardFrame(layers[page]) {
-                    AsyncImage(model = bgArt, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().blur(40.dp))
+                    AsyncImage(model = bgArt, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.matchParentSize().blur(40.dp))
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.75f)))))
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.SpaceBetween) {
                         Text("Playlist 결산 · ${now.get(Calendar.MONTH) + 1}월", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -304,7 +304,7 @@ fun RecapSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                                 top.forEachIndexed { i, t ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("${i + 1}", color = AlbumAccent.color, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(22.dp))
-                                        AsyncImage(model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
+                                        AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
                                         Spacer(Modifier.width(8.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(TitleClean.title(t.title, t.artist), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -395,7 +395,7 @@ fun CalendarSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             urls.forEach { u ->
                 val t = byUrl[u]
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { vm.openVideo(u) }.padding(4.dp)) {
-                    AsyncImage(model = t?.thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)))
+                    AsyncImage(model = t?.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(TitleClean.title(t?.title ?: u, t?.artist ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -500,7 +500,7 @@ fun ColorSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list.take(40), key = { it.url }) { t ->
                     AsyncImage(
-                        model = t.thumb, contentDescription = t.title, contentScale = ContentScale.Crop,
+                        model = t.thumb, contentDescription = t.title, contentScale = ThumbCrop,
                         modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).clickable { vm.playList(list, "__color__", list.indexOf(t)) }
                     )
                 }
@@ -583,7 +583,7 @@ fun QuizSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 CircularProgressIndicator()
                 Text("곡을 불러오는 중…", style = MaterialTheme.typography.bodySmall)
             } else if (chosen != null) {
-                AsyncImage(model = answer?.thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(100.dp).clip(RoundedCornerShape(14.dp)))
+                AsyncImage(model = answer?.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(100.dp).clip(RoundedCornerShape(14.dp)))
             } else {
                 Icon(Icons.Default.QuestionMark, null, Modifier.size(64.dp), tint = AlbumAccent.color)
             }
@@ -669,7 +669,7 @@ fun StorageSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text("두 달 넘게 안 들은 저장 곡 ${stale.size}개", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(stale.take(30), key = { it.url }) { t ->
-                        AsyncImage(model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                        AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
                     }
                 }
                 Button(onClick = {

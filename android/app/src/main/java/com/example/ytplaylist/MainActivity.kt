@@ -407,7 +407,7 @@ fun PlayerScreen(vm: MainViewModel) {
             ) {
                 coil.compose.AsyncImage(
                     model = vm.nowArt, contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    contentScale = ThumbCrop,
                     modifier = Modifier.fillMaxSize()
                 )
             }

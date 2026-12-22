@@ -292,7 +292,7 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
             AsyncImage(
                 model = req,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ThumbCrop,
                 colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                     androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.85f) }
                 ),

@@ -426,8 +426,7 @@ private fun ArtPager(vm: MainViewModel, modifier: Modifier, wide: Boolean = fals
     HorizontalPager(
         state = pagerState,
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = if (wide) 0.dp else 28.dp),
-        pageSpacing = if (wide) 32.dp else 4.dp,
+        pageSpacing = if (wide) 32.dp else 24.dp,
         key = { i -> latestQueue.getOrNull(i)?.index ?: i }
     ) { page ->
         val e = queue.getOrNull(page)
@@ -780,7 +779,7 @@ private fun UpNext(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (e != null) {
                         AsyncImage(
-                            model = e.art, contentDescription = null, contentScale = ContentScale.Crop,
+                            model = e.art, contentDescription = null, contentScale = ThumbCrop,
                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
                         )
                         Spacer(Modifier.width(10.dp))
@@ -1004,7 +1003,7 @@ private fun PlayerMoreSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
             // 지금 곡 머리
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                AsyncImage(model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                AsyncImage(model = vm.nowArt, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(TitleClean.title(vm.nowTitle, vm.nowArtist), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

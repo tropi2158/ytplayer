@@ -116,7 +116,7 @@ private fun TrackRowContent(
             AsyncImage(
                 model = t.thumb,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ThumbCrop,
                 modifier = Modifier.fillMaxSize()
             )
             if (selected) {
@@ -485,7 +485,7 @@ fun MiniPlayer(
                         label = "miniArt"
                     ) { art ->
                         AsyncImage(
-                            model = art, contentDescription = null, contentScale = ContentScale.Crop,
+                            model = art, contentDescription = null, contentScale = ThumbCrop,
                             modifier = Modifier.size(lerp(48.dp, 34.dp, c))
                                 .onGloballyPositioned { ArtMorph.mini = it.boundsInRoot() }
                                 .graphicsLayer { alpha = if (ArtMorph.flying) 0f else 1f }
@@ -600,6 +600,19 @@ fun ToolButton(icon: ImageVector, label: String, active: Boolean = false, onClic
 }
 
 
+/**
+ * 꽉 채워 자르기 + 유튜브 4:3 썸네일(hqdefault)의 위아래 검은 띠까지 잘라내기.
+ * 4:3 그림은 가운데 16:9 부분만 진짜 그림이라고 보고, 그 부분으로 칸을 채워요.
+ */
+object ThumbCrop : ContentScale {
+    override fun computeScaleFactor(srcSize: androidx.compose.ui.geometry.Size, dstSize: androidx.compose.ui.geometry.Size): androidx.compose.ui.layout.ScaleFactor {
+        val r = srcSize.width / srcSize.height
+        val real = if (r in 1.30f..1.37f) srcSize.height * 0.745f else srcSize.height
+        val k = maxOf(dstSize.width / srcSize.width, dstSize.height / real)
+        return androidx.compose.ui.layout.ScaleFactor(k, k)
+    }
+}
+
 /** 유튜브 썸네일을 가장 높은 화질부터 시도 (없으면 원래 주소로) */
 fun hiResCandidates(url: String?): List<String> {
     if (url.isNullOrBlank()) return emptyList()
@@ -620,7 +633,7 @@ fun HiResImage(
     url: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: androidx.compose.ui.layout.ContentScale = androidx.compose.ui.layout.ContentScale.Crop,
+    contentScale: androidx.compose.ui.layout.ContentScale = ThumbCrop,
     onBitmap: ((android.graphics.Bitmap) -> Unit)? = null
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -656,6 +669,8 @@ fun artRatioOf(b: android.graphics.Bitmap): Float {
     if (w <= 0 || h <= 0) return 1f
     val r = w.toFloat() / h
     if (r < 1.2f) return 1f
+    // 4:3 썸네일은 위아래 검은 띠를 뺀 16:9 로 보여줘요
+    if (r in 1.30f..1.37f) return 16f / 9f
     val m = (w - h) / 2
     if (m < 8) return 1f
     fun bandFlat(x0: Int, x1: Int): Boolean {

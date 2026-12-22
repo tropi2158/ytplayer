@@ -116,7 +116,7 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
             }
             p.cover.startsWith("img:") -> AsyncImage(
                 model = java.io.File(p.cover.removePrefix("img:")), contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                contentScale = ThumbCrop, modifier = Modifier.fillMaxSize()
             )
             p.id == FAV_ID -> FavCover(p)
             isAutoId(p.id) -> AutoCover(p)
@@ -131,7 +131,7 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
                         for (c in 0 until 2) {
                             AsyncImage(
                                 model = p.tracks[r * 2 + c].thumb, contentDescription = null,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ThumbCrop,
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
@@ -141,7 +141,7 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
 
             else -> AsyncImage(
                 model = p.tracks.first().thumb, contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                contentScale = ThumbCrop, modifier = Modifier.fillMaxSize()
             )
         }
     }
@@ -156,7 +156,7 @@ private fun FavCover(p: Playlist) {
     // 맑은 장밋빛 → 보랏빛 그라데이션 + 흰 하트 (아트를 섞지 않아 탁해지지 않게)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFFFF6B8B), Color(0xFFE0457B), Color(0xFF7A3CF0)))
+            Brush.linearGradient(listOf(Color(0xFFFF5F80), Color(0xFFC93A72), Color(0xFF5B2FA8)))
         ),
         contentAlignment = Alignment.Center
     ) {
@@ -173,23 +173,23 @@ private fun FavCover(p: Playlist) {
     }
 }
 
-/** 자동 플레이리스트 커버: 종류마다 다른 그라데이션 + 아이콘 + '자동' 표시 */
+/** 자동 플레이리스트 커버: 맨 앞 곡의 아트를 종류별 색으로 물들이고, 왼쪽 아래에 작은 기호 */
 @Composable
 private fun AutoCover(p: Playlist) {
-    val (colors, icon) = when (p.id) {
-        AUTO_TOP -> listOf(Color(0xFFFFB347), Color(0xFFFF5E62)) to Icons.Default.Whatshot
-        AUTO_NEW -> listOf(Color(0xFF43E97B), Color(0xFF38A1F3)) to Icons.Default.FiberNew
-        AUTO_RECENT -> listOf(Color(0xFF7F7FD5), Color(0xFF4B6CB7)) to Icons.Default.History
-        else -> listOf(Color(0xFF8E9EAB), Color(0xFF3D4B5C)) to Icons.Default.Bedtime
+    val (tone, icon) = when (p.id) {
+        AUTO_TOP -> Color(0xFFE8553F) to Icons.Default.Whatshot
+        AUTO_NEW -> Color(0xFF1FA37A) to Icons.Default.AutoAwesome
+        AUTO_RECENT -> Color(0xFF4C63D2) to Icons.Default.History
+        else -> Color(0xFF55647A) to Icons.Default.Bedtime
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(tone)) {
         val side = minOf(maxWidth, maxHeight)
-        Icon(icon, null, Modifier.size(side * 0.32f), tint = Color.White)
-        Text(
-            "자동", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White,
-            modifier = Modifier.align(Alignment.TopStart).padding(side * 0.07f)
-                .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.25f)).padding(horizontal = 6.dp, vertical = 2.dp)
+        AsyncImage(
+            model = p.tracks.firstOrNull()?.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.fillMaxSize(),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
         )
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tone.copy(alpha = 0.50f), androidx.compose.ui.graphics.lerp(tone, Color.Black, 0.45f).copy(alpha = 0.92f)))))
+        Icon(icon, null, Modifier.align(Alignment.BottomStart).padding(side * 0.09f).size(side * 0.2f), tint = Color.White)
     }
 }
 
@@ -310,14 +310,11 @@ fun HomeScreen(
                         color = if (vm.online) muted else MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f)
                     )
+                    GlassIconButton(Icons.Default.Add, "새 플레이리스트", onAdd, iconSize = 22.dp)
+                    Spacer(Modifier.width(10.dp))
                     Box {
                         GlassIconButton(Icons.Default.MoreHoriz, "더보기", { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("새 플레이리스트") },
-                                leadingIcon = { Icon(Icons.Default.Add, null) },
-                                onClick = { menu = false; onAdd() }
-                            )
                             DropdownMenuItem(
                                 text = { Text("모두 섞어 듣기") },
                                 leadingIcon = { Icon(Icons.Default.Shuffle, null) },
@@ -353,8 +350,8 @@ fun HomeScreen(
             )
         }
 
-        // ----- 새 플레이리스트 (내 목록 끝 빈 칸) -----
-        item(key = "__add__") {
+        // ----- 새 플레이리스트: 아직 목록이 없을 때만 큰 칸으로 (있으면 위의 + 버튼) -----
+        if (!vm.hasUserPlaylists) item(key = "__add__") {
             val src = remember { MutableInteractionSource() }
             val pressed by src.collectIsPressedAsState()
             val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "addPress")
@@ -553,7 +550,7 @@ private fun RecsRow(vm: MainViewModel, onTrackMenu: (Track) -> Unit, modifier: M
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                            model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
                             modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
                         )
                         Spacer(Modifier.width(12.dp))

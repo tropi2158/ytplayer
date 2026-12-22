@@ -27,8 +27,13 @@ object ArtMorph {
 
 /** 지금 곡 앨범에서 뽑은 포인트 색 (재생 바, 켜진 셔플/반복, 하트, 재생 버튼 글자) */
 object AlbumAccent {
-    var color by mutableStateOf(androidx.compose.ui.graphics.Color.White)
-        private set
+    private var bright by mutableStateOf(androidx.compose.ui.graphics.Color.White)
+    private var deep by mutableStateOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E))
+    /** 밝은 테마에서는 같은 색을 진하게 (흰 바탕에서도 읽히게) */
+    var light by mutableStateOf(false)
+    val color: androidx.compose.ui.graphics.Color get() = if (light) deep else bright
+    /** 앨범에서 뽑을 만한 색이 있었는지 */
+    val vivid: Boolean get() = bright != androidx.compose.ui.graphics.Color.White
 
     fun update(cols: List<androidx.compose.ui.graphics.Color>) {
         val hsv = FloatArray(3)
@@ -41,10 +46,13 @@ object AlbumAccent {
             if (best == null || f[1] * f[2] > best[1] * best[2]) best = f
         }
         val b = best
-        color = if (b == null || b[1] < 0.18f || b[2] < 0.15f) {
+        val none = b == null || b[1] < 0.18f || b[2] < 0.15f
+        deep = if (none) androidx.compose.ui.graphics.Color(0xFF1C1C1E)
+        else androidx.compose.ui.graphics.Color(android.graphics.Color.HSVToColor(floatArrayOf(b!![0], b[1].coerceIn(0.6f, 0.85f), 0.62f)))
+        bright = if (none) {
             androidx.compose.ui.graphics.Color.White
         } else {
-            hsv[0] = b[0]
+            hsv[0] = b!![0]
             hsv[1] = b[1].coerceIn(0.35f, 0.62f) // 너무 쨍하지 않게
             hsv[2] = 1f                         // 어두운 배경에서 잘 보이게 밝게
             androidx.compose.ui.graphics.Color(android.graphics.Color.HSVToColor(hsv))

@@ -132,8 +132,12 @@ fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
         vm.dynamicColor && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         mono -> monoScheme(dark)
-        else -> colorScheme(seed, dark)
+        else -> colorScheme(seed, dark).let {
+            // 진행 막대·그래프·체크 표시도 재생 화면과 똑같은 앨범 포인트 색으로 (화면마다 색이 달라 보이지 않게)
+            if (vm.useArtColor && art != null && AlbumAccent.vivid) it.copy(primary = AlbumAccent.color, secondary = AlbumAccent.color) else it
+        }
     }
+    SideEffect { AlbumAccent.light = !dark }
 
     val view = LocalView.current
     SideEffect {

@@ -102,7 +102,7 @@ fun LyricShareDialog(vm: MainViewModel, line: String, onDismiss: () -> Unit) {
             ShareCardFrame(layer) {
                 coil.compose.AsyncImage(
                     model = vm.nowArt, contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    contentScale = ThumbCrop,
                     modifier = Modifier.matchParentSize().blur(36.dp)
                 )
                 Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)))
@@ -117,7 +117,7 @@ fun LyricShareDialog(vm: MainViewModel, line: String, onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         coil.compose.AsyncImage(
                             model = vm.nowArt, contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            contentScale = ThumbCrop,
                             modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                         )
                         Spacer(Modifier.width(12.dp))
@@ -263,7 +263,7 @@ private fun ArtistRow(t: Track, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         coil.compose.AsyncImage(
-            model = t.thumb, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
             modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))
         )
         Spacer(Modifier.width(12.dp))

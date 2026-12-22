@@ -129,7 +129,7 @@ fun QueueSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(subtle(0.06f)).padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncImage(model = cur.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                        AsyncImage(model = cur.art, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(TitleClean.title(cur.title, cur.artist), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -179,7 +179,7 @@ private fun QueueRow(vm: MainViewModel, e: QueueEntry, total: Int, modifier: Mod
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { vm.queuePlay(e.index) }.padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(model = e.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+        AsyncImage(model = e.art, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(TitleClean.title(e.title, e.artist), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -240,7 +240,7 @@ fun TrackMenuSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
                 AsyncImage(
-                    model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                    model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
                     modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
                 )
                 Spacer(Modifier.width(12.dp))
@@ -835,7 +835,7 @@ fun TrackInfoSheet(vm: MainViewModel, t: Track, onDismiss: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
-                    model = t.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                    model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
                     modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))
                 )
                 Spacer(Modifier.width(14.dp))
