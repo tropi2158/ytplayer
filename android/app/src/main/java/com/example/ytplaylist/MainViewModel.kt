@@ -1545,6 +1545,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 재생 화면의 파형 비주얼라이저 (기본 꺼짐) */
     var showWave by mutableStateOf(prefs.getBoolean("show_wave", false))
     fun updateShowWave(v: Boolean) { showWave = v; putBool("show_wave", v) }
+    /** 노래가 나올 때 유리 속에 흐르는 빛 */
+    var liveGlow by mutableStateOf(prefs.getBoolean("live_glow", true))
+    fun updateLiveGlow(v: Boolean) { liveGlow = v; putBool("live_glow", v) }
     fun updateGlassClear(v: Boolean) { glassClear = v; putBool("glass_clear", v) }
     fun updateGlassTilt(v: Boolean) { glassTilt = v; putBool("glass_tilt", v) }
     fun updateArtColor(v: Boolean) { useArtColor = v; putBool("art_color", v) }

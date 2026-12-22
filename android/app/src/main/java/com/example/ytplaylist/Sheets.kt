@@ -532,6 +532,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                         if (vm.glassClear) "뒤가 맑게 비치고 가장자리가 또렷하게 휘어요" else "유리를 더 불투명하게 해서 글자가 잘 읽혀요",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    SwitchRow("유리 속 흐르는 빛", "노래가 나오면 재생 버튼과 막대에 커버 색 빛이 흘러요", vm.liveGlow, vm::updateLiveGlow)
                     SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
                 }
                 SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)

@@ -256,23 +256,16 @@ float lumaOf(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float3 soft(float2 c, float r) {
     if (r < 0.6) return pick(c);
     float3 s = pick(c);
-    s += 0.951 * pick(c + r * float2(0.177, 0.000));
-    s += 0.861 * pick(c + r * float2(-0.226, 0.207));
-    s += 0.779 * pick(c + r * float2(0.035, -0.394));
-    s += 0.705 * pick(c + r * float2(0.285, 0.371));
-    s += 0.638 * pick(c + r * float2(-0.522, -0.092));
-    s += 0.577 * pick(c + r * float2(0.495, -0.315));
-    s += 0.522 * pick(c + r * float2(-0.165, 0.616));
-    s += 0.472 * pick(c + r * float2(-0.316, -0.608));
-    s += 0.427 * pick(c + r * float2(0.685, 0.250));
-    s += 0.387 * pick(c + r * float2(-0.712, 0.294));
-    s += 0.350 * pick(c + r * float2(0.343, -0.734));
-    s += 0.317 * pick(c + r * float2(0.254, 0.809));
-    s += 0.287 * pick(c + r * float2(-0.765, -0.443));
-    s += 0.259 * pick(c + r * float2(0.897, -0.197));
-    s += 0.235 * pick(c + r * float2(-0.547, 0.779));
-    s += 0.212 * pick(c + r * float2(-0.127, -0.976));
-    return s / 8.978;
+    s += 0.923 * pick(c + r * float2(0.258, 0.000));
+    s += 0.808 * pick(c + r * float2(-0.311, 0.285));
+    s += 0.707 * pick(c + r * float2(0.047, -0.535));
+    s += 0.619 * pick(c + r * float2(0.385, 0.502));
+    s += 0.542 * pick(c + r * float2(-0.704, -0.125));
+    s += 0.474 * pick(c + r * float2(0.666, -0.423));
+    s += 0.415 * pick(c + r * float2(-0.222, 0.827));
+    s += 0.363 * pick(c + r * float2(-0.424, -0.815));
+    s += 0.318 * pick(c + r * float2(0.918, 0.335));
+    return s / 6.168;
 }
 
 half4 main(float2 fc) {
@@ -373,7 +366,7 @@ data class GlassSpec(
 object GlassSpecs {
     /** 떠 있는 버튼·칩 */
     fun control(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 0.7.dp, soft = if (clear) 2.dp else 8.dp, bevel = 17.dp, bend = 22.dp,
+        blur = 1.2.dp, soft = if (clear) 2.dp else 8.dp, bevel = 17.dp, bend = 22.dp,
         tint = Color.White.copy(alpha = if (dark) (if (clear) 0.07f else 0.18f) else (if (clear) 0.26f else 0.56f)),
         dispersion = 0.08f, saturation = 1.25f, adapt = if (dark) 0f else 0.25f,
         highlight = if (dark) 1.05f else 0.8f, shadow = 14.dp, shadowAlpha = 0.12f
@@ -381,7 +374,7 @@ object GlassSpecs {
 
     /** 탭 막대·미니 플레이어: 뒤로 글자가 지나가도 읽혀야 하는 큰 판 */
     fun bar(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 1.3.dp, soft = if (clear) 9.dp else 16.dp, bevel = 24.dp, bend = 30.dp,
+        blur = 4.dp, soft = if (clear) 11.dp else 17.dp, bevel = 24.dp, bend = 30.dp,
         // 막을 덮는 게 아니라 빛을 더해요. 글자가 안 읽힐 만큼 밝아지면 유리 대신 글자색이 바뀌어요 (rememberGlassInk)
         tint = Color.White.copy(alpha = if (dark) (if (clear) 0.09f else 0.22f) else (if (clear) 0.36f else 0.68f)),
         dispersion = 0.07f, saturation = 1.3f, adapt = if (dark) 0f else 0.30f,
@@ -607,10 +600,10 @@ fun Modifier.liquidGlass(
             val blurPx = spec.blur.toPx()
             val lw = w + pad * 2
             val lh = gh + pad * 2
-            val small = blurPx >= 5.dp.toPx()
+            val small = blurPx >= 3.dp.toPx()
             if (small) {
                 // 어차피 흐릴 그림이라 작게 그려 흐린 뒤 키워요. 유리마다 뒤 화면을 다시 그리는 값이 1/9로 줄어요
-                val k = 1f / 3f
+                val k = if (blurPx >= 6.dp.toPx()) 1f / 3f else 0.5f
                 low.record(IntSize(ceil(lw * k).toInt(), ceil(lh * k).toInt())) {
                     scale(k, k, Offset.Zero) { translate(pad, pad) { drawBackdrop(backdrop!!, at) } }
                 }

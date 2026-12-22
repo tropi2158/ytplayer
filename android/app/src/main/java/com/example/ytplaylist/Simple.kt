@@ -544,7 +544,7 @@ val WIDE_BAR_HEIGHT = 84.dp
 @Composable
 fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier: Modifier = Modifier) {
     val slow = rememberSlowClock(vm.isPlaying)
-    GlassSurface(modifier.fillMaxWidth().height(WIDE_BAR_HEIGHT), shape = RoundedCornerShape(24.dp), strong = true) {
+    GlassSurface(modifier.fillMaxWidth().height(WIDE_BAR_HEIGHT).liveGlow(vm, 24.dp, thin = true), shape = RoundedCornerShape(24.dp), strong = true) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(

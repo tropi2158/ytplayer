@@ -244,7 +244,7 @@ private fun PlayerPanel(
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             PlainControl(48.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(23.dp), tint = if (vm.shuffle) on else dim) }
             PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
-            GlassSurface(Modifier.size(84.dp), shape = CircleShape, onClick = vm::togglePlay) {
+            GlassSurface(Modifier.size(84.dp).liveGlow(vm, 42.dp, thin = false) { expand.value > 0.4f }, shape = CircleShape, onClick = vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 46.dp)
                 if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }

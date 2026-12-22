@@ -410,6 +410,7 @@ fun MiniPlayer(
     GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
+            .liveGlow(vm, 28.dp, thin = true)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
