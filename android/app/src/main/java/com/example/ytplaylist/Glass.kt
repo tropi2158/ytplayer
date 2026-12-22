@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.abs
@@ -105,6 +106,8 @@ fun GlassSurface(
     pressScale: Float = 0.95f,
     /** 멈춰 있는 그림(커버) 위에 뜬 버튼: 그림이 밝으면 아이콘을 검정으로 */
     inkOver: Boolean = false,
+    /** 유리는 바깥(Dock)이 이미 그렸으니 손맛과 글자색만 맡아요 */
+    bare: Gel? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -131,7 +134,7 @@ fun GlassSurface(
         val base = if (strong) GlassSpecs.bar(dark, clear) else GlassSpecs.control(dark, clear)
         val spec = remember(base, tint) { if (tint == null) base else base.copy(tint = tint.copy(alpha = if (dark) 0.42f else 0.34f)) }
         val aTint = animateColorAsState(spec.tint, tween(360), label = "glassTint")
-        val gel = rememberGel()
+        val gel = bare ?: rememberGel()
         val self = rememberBackdrop()
         // 목록이나 커버 위에 떠 있는 유리만 글자색을 바꿔요
         val (inkMod, flip) = rememberGlassInk(dark && tint == null && (strong || inkOver || backdrop is StackBackdrop))
@@ -139,15 +142,17 @@ fun GlassSurface(
         Box(
             modifier = modifier.then(inkMod)
                 .gelTouch(gel, enabled = clickable)
-                .gelShape(gel)
-                .glassShadow(shape, spec.shadow, spec.shadowAlpha)
-                .liquidGlass(backdrop, shape, spec, dark, tint = { aTint.value }, gel = gel, inner = self)
+                .then(
+                    if (bare != null) Modifier else Modifier.gelShape(gel)
+                        .glassShadow(shape, spec.shadow, spec.shadowAlpha)
+                        .liquidGlass(backdrop, shape, spec, dark, tint = { aTint.value }, gel = gel, inner = self)
+                )
                 .clip(shape)
                 .then(clickMod),
             contentAlignment = Alignment.Center
         ) {
             val scope = this
-            CompositionLocalProvider(LocalBackdrop provides self) {
+            CompositionLocalProvider(LocalBackdrop provides if (bare != null) null else self) {
                 if (ink.value == cs.onSurface) scope.content()
                 else MaterialTheme(cs.copy(onSurface = ink.value, onSurfaceVariant = ink.value.copy(alpha = 0.72f)), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink.value) { scope.content() }
@@ -271,6 +276,36 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
     )
 }
 
+
+/**
+ * 재생 화면의 흑백 배경 위에 커버에서 새어 나온 빛을 아래로 옅게 깔아요.
+ * 뒤에 아무것도 없으면 유리가 회색 원판처럼 보여서, 버튼 유리가 비출 거리를 만들어 줘요. 색은 커버에서만.
+ */
+@Composable
+fun CoverSpill(art: String?, modifier: Modifier = Modifier) {
+    if (art == null || !LocalGlass.current) return
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.animation.Crossfade(art, modifier.fillMaxSize(), tween(900), label = "spill") { url ->
+        val req = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).size(48).allowHardware(false).transformations(SoftBlur).build() }
+        AsyncImage(
+            model = req, contentDescription = null, contentScale = ThumbCrop,
+            // 흰 커버여도 글자가 읽히게 어두운 화면에서는 밝기를 눌러요
+            colorFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToScale(0.78f, 0.78f, 0.78f, 1f) }) else null,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = if (dark) 0.42f else 0.32f
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            }.drawWithContent {
+                drawContent()
+                // 위(커버 둘레)는 은은하게, 조작 버튼이 있는 아래쪽에서 가장 진하게, 맨 아래는 다시 가라앉게
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 0.35f to Color.Black.copy(alpha = 0.55f), 0.78f to Color.Black, 1f to Color.Black.copy(alpha = 0.55f)),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                )
+            }
+        )
+    }
+}
 
 /**
  * 지금 재생 중인 곡의 썸네일을 화면 가득 깐 배경.

@@ -1546,6 +1546,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var showWave by mutableStateOf(prefs.getBoolean("show_wave", false))
     fun updateShowWave(v: Boolean) { showWave = v; putBool("show_wave", v) }
     /** 노래가 나올 때 유리 속에 흐르는 빛 */
+    /** 아래로 스크롤하면 막대 접기 */
+    var barFold by mutableStateOf(prefs.getBoolean("bar_fold", true))
+    fun updateBarFold(v: Boolean) { barFold = v; putBool("bar_fold", v) }
     var liveGlow by mutableStateOf(prefs.getBoolean("live_glow", true))
     fun updateLiveGlow(v: Boolean) { liveGlow = v; putBool("live_glow", v) }
     fun updateGlassClear(v: Boolean) { glassClear = v; putBool("glass_clear", v) }

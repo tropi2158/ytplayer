@@ -532,7 +532,7 @@ fun DropdownMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modi
                 Box(
                     modifier.width(IntrinsicSize.Max).widthIn(min = 230.dp, max = 320.dp)
                         .graphicsLayer { alpha = (open.value * 5f).coerceIn(0f, 1f) }
-                        .glassShadow(shape, 28.dp, if (dark) 0.40f else 0.20f)
+                        .glassShadow(shape, 28.dp, if (dark) 0.26f else 0.16f)
                         .menuGlass(scene, shape, { open.value }, { fromRight }, { fromBottom }, { anchorPx })
                 ) {
                     Column(

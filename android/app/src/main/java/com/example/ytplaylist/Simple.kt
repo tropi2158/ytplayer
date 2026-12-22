@@ -22,6 +22,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlin.math.abs
@@ -414,26 +422,72 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
 
 val DOCK_HEIGHT = 60.dp
 
-/** 폰 아래: 지금 곡 유리 막대 + 그 밑에 늘 보이는 탭 세 개 (엄지로 한 번에) */
+/**
+ * 폰 아래: 지금 곡 유리 막대 + 그 밑에 탭 세 개 (엄지로 한 번에).
+ * 목록을 내리면 탭이 왼쪽 동그라미로 줄고 재생 막대가 그 옆자리로 내려와요. 두 유리는 한 덩어리라
+ * 가까워지는 동안 물방울처럼 이어졌다가 끊어져요. fold = 0 펼침 / 1 접힘
+ */
 @Composable
-fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, player: (@Composable () -> Unit)?) {
-    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (player != null) player()
-        LensTabs(selected, onTab)
+fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, fold: State<Float>, onUnfold: () -> Unit, player: (@Composable (compact: Float, bare: Gel?) -> Unit)?) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val behind = LocalBackdrop.current
+    val liquid = LocalGlass.current && liquidSupported && behind != null && behind.usableIn(LocalView.current)
+    val clear = LocalGlassClear.current
+    val spec = remember(dark, clear) { GlassSpecs.bar(dark, clear) }
+    val glass = rememberBackdrop()
+    val pair = remember { GlassPair() }
+    val gelTabs = rememberGel()
+    val gelPlayer = rememberGel()
+    // 재생 막대가 없으면 접지 않아요 (동그라미만 덩그러니 남으니까요)
+    val f: () -> Float = if (player == null) ({ 0f }) else ({ fold.value })
+    Layout(
+        contents = listOf(
+            { if (liquid) Box(Modifier.liquidPair(behind!!, pair, spec, dark, glass, gelTabs, if (player != null) gelPlayer else null)) },
+            { LensTabs(selected, onTab, f, onUnfold, if (liquid) glass else null, gelTabs) },
+            { if (player != null) player(fold.value, if (liquid) gelPlayer else null) }
+        ),
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+    ) { (under, tabs, bar), c ->
+        val w = c.maxWidth
+        val t = f()                       // 살짝 넘치는 값까지 그대로 써서 출렁이게
+        val k = t.coerceIn(0f, 1f)
+        val small = BAR_COMPACT_HEIGHT.toPx()
+        val gap = 8.dp.toPx()
+        fun mix(a: Float, b: Float, v: Float) = a + (b - a) * v
+        val tabW = mix(w.toFloat(), small, t).coerceIn(small * 0.86f, w.toFloat()).roundToInt()
+        val tabH = mix(DOCK_HEIGHT.toPx(), small, k).roundToInt()
+        val barX = mix(0f, small + gap, t).coerceAtLeast(0f).roundToInt()
+        val tp = tabs.first().measure(Constraints.fixed(tabW, tabH))
+        val bp = bar.firstOrNull()?.measure(Constraints.fixedWidth(w - barX))
+        val lift = mix(tabH + gap, 0f, t)  // 재생 막대 바닥이 탭 바닥에서 떠 있는 높이
+        val h = if (bp == null) tabH else maxOf(tabH, (bp.height + lift).roundToInt())
+        val tabY = h - tabH
+        val barY = if (bp == null) 0 else (h - lift - bp.height).roundToInt()
+        val gp = under.firstOrNull()?.measure(Constraints.fixed(w, h))
+        layout(w, h) {
+            pair.a = Rect(0f, tabY.toFloat(), tabW.toFloat(), (tabY + tabH).toFloat())
+            pair.b = bp?.let { Rect(barX.toFloat(), barY.toFloat(), (barX + it.width).toFloat(), (barY + it.height).toFloat()) }
+            // 가만히 있을 땐 거의 떨어져 있고, 움직이는 동안 끈끈해져요
+            pair.join = (10f + 46f * 4f * k * (1f - k)).dp.toPx()
+            gp?.place(0, 0)
+            tp.place(0, tabY)
+            bp?.place(barX, barY)
+        }
     }
 }
 
-/** 탭 막대. 누르거나 끌면 선택 표시가 투명한 렌즈로 부풀어 미끄러지고, 지나가는 아이콘이 휘어 보여요 */
+/**
+ * 탭 막대. 누르거나 끌면 선택 표시가 투명한 렌즈로 부풀어 미끄러지고, 지나가는 아이콘이 휘어 보여요.
+ * 접히면 지금 탭 아이콘만 가운데 남고, 누르면 다시 펴져요. glass = Dock이 그린 유리 (없으면 납작한 판)
+ */
 @Composable
-private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit) {
+private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Float, onUnfold: () -> Unit, glass: LayerBackdrop?, gel: Gel) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < 0.5f
     val tick = rememberTick()
     val scope = rememberCoroutineScope()
     val tabs = AppTab.entries
     val behind = LocalBackdrop.current
-    val liquid = LocalGlass.current && liquidSupported && behind != null && behind.usableIn(LocalView.current)
-    val spec = GlassSpecs.bar(dark, LocalGlassClear.current)
     val lensSpec = remember(dark) { GlassSpecs.lens(dark) }
     val home = (selected ?: AppTab.HOME).ordinal
     val at = remember { Animatable(home.toFloat()) }
@@ -442,19 +496,38 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit) {
     LaunchedEffect(home, touching) { if (!touching) at.animateTo(home.toFloat(), spring(dampingRatio = 0.7f, stiffness = 360f)) }
     val near by remember { derivedStateOf { if (touching) at.value.roundToInt().coerceIn(0, tabs.size - 1) else -1 } }
     val pick by rememberUpdatedState(onTab)
-    val bar = rememberBackdrop()
-    val under = remember(behind, bar) { if (behind == null) bar else StackBackdrop(listOf(behind, bar)) }
-    val (inkMod, flip) = rememberGlassInk(liquid && dark)
+    val unfold by rememberUpdatedState(onUnfold)
+    val foldNow by rememberUpdatedState(fold)
+    val icons = rememberBackdrop()
+    val under = remember(behind, glass, icons) { StackBackdrop(listOfNotNull(behind, glass, icons)) }
+    val (inkMod, flip) = rememberGlassInk(glass != null && dark)
     val ink by animateColorAsState(if (flip) Color(0xFF141416) else cs.onSurface, tween(260), label = "dockInk")
     val flat = sheetColor()
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(DOCK_HEIGHT).then(inkMod)
-            .graphicsLayer { val g = 1f + 0.018f * lens.value; scaleX = g; scaleY = g }
-            .glassShadow(CircleShape, spec.shadow, spec.shadowAlpha)
+    val folded by remember { derivedStateOf { foldNow() > 0.5f } }
+    var full by remember { mutableIntStateOf(0) } // 펼쳤을 때의 폭
+    Box(
+        Modifier.then(inkMod)
+            .onSizeChanged { if (foldNow() <= 0f) full = it.width }
+            .then(if (glass == null) Modifier.glassShadow(CircleShape, 24.dp, 0.14f) else Modifier)
+            .semantics { if (folded) { contentDescription = "탭 펼치기"; onClick { unfold(); true } } }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     down.consume()
+                    gel.at = down.position
+                    scope.launch { gel.press.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 900f)) }
+                    fun release() { scope.launch { gel.press.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = 420f)) } }
+                    if (foldNow() > 0.5f) {
+                        // 동그라미: 누르면 펴지기만 해요
+                        tick()
+                        while (true) {
+                            val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            if (!ch.pressed) { unfold(); break }
+                        }
+                        release()
+                        return@awaitEachGesture
+                    }
                     fun slot(x: Float) = (x / size.width * tabs.size - 0.5f).coerceIn(-0.10f, tabs.size - 0.90f)
                     var goal = slot(down.position.x)
                     touching = true
@@ -465,10 +538,12 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit) {
                         val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                         ch.consume()
                         if (!ch.pressed) break
+                        gel.at = ch.position
                         goal = slot(ch.position.x)
                         if (goal.roundToInt() != last) { last = goal.roundToInt(); tick() }
                         scope.launch { at.animateTo(goal, spring(dampingRatio = 0.85f, stiffness = 1400f)) }
                     }
+                    release()
                     pick(tabs[goal.roundToInt().coerceIn(0, tabs.size - 1)])
                     // 톡 누른 것도 렌즈가 미끄러지는 게 보이도록 조금 더 유리로
                     scope.launch { delay(190); touching = false }
@@ -476,39 +551,54 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit) {
             }
     ) {
         val inner = 5.dp
-        val w = (maxWidth - inner * 2) / tabs.size
-        // 막대 한 장 (유리 + 선택 표시 + 아이콘): 렌즈가 이걸 다시 굴절시켜요
-        Box(Modifier.fillMaxSize().backdropSource(bar)) {
-            Box(
-                Modifier.fillMaxSize().then(
-                    if (liquid) Modifier.liquidGlass(behind, CircleShape, spec, dark) else Modifier.clip(CircleShape).background(flat.copy(alpha = 0.96f))
-                )
-            )
-            Box(Modifier.fillMaxSize().padding(inner).drawBehind {
+        // 선택 표시 + 아이콘: 렌즈가 유리와 함께 다시 굴절시켜요. 접히는 동안에도 펼친 폭 그대로 두고 옆으로 밀기만 해서 아이콘이 찌그러지지 않아요
+        Box(Modifier.fillMaxSize().backdropSource(icons).clip(CircleShape).then(if (glass == null) Modifier.background(flat.copy(alpha = 0.96f)) else Modifier)) {
+            Box(Modifier.fillMaxSize().layout { m, c ->
+                val w = maxOf(full, c.maxWidth)
+                val p = m.measure(Constraints.fixed(w, c.maxHeight))
+                layout(c.maxWidth, c.maxHeight) {
+                    val k = foldNow().coerceIn(0f, 1f)
+                    val cell = (w - inner.toPx() * 2) / tabs.size
+                    val center = inner.toPx() + cell * (home + 0.5f)
+                    p.place((k * (c.maxWidth / 2f - center)).roundToInt(), 0)
+                }
+            }.padding(inner).drawBehind {
                 val cw = size.width / tabs.size
-                val a = if (liquid) (1f - lens.value * 0.85f).coerceIn(0f, 1f) else 1f
-                drawRoundRect(ink.copy(alpha = 0.13f * a), Offset(at.value * cw, 0f), Size(cw, size.height), CornerRadius(size.height / 2f))
-            })
-            Row(Modifier.fillMaxSize().padding(inner)) {
-                tabs.forEach { t ->
-                    val on = if (near >= 0) t.ordinal == near else t == selected
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().selectable(
-                            selected = t == selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(t) }
-                        ),
-                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(t.icon, null, Modifier.size(23.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
-                        Text(t.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f))
+                val a = (if (glass != null) (1f - lens.value * 0.85f).coerceIn(0f, 1f) else 1f) * (1f - foldNow() * 1.6f).coerceIn(0f, 1f)
+                if (a > 0f) drawRoundRect(ink.copy(alpha = 0.13f * a), Offset(at.value * cw, 0f), Size(cw, size.height), CornerRadius(size.height / 2f))
+            }) {
+                Row(Modifier.fillMaxSize()) {
+                    tabs.forEach { t ->
+                        val on = if (near >= 0) t.ordinal == near else t == selected
+                        val mine = t.ordinal == home
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .graphicsLayer { alpha = if (mine) 1f else (1f - foldNow() * 2.4f).coerceIn(0f, 1f) }
+                                .then(
+                                    if (folded) Modifier.clearAndSetSemantics {} else Modifier.selectable(
+                                        selected = t == selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(t) }
+                                    )
+                                ),
+                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(t.icon, null, Modifier.size(23.dp).graphicsLayer { translationY = foldNow().coerceIn(0f, 1f) * 8.dp.toPx() }, tint = if (on) ink else ink.copy(alpha = 0.72f))
+                            Text(
+                                t.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f), maxLines = 1, softWrap = false,
+                                modifier = Modifier.graphicsLayer { alpha = (1f - foldNow() * 2.4f).coerceIn(0f, 1f) }
+                            )
+                        }
                     }
                 }
             }
         }
-        if (liquid) Box(
+        if (glass != null && !folded) Box(
             Modifier
-                .offset { IntOffset((inner.toPx() + at.value * w.toPx()).roundToInt(), inner.roundToPx()) }
-                .width(w).height(maxHeight - inner * 2)
+                .layout { m, c ->
+                    val cell = (c.maxWidth - inner.toPx() * 2) / tabs.size
+                    val p = m.measure(Constraints.fixed(cell.roundToInt().coerceAtLeast(0), (c.maxHeight - inner.roundToPx() * 2).coerceAtLeast(0)))
+                    layout(p.width, p.height) { p.place((inner.toPx() + at.value * cell).roundToInt(), inner.roundToPx()) }
+                }
                 .graphicsLayer {
                     val l = lens.value
                     val v = (abs(at.velocity) * 0.022f).coerceAtMost(0.22f)

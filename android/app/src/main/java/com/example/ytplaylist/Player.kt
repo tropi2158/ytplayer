@@ -123,7 +123,7 @@ fun PlayerOverlay(
                 .background(cs.surface)
         ) {
             val panelBackdrop = rememberBackdrop()
-            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { if (vm.useArtColor) GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) else PlainBackground() }
+            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { if (vm.useArtColor) GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) else { PlainBackground(); CoverSpill(vm.nowArt) } }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
             }

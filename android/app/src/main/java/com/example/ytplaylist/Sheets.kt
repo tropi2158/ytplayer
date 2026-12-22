@@ -535,6 +535,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     SwitchRow("유리 속 흐르는 빛", "노래가 나오면 재생 버튼과 막대에 커버 색 빛이 흘러요", vm.liveGlow, vm::updateLiveGlow)
                     SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
                 }
+                SwitchRow("스크롤하면 막대 접기", "목록을 내리면 탭이 동그랗게 줄고, 올리면 다시 펴져요", vm.barFold, vm::updateBarFold)
                 SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)

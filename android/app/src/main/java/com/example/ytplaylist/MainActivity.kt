@@ -154,6 +154,31 @@ fun PlayerScreen(vm: MainViewModel) {
         if (inkOn && act != null) life.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { InkSampler.run(act.window) }
     }
 
+    // 목록을 내리면 아래 막대가 접히고, 올리면 펴져요 (탭·화면이 바뀌면 펼친 채로 시작)
+    var folded by remember { mutableStateOf(false) }
+    LaunchedEffect(tab, openId, sub, vm.barFold) { folded = false }
+    val foldPx = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+    val foldScroll = remember(foldPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var acc = 0f
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                val y = consumed.y
+                if (y != 0f) {
+                    if (y * acc < 0f) acc = 0f
+                    acc += y
+                    if (acc < -foldPx) folded = true else if (acc > foldPx) folded = false
+                } else if (available.y > 0f) folded = false // 맨 위에 닿음
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val fold = androidx.compose.animation.core.animateFloatAsState(
+        if (folded && vm.barFold && !tablet && hasCurrent) 1f else 0f, spring(dampingRatio = 0.76f, stiffness = 280f), label = "fold"
+    )
+
     BoxWithConstraints(Modifier.fillMaxSize().backdropSource(sceneDrop)) {
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val expand = remember { Animatable(0f) }
@@ -226,7 +251,7 @@ fun PlayerScreen(vm: MainViewModel) {
 
         // ----- 화면: 홈 <-> 플레이리스트 -----
         Box(
-            Modifier.fillMaxSize().padding(start = sideW).graphicsLayer {
+            Modifier.fillMaxSize().padding(start = sideW).nestedScroll(foldScroll).graphicsLayer {
                 // 플레이어가 펼쳐질수록 뒤 화면이 살짝 작아지고 흐려져요
                 val e = expand.value
                 val sc = 1f - 0.06f * e
@@ -322,11 +347,11 @@ fun PlayerScreen(vm: MainViewModel) {
                 if (tablet) {
                     if (hasCurrent) WideBar(vm, onOpen = openPlayer, onQueue = { showQueue = true })
                 } else {
-                    Dock(if (openId == null) tab else AppTab.HOME, { openId = null; sub = null; tab = it }, if (!hasCurrent) null else ({
+                    Dock(if (openId == null) tab else AppTab.HOME, { openId = null; sub = null; tab = it }, fold, { folded = false }, if (!hasCurrent) null else ({ compact, bare ->
                         MiniPlayer(
                             vm, onOpen = openPlayer,
                             onVerticalDrag = { dy -> scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) } },
-                            onVerticalEnd = settle
+                            onVerticalEnd = settle, compact = compact, bare = bare
                         )
                     }))
                 }

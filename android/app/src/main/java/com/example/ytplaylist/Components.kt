@@ -378,9 +378,13 @@ fun MiniPlayer(
     onVerticalDrag: (Float) -> Unit,
     onVerticalEnd: (Float) -> Unit,
     /** 0 = 보통, 1 = 접힌 탭 막대 사이에 들어가는 한 줄 */
-    compact: Float = 0f
+    compact: Float = 0f,
+    /** 유리를 바깥(Dock)에서 그릴 때의 손맛 */
+    bare: Gel? = null
 ) {
     val c = compact.coerceIn(0f, 1f)
+    // 막대가 접히거나 펴지는 동안엔 흐르는 빛을 잠깐 거둬요 (유리가 이어지는 모양과 어긋나 보여요)
+    val still by rememberUpdatedState(c < 0.02f || c > 0.98f)
     val longTick = rememberLongTick()
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -410,7 +414,7 @@ fun MiniPlayer(
     GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .liveGlow(vm, 28.dp, thin = true)
+            .liveGlow(vm, 28.dp, thin = true) { still }
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
@@ -452,7 +456,8 @@ fun MiniPlayer(
         shape = RoundedCornerShape(28.dp),
         strong = true,
         onClick = onOpen,
-        pressScale = 0.98f
+        pressScale = 0.98f,
+        bare = bare
     ) {
         Column {
             Box(

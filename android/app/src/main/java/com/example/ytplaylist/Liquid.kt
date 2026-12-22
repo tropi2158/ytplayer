@@ -90,6 +90,7 @@ import kotlin.math.tanh
  *    - 흐림: 안쪽만 부드럽고 가장자리는 또렷해요 (전체를 뿌옇게 하면 휘는 게 안 보여요)
  *    - 테두리: 흰 선이 아니라 바깥 풍경이 비치고, 빛 쪽과 맞은편에만 빛이 맺혀요
  *    - 색 번짐: 굴절이 있는 가장자리에서만 빨강·파랑이 갈라짐
+ *    - 이어짐: 유리 두 장이 가까워지면 물방울처럼 한 덩어리가 돼요 (liquidPair)
  *    - 적응: 뒤가 밝으면 유리가 스스로 짙어져 글자가 읽힘
  *    - 빛: 폰을 기울이면 반사광이 돌고, 누른 자리에서 빛이 번짐
  * 셰이더는 Android 13(API 33)부터. 그 아래에서는 반투명 판으로 그려요.
@@ -240,11 +241,22 @@ uniform float uLift;
 uniform float uHl;
 uniform float uRim;
 uniform float2 uLight;
+uniform float4 uB;
+uniform float2 uJoin;
 uniform float4 uTouch;
 
 float sdRR(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+}
+// 유리 한 장, 또는 두 장이 가까워지면 물방울처럼 이어지는 모양 (uB = 둘째 장의 가운데·반크기, uJoin = 둥글기·끈끈함)
+float shapeOf(float2 p, float2 hs, float r) {
+    float a = sdRR(p, hs, r);
+    if (uB.z <= 0.0) return a;
+    float b = sdRR(p - uB.xy, uB.zw, min(uJoin.x, min(uB.z, uB.w)));
+    float k = max(uJoin.y, 0.001);
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
 }
 float3 pick(float2 c) {
     float4 v = float4(content.eval(c));
@@ -272,10 +284,12 @@ half4 main(float2 fc) {
     float2 hs = uSize * 0.5;
     float2 p = fc - uPad - hs;
     float r = min(uRadius, min(hs.x, hs.y));
-    float sd = sdRR(p, hs, r);
+    float sd = shapeOf(p, hs, r);
     if (sd > 1.0) return half4(0.0);
 
-    float refH = max(min(uRefH, min(hs.x, hs.y)), 1.0);
+    float thin = min(hs.x, hs.y);
+    if (uB.z > 0.0) thin = min(thin, min(uB.z, uB.w));
+    float refH = max(min(uRefH, thin), 1.0);
     float2 base = uPad + hs + p / uZoom;
     float u = 1.0 - clamp(-sd / refH, 0.0, 1.0);
 
@@ -284,6 +298,11 @@ half4 main(float2 fc) {
     float2 n = max(q0.x, q0.y) > 0.0 ? normalize(max(q0, float2(0.0)) + float2(0.00001))
         : (q0.x > q0.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
     n *= float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    if (uB.z > 0.0) {
+        float2 g = float2(shapeOf(p + float2(1.0, 0.0), hs, r) - shapeOf(p - float2(1.0, 0.0), hs, r),
+                          shapeOf(p + float2(0.0, 1.0), hs, r) - shapeOf(p - float2(0.0, 1.0), hs, r));
+        n = g / max(length(g), 0.001);
+    }
 
     // 물방울 단면: 안쪽은 평평하고 가장자리로 갈수록 급히 말려요. 굴절은 그 기울기만큼 (가장자리 1, 안쪽 0)
     float bend = 1.0 - sqrt(max(1.0 - u * u, 0.0));
@@ -303,7 +322,7 @@ half4 main(float2 fc) {
     // 아주 끝은 유리 바깥 풍경을 거울처럼 비춰요 → 테두리가 흰 선이 아니라 주변 색으로 물들어요
     float fres = u * u * u * u * u;
     float3 env = pick(base + n * (2.0 + refH * 0.45 * (1.0 - u) + refH * 0.25));
-    col = mix(col, max(col, env), 0.75 * fres);
+    col = mix(col, max(col, env), 0.60 * fres);
 
     float bg = lumaOf(col);
     float need = mix(1.0 - smoothstep(0.2, 0.6, bg), smoothstep(0.35, 0.85, bg), uDark);
@@ -318,13 +337,13 @@ half4 main(float2 fc) {
     float lit = max(face, 0.0);
     float back = max(-face, 0.0);
     float rim = smoothstep(uRim, 0.0, -sd);
-    float spec = pow(lit, 3.0) + 0.55 * pow(back, 5.0);
     float room = 1.0 - 0.45 * bg;                       // 이미 밝은 곳에서는 덜
-    col += uHl * rim * (0.05 + 1.05 * spec);
-    col += uHl * room * (0.30 * lit * lit * pow(u, 3.0) + 0.22 * back * back * pow(u, 2.2));
+    // 흰 선을 두르지 않아요: 빛 쪽에만 가늘고 옅게, 나머지는 굴절만으로 가장자리가 보이게
+    col += uHl * rim * room * (0.05 + 0.40 * lit * lit * lit + 0.18 * back * back * back);
+    col += uHl * room * (0.17 * lit * lit + 0.13 * back * back) * u * u;
     // 위에서 떨어지는 은은한 빛 (평평한 회색 판처럼 보이지 않게)
-    float up = clamp(0.5 - 0.5 * dot(p / max(hs.y, 1.0), -uLight), 0.0, 1.0);
-    col += uHl * room * 0.055 * (1.0 - up);
+    float up = clamp(0.5 + 0.5 * dot(p / max(hs.y, 1.0), uLight), 0.0, 1.0);
+    col += uHl * room * 0.05 * up;
 
     // 누른 자리에서 번지는 빛
     float2 q = fc - uPad - uTouch.xy;
@@ -383,11 +402,11 @@ object GlassSpecs {
 
     /** 메뉴·시트·알림창: 글이 많은 판 */
     fun panel(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 22.dp, bevel = 22.dp, bend = 30.dp,
-        tint = if (dark) Color(0xFF3C3C43).copy(alpha = if (clear) 0.60f else 0.84f)
-        else Color(0xFFF7F7F8).copy(alpha = if (clear) 0.66f else 0.86f),
-        dispersion = 0.06f, adapt = 0.24f, saturation = 1.5f,
-        highlight = if (dark) 0.75f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.22f else 0.16f, lift = false
+        blur = 13.dp, soft = 8.dp, bevel = 26.dp, bend = 34.dp,
+        tint = if (dark) Color(0xFF303036).copy(alpha = if (clear) 0.44f else 0.82f)
+        else Color(0xFFFAFAFB).copy(alpha = if (clear) 0.50f else 0.86f),
+        dispersion = 0.07f, adapt = if (clear) 0.28f else 0.12f, saturation = 1.45f,
+        highlight = if (dark) 0.95f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.20f else 0.14f, lift = false
     )
 
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
@@ -401,13 +420,17 @@ object GlassSpecs {
 @RequiresApi(33)
 private class LiquidFx {
     private val shader = RuntimeShader(LIQUID_SRC)
-    private val now = FloatArray(24)
-    private val last = FloatArray(24) { Float.NaN }
+    private val now = FloatArray(32)
+    private val last = FloatArray(32) { Float.NaN }
     private var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun get(
         w: Float, h: Float, pad: Float, radius: Float, px: Float, s: GlassSpec, tint: Color, dark: Boolean,
-        light: Offset, touch: Offset, glow: Float, glowR: Float, blur: Float
+        light: Offset, touch: Offset, glow: Float, glowR: Float, blur: Float,
+        /** 유리(첫째 장)가 레이어 안에서 시작하는 자리 */
+        ox: Float = pad, oy: Float = pad,
+        /** 이어 붙일 둘째 장 (첫째 장 왼쪽 위 기준)과 둥글기·끈끈함 */
+        second: Rect? = null, secondR: Float = 0f, join: Float = 0f
     ): androidx.compose.ui.graphics.RenderEffect {
         val v = now
         v[0] = w; v[1] = h; v[2] = pad; v[3] = radius
@@ -417,10 +440,16 @@ private class LiquidFx {
         v[16] = 1.6f * px; v[17] = light.x; v[18] = light.y
         v[19] = touch.x; v[20] = touch.y; v[21] = glow; v[22] = glowR.coerceAtLeast(1f)
         v[23] = blur
+        v[24] = ox; v[25] = oy
+        v[26] = if (second == null) 0f else second.center.x - w / 2f; v[27] = if (second == null) 0f else second.center.y - h / 2f
+        v[28] = if (second == null) 0f else second.width / 2f; v[29] = if (second == null) 0f else second.height / 2f
+        v[30] = secondR; v[31] = join
         effect?.let { if (v.contentEquals(last)) return it }
         v.copyInto(last)
         shader.setFloatUniform("uSize", v[0], v[1])
-        shader.setFloatUniform("uPad", v[2], v[2])
+        shader.setFloatUniform("uPad", v[24], v[25])
+        shader.setFloatUniform("uB", v[26], v[27], v[28], v[29])
+        shader.setFloatUniform("uJoin", v[30], v[31])
         shader.setFloatUniform("uRadius", v[3])
         shader.setFloatUniform("uRefH", v[4])
         shader.setFloatUniform("uRefAmt", v[5])
@@ -518,22 +547,80 @@ fun Modifier.gelShape(gel: Gel, grow: Dp = 7.dp): Modifier = graphicsLayer {
 fun Modifier.glassShadow(shape: Shape, radius: Dp, alpha: Float, visible: () -> Float = { 1f }): Modifier = drawBehind {
     val v = visible().coerceIn(0f, 1f)
     if (v <= 0.01f || size.width < 1f || radius.value <= 0f) return@drawBehind
-    val outline = shape.createOutline(size, layoutDirection, this)
+    when (val outline = shape.createOutline(size, layoutDirection, this)) {
+        is Outline.Rounded -> outline.roundRect.let { softShadow(Rect(it.left, it.top, it.right, it.bottom), it.topLeftCornerRadius.x, radius.toPx(), alpha * v) }
+        else -> softShadow(outline.bounds, 0f, radius.toPx(), alpha * v)
+    }
+}
+
+internal fun DrawScope.softShadow(r: Rect, corner: Float, radius: Float, alpha: Float) {
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.Black.copy(alpha = alpha * v).toArgb()
-        maskFilter = BlurMaskFilter(radius.toPx() * 0.6f, BlurMaskFilter.Blur.NORMAL)
+        color = Color.Black.copy(alpha = alpha).toArgb()
+        maskFilter = BlurMaskFilter(radius * 0.6f, BlurMaskFilter.Blur.NORMAL)
     }
-    drawIntoCanvas { c ->
-        c.save()
-        c.translate(0f, radius.toPx() * 0.22f)
-        // 둥근 사각형으로 그리면 GPU가 흐림을 식으로 바로 계산해요 (경로로 그리면 매번 CPU가 그려서 느려요)
-        val n = c.nativeCanvas
-        when (outline) {
-            is Outline.Rounded -> outline.roundRect.let { n.drawRoundRect(it.left, it.top, it.right, it.bottom, it.topLeftCornerRadius.x, it.topLeftCornerRadius.x, paint) }
-            else -> outline.bounds.let { n.drawRect(it.left, it.top, it.right, it.bottom, paint) }
+    val dy = radius * 0.22f
+    // 둥근 사각형으로 그리면 GPU가 흐림을 식으로 바로 계산해요 (경로로 그리면 매번 CPU가 그려서 느려요)
+    drawIntoCanvas { it.nativeCanvas.drawRoundRect(r.left, r.top + dy, r.right, r.bottom + dy, corner, corner, paint) }
+}
+
+/** 가까워지면 물방울처럼 한 덩어리로 이어지는 유리 두 장 (자리는 이 요소 안 기준, 그리기 단계에서만 읽어요) */
+class GlassPair {
+    var a by mutableStateOf(Rect.Zero)
+    var b by mutableStateOf<Rect?>(null)
+    /** 이어지는 힘 (px). 0 이면 따로따로 */
+    var join by mutableStateOf(0f)
+}
+
+/**
+ * 유리 두 장을 한 번에 그려요. 애플의 GlassEffectContainer 처럼, 붙으면 목이 생기며 합쳐지고 멀어지면 끊어져요.
+ * 뒤 화면도 한 번만 떠 와서 따로 그릴 때보다 가벼워요. inner = 이 유리 위에 얹을 렌즈가 비출 화면
+ */
+@Composable
+fun Modifier.liquidPair(backdrop: Backdrop, pair: GlassPair, spec: GlassSpec, dark: Boolean, inner: LayerBackdrop, gelA: Gel? = null, gelB: Gel? = null): Modifier {
+    if (Build.VERSION.SDK_INT < 33) return this
+    val pos = remember { mutableStateOf(Offset.Zero) }
+    val low = rememberGraphicsLayer()
+    val fx = remember { LiquidFx() }
+    return this
+        .onGloballyPositioned { pos.value = it.unscaledOnScreen() }
+        .drawBehind {
+            // 누르면 유리가 살짝 부풀어서, 옆 유리에 닿으면 이어져요
+            fun puff(r: Rect, g: Gel?): Rect { val e = (g?.press?.value ?: 0f) * 3.dp.toPx(); return Rect(r.left - e, r.top - e, r.right + e, r.bottom + e) }
+            if (pair.a.width < 2f || pair.a.height < 2f) return@drawBehind
+            val a = puff(pair.a, gelA)
+            val b = pair.b?.let { puff(it, gelB) }
+            val ra = minOf(a.width, a.height) / 2f
+            val rb = if (b == null) 0f else minOf(b.width, b.height, 56.dp.toPx() * 1.0f) / 2f
+            val sh = spec.shadow.toPx()
+            softShadow(a, ra, sh, spec.shadowAlpha)
+            if (b != null) softShadow(b, rb, sh, spec.shadowAlpha)
+            val box = if (b == null) a else Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+            val pad = ceil(maxOf(spec.blur.toPx() * 1.6f + 2f, spec.bevel.toPx() * 0.3f + spec.soft.toPx() * 0.25f + 4f) + pair.join * 0.25f)
+            val at = pos.value + box.topLeft
+            inner.origin = at - Offset(pad, pad)
+            val lw = box.width + pad * 2
+            val lh = box.height + pad * 2
+            val k = 0.5f
+            low.record(IntSize(ceil(lw * k).toInt(), ceil(lh * k).toInt())) {
+                scale(k, k, Offset.Zero) { translate(pad, pad) { drawBackdrop(backdrop, at) } }
+            }
+            low.renderEffect = fx.blur(spec.blur.toPx() * k)
+            inner.layer.record(IntSize(ceil(lw).toInt(), ceil(lh).toInt())) { scale(1f / k, 1f / k, Offset.Zero) { drawLayer(low) } }
+            // 누른 자리의 빛은 누르고 있는 쪽 유리에
+            val g = if ((gelB?.press?.value ?: 0f) > (gelA?.press?.value ?: 0f)) gelB else gelA
+            val from = if (g != null && g === gelB && b != null) b.topLeft - a.topLeft else Offset.Zero
+            val p = g?.press?.value?.coerceIn(0f, 1.2f) ?: 0f
+            val eff = runCatching {
+                fx.get(
+                    a.width, a.height, pad, ra, density, spec, spec.tint, dark, GlassLight.dir,
+                    (g?.at ?: Offset.Zero) + from, p * (if (dark) 0.20f else 0.30f), 90.dp.toPx(), 0f,
+                    ox = a.left - box.left + pad, oy = a.top - box.top + pad,
+                    second = b?.translate(-a.left, -a.top), secondR = rb, join = pair.join
+                )
+            }.getOrNull()
+            inner.layer.renderEffect = eff
+            translate(box.left - pad, box.top - pad) { drawLayer(inner.layer) }
         }
-        c.restore()
-    }
 }
 
 /**
