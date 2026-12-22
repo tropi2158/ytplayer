@@ -58,7 +58,7 @@ shot 03-list-mini 8
 drag 540 1700 540 800 500; shot 04-list-scrolled 3
 drag 540 800 540 2000 200; sleep 2
 back 2; shot 05-home-mini 3
-drag 540 1600 540 600 500; shot 06-home-folded 3
+drag 540 1600 540 900 500; shot 06-home-folded 3
 drag 540 700 540 2000 200; sleep 2
 tap 412 $BAR; shot 07-search 4
 tap 667 $BAR; shot 08-library 4

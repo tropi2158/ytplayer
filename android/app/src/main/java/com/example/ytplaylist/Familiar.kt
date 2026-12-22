@@ -139,9 +139,12 @@ fun WashBackground(color: Color?, modifier: Modifier = Modifier, reach: Float = 
 // ======================= 조각 =======================
 
 @Composable
-private fun SectionTitle(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+private fun SectionTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f).then(if (onClick != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (onClick != null) Icon(Icons.Default.ChevronRight, "모두 보기", Modifier.size(24.dp), tint = subtle(0.5f))
+        }
         action?.invoke()
     }
 }
@@ -179,13 +182,34 @@ private fun CoverCard(title: String, sub: String, width: Dp, onClick: () -> Unit
     }
 }
 
+/** 큼직한 추천 카드: 위는 커버, 아래는 커버에서 뽑은 색 판에 설명 */
+@Composable
+private fun HeroCard(label: String, title: String, sub: String, thumb: String?, list: Playlist?, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val tick = rememberTick()
+    val longTick = rememberLongTick()
+    val tone = toneOf(rememberCoverColor(thumb) ?: Color(0xFF4A4A55), true)
+    Column(
+        Modifier.width(236.dp).clip(RoundedCornerShape(18.dp)).background(tone)
+            .combinedClickable(onClick = { tick(); onClick() }, onLongClick = { longTick(); onLongClick() })
+    ) {
+        val m = Modifier.fillMaxWidth().aspectRatio(1f)
+        if (list != null) PlaylistCover(list, m, 0.dp)
+        else AsyncImage(model = thumb, contentDescription = null, contentScale = ThumbCrop, modifier = m)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** 곡 한 줄 (밀기 동작 없는 간단한 것): 썸네일 · 제목 · ⋯ */
 @Composable
 private fun SongLine(t: Track, now: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onMore: () -> Unit) {
     val tick = rememberTick()
     val longTick = rememberLongTick()
     Row(
-        modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = { tick(); onClick() }, onLongClick = { longTick(); onMore() }),
+        modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = { tick(); onClick() }, onLongClick = { longTick(); onMore() }).hairline(60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
@@ -239,6 +263,10 @@ fun HomeScreen(
     }
     LaunchedEffect(Unit) { vm.refreshAutoLists() }
     val recent = remember(vm.recent) { vm.recent.distinctBy { it.track.url }.take(20) }
+    // 자동 목록이 먼저, 모자라면 곡 많은 내 목록으로 채워요
+    val heroes = remember(vm.autoLists, vm.playlists) {
+        (vm.autoLists + vm.playlists.filter { it.id != FAV_ID }.sortedByDescending { it.tracks.size }).filter { it.tracks.isNotEmpty() }.take(5)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cols = when { maxWidth >= 1000.dp -> 4; maxWidth >= 620.dp -> 3; else -> 2 }
         val cardW = if (maxWidth >= 620.dp) 168.dp else 142.dp
@@ -268,9 +296,28 @@ fun HomeScreen(
                     )
                 }
             }
+            if (heroes.isNotEmpty()) item(key = "hero") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("오늘의 추천", Modifier.padding(horizontal = SIDE))
+                    LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        recent.firstOrNull()?.let { r ->
+                            item(key = "radio") {
+                                HeroCard("라디오", "${r.track.shownArtist} · 비슷한 곡", "${r.track.shownTitle}에서 이어져요", r.track.thumb, null, { vm.startRadio(r.track) }, { onTrackMenu(r.track) })
+                            }
+                        }
+                        items(heroes, key = { it.id }) { p ->
+                            HeroCard(
+                                if (isAutoId(p.id)) "자동으로 모은 목록" else "내 플레이리스트", p.shownName(),
+                                p.tracks.take(3).joinToString(", ") { it.shownArtist }, p.tracks.firstOrNull()?.thumb, p,
+                                { onOpen(p.id) }, { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
+                            )
+                        }
+                    }
+                }
+            }
             if (recent.isNotEmpty()) item(key = "recent") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionTitle("최근 들은 곡", Modifier.padding(horizontal = SIDE))
+                    SectionTitle("최근 들은 곡", Modifier.padding(horizontal = SIDE), onClick = vm.autoLists.firstOrNull { it.id == AUTO_RECENT }?.let { l -> { onOpen(l.id) } })
                     LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(recent, key = { it.track.url }) { r ->
                             CoverCard(r.track.shownTitle, r.track.shownArtist, cardW, { vm.playTrackIn(r.pid, r.track.url) }, { onTrackMenu(r.track) }) { m ->
@@ -282,9 +329,6 @@ fun HomeScreen(
             }
             if (rest.isNotEmpty()) item(key = "rest") {
                 ListRow("내 플레이리스트", rest, cardW, onOpen, onPlaylistMenu)
-            }
-            if (vm.autoLists.isNotEmpty()) item(key = "auto") {
-                ListRow("자동으로 모은 목록", vm.autoLists, cardW, onOpen, onOpen)
             }
             if (vm.recs.isNotEmpty()) item(key = "recs") {
                 Column(Modifier.padding(horizontal = SIDE)) {
@@ -489,7 +533,7 @@ private fun LibraryRow(vm: MainViewModel, p: Playlist, saved: Int, s: SharedTran
     val tick = rememberTick()
     val longTick = rememberLongTick()
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { tick(); onOpen() }, onLongClick = { longTick(); onMenu() }).padding(vertical = 7.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { tick(); onOpen() }, onLongClick = { longTick(); onMenu() }).hairline(78.dp).padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).size(64.dp), 10.dp)
@@ -610,11 +654,10 @@ fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier
                                 ) { ch, d -> ch.consume(); drag = ((drag ?: 0f) + d / size.width).coerceIn(0f, 1f) }
                             }
                             .drawBehind {
-                                val h = 5.dp.toPx()
+                                val h = 6.dp.toPx()
                                 val y = (size.height - h) / 2f
                                 drawRoundRect(ink.copy(alpha = 0.22f), Offset(0f, y), Size(size.width, h), CornerRadius(h / 2f))
                                 drawRoundRect(ink, Offset(0f, y), Size(size.width * f, h), CornerRadius(h / 2f))
-                                drawCircle(ink, 6.dp.toPx(), Offset(size.width * f, size.height / 2f))
                             }
                     )
                     Text(fmtTime(vm.durationMs), style = MaterialTheme.typography.labelSmall, color = subtle(0.72f))

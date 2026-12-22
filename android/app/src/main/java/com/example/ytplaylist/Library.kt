@@ -124,7 +124,7 @@ fun PlaylistScreen(
                         14.dp
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     Text(
                         buildString {
                             append(
@@ -138,28 +138,22 @@ fun PlaylistScreen(
                             append(" · ${pl.tracks.size}곡")
                             if (total > 0) append(" · ${totalLabel(total)}")
                         },
-                        style = MaterialTheme.typography.bodyMedium, color = muted
+                        style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                     )
-                    // ----- 저장 · 곡 추가 ··· 셔플 · 재생 -----
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (pl.tracks.isNotEmpty()) IconButton(onClick = { if (downloading != null) vm.cancelOffline(pl.id) else vm.startOffline(pl.id) }, modifier = Modifier.offset(x = (-12).dp)) {
+                    // ----- 셔플 · 큰 재생 · 저장 · 곡 추가 (Apple Music 배치) -----
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val mine = vm.playingPid == pl.id
+                        if (pl.tracks.isNotEmpty()) {
+                            GlassIconButton(Icons.Default.Shuffle, "셔플", { if (mine) vm.toggleShuffle() else vm.shuffleIn(pl.id) }, iconSize = 21.dp, tint = if (mine && vm.shuffle) AlbumAccent.color else Color.Unspecified)
+                            BigPlay(mine && vm.isPlaying, Modifier.weight(1f)) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
                             val all = pl.tracks.all { it.url in vm.pinnedUrls }
-                            Icon(
+                            GlassIconButton(
                                 if (downloading != null) Icons.Default.Close else if (all) Icons.Default.DownloadForOffline else Icons.Default.Download,
                                 if (downloading != null) "오프라인 저장 멈추기" else if (all) "오프라인 저장됨" else "오프라인에 저장",
-                                Modifier.size(26.dp), tint = if (all) AlbumAccent.color else MaterialTheme.colorScheme.onSurface
+                                { if (downloading != null) vm.cancelOffline(pl.id) else vm.startOffline(pl.id) }, iconSize = 21.dp, tint = if (all) AlbumAccent.color else Color.Unspecified
                             )
-                        }
-                        if (!isAutoId(pl.id)) IconButton(onClick = onAddSongs, modifier = Modifier.offset(x = (-12).dp)) { Icon(Icons.Default.Add, "곡 찾아서 추가", Modifier.size(27.dp)) }
-                        Spacer(Modifier.weight(1f))
-                        if (pl.tracks.isNotEmpty()) {
-                            val mine = vm.playingPid == pl.id
-                            IconButton(onClick = { if (mine) vm.toggleShuffle() else vm.shuffleIn(pl.id) }) {
-                                Icon(Icons.Default.Shuffle, "셔플", Modifier.size(26.dp), tint = if (mine && vm.shuffle) AlbumAccent.color else MaterialTheme.colorScheme.onSurface)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            BigPlay(mine && vm.isPlaying) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
-                        }
+                        } else Spacer(Modifier.weight(1f))
+                        if (!isAutoId(pl.id)) GlassIconButton(Icons.Default.Add, "곡 찾아서 추가", onAddSongs, iconSize = 23.dp)
                     }
                     if (downloading != null) {
                         val (done, all) = downloading
@@ -408,20 +402,25 @@ fun PlaylistScreen(
 }
 
 
-/** 큰 동그란 재생 버튼: 앨범 포인트 색으로 꽉 채워요 */
+/** 큰 재생 알약: 글자색으로 꽉 채워 화면에서 가장 또렷하게 */
 @Composable
-fun BigPlay(playing: Boolean, onClick: () -> Unit) {
+fun BigPlay(playing: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tick = rememberTick()
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 650f), label = "bigPlay")
-    val c = AlbumAccent.color
-    Box(
-        Modifier.size(56.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(CircleShape).background(c)
-            .clickable(interactionSource = src, indication = null, onClickLabel = if (playing) "일시정지" else "재생") { tick(); onClick() },
-        contentAlignment = Alignment.Center
+    val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 650f), label = "bigPlay")
+    val cs = MaterialTheme.colorScheme
+    val ink = if (cs.onSurface.luminance() > 0.5f) Color(0xFF121214) else Color.White
+    Row(
+        modifier.height(50.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(CircleShape).background(cs.onSurface)
+            .clickable(interactionSource = src, indication = null) { tick(); onClick() },
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (c.luminance() > 0.35f) Color(0xFF121214) else Color.White) { PlayPauseIcon(playing, 30.dp) }
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(25.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (playing) "일시정지" else "재생", fontWeight = FontWeight.Bold)
+        }
     }
 }
 

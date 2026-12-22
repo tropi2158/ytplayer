@@ -103,7 +103,7 @@ private fun TrackRowContent(
     t: Track, selected: Boolean, playing: Boolean, cached: Boolean, pinned: Boolean, favorite: Boolean,
     isNew: Boolean = false, picked: Boolean? = null, onMore: (() -> Unit)? = null
 ) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().hairline(68.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.animation.AnimatedVisibility(picked != null) {
             Icon(
                 if (picked == true) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
@@ -742,5 +742,15 @@ fun EmptyState(icon: ImageVector, title: String, desc: String? = null, modifier:
             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         if (action != null) { Spacer(Modifier.height(14.dp)); action() }
+    }
+}
+
+/** 줄 아래 머리카락 굵기 구분선 (글자 시작 위치부터) */
+@Composable
+fun Modifier.hairline(start: androidx.compose.ui.unit.Dp): Modifier {
+    val c = subtle(0.11f)
+    return this.drawBehind {
+        val h = 0.7.dp.toPx()
+        drawRect(c, androidx.compose.ui.geometry.Offset(start.toPx(), size.height - h), androidx.compose.ui.geometry.Size(size.width - start.toPx(), h))
     }
 }

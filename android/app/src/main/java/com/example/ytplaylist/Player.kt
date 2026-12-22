@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -156,7 +157,7 @@ fun PlayerOverlay(
                 .background(cs.surface)
         ) {
             val panelBackdrop = rememberBackdrop()
-            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { WashBackground(vm.bgColors.firstOrNull(), reach = 0.85f, strength = 1f) }
+            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
             }
@@ -571,8 +572,8 @@ private fun SeekBar(vm: MainViewModel) {
     val thumb = animateFloatAsState(
         if (drag != null) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 480f), label = "thumb"
     )
-    val primary by androidx.compose.animation.animateColorAsState(AlbumAccent.color, tween(600), label = "seekAccent")
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+    val primary by androidx.compose.animation.animateColorAsState(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f), tween(600), label = "seekAccent")
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
 
     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.BottomCenter) {
         if (thumb.value > 0.01f) {
@@ -584,7 +585,7 @@ private fun SeekBar(vm: MainViewModel) {
                     translationY = (1f - thumb.value) * 12f
                 },
                 shape = CircleShape,
-                tint = primary
+                tint = AlbumAccent.color
             ) {
                 Text(
                     "${fmtTime((lastDrag * vm.durationMs).toLong())} / ${fmtTime(vm.durationMs)}",
@@ -629,12 +630,15 @@ private fun SeekBar(vm: MainViewModel) {
                 val d = vm.durationMs
                 val f = (dragState.value ?: if (d > 0) vm.livePosition().toFloat() / d else 0f).coerceIn(0f, 1f)
                 val t = thumb.value
-                val h = 4.dp.toPx() + 2.dp.toPx() * t
+                // Apple Music처럼 손잡이 없이 굵은 막대, 잡으면 더 두꺼워져요
+                val h = 7.dp.toPx() + 6.dp.toPx() * t
                 val cy = size.height / 2f
                 val r = CornerRadius(h / 2f)
-                drawRoundRect(trackColor, topLeft = Offset(0f, cy - h / 2f), size = Size(size.width, h), cornerRadius = r)
-                drawRoundRect(primary, topLeft = Offset(0f, cy - h / 2f), size = Size(size.width * f, h), cornerRadius = r)
-                drawCircle(primary, radius = 6.dp.toPx() + 4.dp.toPx() * t, center = Offset(size.width * f, cy))
+                val bar = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, cy - h / 2f, size.width, cy + h / 2f, r)) }
+                clipPath(bar) {
+                    drawRect(trackColor)
+                    drawRect(primary, size = Size(size.width * f, size.height))
+                }
             }
     )
     val shownPos = drag?.let { (it * vm.durationMs).toLong() } ?: run {

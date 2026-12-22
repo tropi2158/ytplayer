@@ -464,9 +464,10 @@ fun GlassIconButton(
     desc: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: androidx.compose.ui.unit.Dp = 20.dp
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
+    tint: Color = Color.Unspecified
 ) {
     GlassSurface(modifier = modifier.size(44.dp), shape = CircleShape, onClick = onClick) {
-        Icon(icon, desc, Modifier.size(iconSize).align(Alignment.Center))
+        Icon(icon, desc, Modifier.size(iconSize).align(Alignment.Center), tint = if (tint == Color.Unspecified) androidx.compose.material3.LocalContentColor.current else tint)
     }
 }
