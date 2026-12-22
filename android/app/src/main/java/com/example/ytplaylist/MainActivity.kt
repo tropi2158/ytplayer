@@ -165,6 +165,7 @@ fun PlayerScreen(vm: MainViewModel) {
                     expand.value > (if (rest[0] == 1f) 0.8f else 0.2f) -> 1f
                     else -> 0f
                 }
+                android.util.Log.d("PlaylistPanel", "settle v=$v at=${expand.value} rest=${rest[0]} -> $target")
                 expand.animateTo(target, panelSpring, initialVelocity = -v / heightPx)
             }
         }

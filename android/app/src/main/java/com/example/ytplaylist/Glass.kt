@@ -131,8 +131,11 @@ fun GlassSurface(
         val aTint = animateColorAsState(spec.tint, tween(360), label = "glassTint")
         val gel = rememberGel()
         val self = rememberBackdrop()
+        // 목록이나 커버 위에 떠 있는 유리만 글자색을 바꿔요
+        val (inkMod, flip) = rememberGlassInk(backdrop, dark && tint == null && (strong || backdrop is StackBackdrop), spec.tint.alpha)
+        val ink = animateColorAsState(if (flip) Color(0xFF141416) else cs.onSurface, tween(260), label = "ink")
         Box(
-            modifier = modifier
+            modifier = modifier.then(inkMod)
                 .gelTouch(gel, enabled = clickable)
                 .gelShape(gel)
                 .glassShadow(shape, spec.shadow, spec.shadowAlpha)
@@ -142,7 +145,12 @@ fun GlassSurface(
             contentAlignment = Alignment.Center
         ) {
             val scope = this
-            CompositionLocalProvider(LocalBackdrop provides self) { scope.content() }
+            CompositionLocalProvider(LocalBackdrop provides self) {
+                if (ink.value == cs.onSurface) scope.content()
+                else MaterialTheme(cs.copy(onSurface = ink.value, onSurfaceVariant = ink.value.copy(alpha = 0.72f)), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink.value) { scope.content() }
+                }
+            }
         }
         return
     }

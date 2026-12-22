@@ -1,5 +1,6 @@
 package com.example.ytplaylist
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.RuntimeShader
@@ -232,6 +233,7 @@ uniform float4 uTint;
 uniform float uDark;
 uniform float uAdapt;
 uniform float uSat;
+uniform float uLift;
 uniform float uHl;
 uniform float uRim;
 uniform float2 uLight;
@@ -265,7 +267,10 @@ half4 main(float2 fc) {
         float3 c = pick(base);
         float l = lumaOf(c);
         float k = mix(1.0 - smoothstep(0.2, 0.6, l), smoothstep(0.35, 0.85, l), uDark);
-        c = mix(mix(float3(l), c, uSat), uTint.rgb, clamp(uTint.a + uAdapt * k, 0.0, 0.92));
+        float3 s0 = mix(float3(l), c, uSat);
+        float3 s1 = mix(s0, uTint.rgb, clamp(uTint.a + uAdapt * k, 0.0, 0.92));
+        // 유리는 뒤를 절대 어둡게 하지 않아요: 원래 밝기보다 어두워질 자리는 원래 색 그대로
+        c = mix(s1, max(max(s1, s0), c), uLift);
         return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
     }
 
@@ -300,8 +305,10 @@ half4 main(float2 fc) {
     float need = mix(1.0 - smoothstep(0.2, 0.6, bg), smoothstep(0.35, 0.85, bg), uDark);
     float ta = clamp(uTint.a + uAdapt * need, 0.0, 0.92);
 
-    col = mix(float3(lumaOf(col)), col, uSat);
-    col = mix(col, uTint.rgb, ta);
+    float3 raw = col;
+    float3 sat = mix(float3(lumaOf(col)), col, uSat);
+    col = mix(sat, uTint.rgb, ta);
+    col = mix(col, max(max(col, sat), raw), uLift);
 
     // 빛: 빛 쪽 모서리와 정반대 모서리가 밝고, 안쪽으로 은은하게 번져요
     float face = dot(n, uLight);
@@ -312,7 +319,6 @@ half4 main(float2 fc) {
     col += uHl * rim * (0.20 + 0.80 * spec);
     float depth = u4;
     col += uHl * (0.26 * lit * lit + 0.10 * back * back) * depth;
-    col *= 1.0 - 0.16 * depth * back * (1.0 - rim);
 
     // 누른 자리에서 번지는 빛
     float2 q = fc - uPad - uTouch.xy;
@@ -343,34 +349,37 @@ data class GlassSpec(
     val highlight: Float = 0.55f,
     val zoom: Float = 1f,
     val shadow: Dp = 18.dp,
-    val shadowAlpha: Float = 0.22f
+    val shadowAlpha: Float = 0.22f,
+    /** 참이면 뒤 풍경보다 절대 어두워지지 않아요 (글이 많은 판만 거짓) */
+    val lift: Boolean = true
 )
 
 object GlassSpecs {
     /** 떠 있는 버튼·칩 */
     fun control(dark: Boolean, clear: Boolean) = GlassSpec(
         blur = if (clear) 2.dp else 8.dp, bevel = 14.dp, bend = 20.dp,
-        tint = if (dark) Color(0xFFB4B4C0).copy(alpha = if (clear) 0.16f else 0.26f)
+        tint = if (dark) Color.White.copy(alpha = if (clear) 0.12f else 0.22f)
         else Color.White.copy(alpha = if (clear) 0.34f else 0.62f),
-        highlight = if (dark) 0.95f else 0.9f, shadow = 14.dp, shadowAlpha = if (dark) 0.26f else 0.12f
+        adapt = if (dark) 0f else 0.30f,
+        highlight = if (dark) 0.95f else 0.9f, shadow = 14.dp, shadowAlpha = if (dark) 0.10f else 0.10f
     )
 
     /** 탭 막대·미니 플레이어: 뒤로 글자가 지나가도 읽혀야 하는 큰 판 */
     fun bar(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = if (clear) 6.dp else 16.dp, bevel = 20.dp, bend = 28.dp,
-        // 까만 막이 아니라 옅게 빛을 머금은 회색: 어두운 배경에서도 유리 한 장으로 보여요
-        tint = if (dark) Color(0xFF4A4A52).copy(alpha = if (clear) 0.36f else 0.66f)
+        blur = if (clear) 7.dp else 16.dp, bevel = 20.dp, bend = 28.dp,
+        // 막을 덮는 게 아니라 빛을 더해요. 글자가 안 읽힐 만큼 밝아지면 유리 대신 글자색이 바뀌어요 (rememberGlassInk)
+        tint = if (dark) Color.White.copy(alpha = if (clear) 0.14f else 0.26f)
         else Color(0xFFFAFAFC).copy(alpha = if (clear) 0.50f else 0.76f),
-        adapt = 0.36f, highlight = 0.9f, shadow = 24.dp, shadowAlpha = if (dark) 0.34f else 0.14f
+        adapt = if (dark) 0f else 0.36f, highlight = 0.9f, shadow = 24.dp, shadowAlpha = if (dark) 0.14f else 0.12f
     )
 
     /** 메뉴·시트·알림창: 글이 많은 판 */
     fun panel(dark: Boolean, clear: Boolean) = GlassSpec(
         blur = 22.dp, bevel = 22.dp, bend = 30.dp,
-        tint = if (dark) Color(0xFF26262B).copy(alpha = if (clear) 0.56f else 0.82f)
+        tint = if (dark) Color(0xFF3C3C43).copy(alpha = if (clear) 0.60f else 0.84f)
         else Color(0xFFF7F7F8).copy(alpha = if (clear) 0.66f else 0.86f),
         dispersion = 0.06f, adapt = 0.24f, saturation = 1.5f,
-        highlight = if (dark) 0.75f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.36f else 0.18f
+        highlight = if (dark) 0.75f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.22f else 0.16f, lift = false
     )
 
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
@@ -413,6 +422,7 @@ private class LiquidFx {
         shader.setFloatUniform("uDark", v[12])
         shader.setFloatUniform("uAdapt", v[13])
         shader.setFloatUniform("uSat", v[14])
+        shader.setFloatUniform("uLift", if (s.lift) 1f else 0f)
         shader.setFloatUniform("uHl", v[15])
         shader.setFloatUniform("uRim", v[16])
         shader.setFloatUniform("uLight", v[17], v[18])
@@ -626,4 +636,42 @@ internal fun DrawScope.drawBackdrop(b: Backdrop, at: Offset) {
         val o = part.origin - at
         translate(o.x, o.y) { part.paint(this) }
     }
+}
+
+/**
+ * 유리 위 글자색: 유리를 어둡게 하는 대신, 뒤가 밝은 그림이면 글자와 아이콘이 검정으로 바뀌어요 (iOS 26 방식).
+ * 뒤 화면을 아주 작게(24x8) 찍어 평균 밝기를 재요. 1초에 두 번이라 가벼워요. 어두운 테마에서만 써요.
+ */
+@Composable
+fun rememberGlassInk(backdrop: Backdrop?, enabled: Boolean, lift: Float): Pair<Modifier, Boolean> {
+    if (!enabled || backdrop == null) return Modifier to false
+    var bright by remember { mutableStateOf(false) }
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val probe = rememberGraphicsLayer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
+    androidx.compose.runtime.LaunchedEffect(backdrop) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            val c = place[0]?.takeIf { it.isAttached && it.size.width > 1 && it.size.height > 1 } ?: continue
+            val luma = runCatching {
+                val at = c.unscaledOnScreen()
+                val w = 24; val h = 8
+                probe.record(density, dir, IntSize(w, h)) {
+                    scale(w / c.size.width.toFloat(), h / c.size.height.toFloat(), Offset.Zero) { drawBackdrop(backdrop, at) }
+                }
+                val b = probe.toImageBitmap().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                val px = IntArray(w * h)
+                b.getPixels(px, 0, w, 0, 0, w, h)
+                b.recycle()
+                var sum = 0f
+                for (v in px) sum += (0.2126f * (v shr 16 and 255) + 0.7152f * (v shr 8 and 255) + 0.0722f * (v and 255)) / 255f
+                sum / px.size
+            }.getOrNull() ?: continue
+            val seen = luma + (1f - luma) * lift
+            // 경계에서 깜빡이지 않게 켜질 때와 꺼질 때 기준을 다르게
+            bright = if (bright) seen > 0.50f else seen > 0.60f
+        }
+    }
+    return Modifier.onGloballyPositioned { place[0] = it } to bright
 }

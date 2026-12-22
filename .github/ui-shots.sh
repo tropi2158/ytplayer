@@ -8,7 +8,7 @@ BAD=0
 # 찍기 전에 우리 앱이 맨 앞인지 확인해요. 다른 창(예: 런처 응답 없음)이 가리면 사진이 쓸모없으니 실패로 알려요
 shot() {
   sleep "${2:-2}"
-  local focus; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus)
+  local focus; focus=$(adb shell dumpsys window | grep mCurrentFocus | tr "\n" " ")
   # 런처 '응답 없음' 창이면 '기다리기'를 눌러 치우고 이어 가요
   case "$focus" in *"Application Not Responding"*) adb shell input tap 380 978; sleep 2; focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus);; esac
   case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*|*"Pop-Up Window"*|*"PopupWindow"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
@@ -58,14 +58,14 @@ shot 03-list-mini 8
 drag 540 1700 540 800 500; shot 04-list-scrolled 3
 drag 540 800 540 2000 200; sleep 2
 tap 975 200; shot 05-list-menu 7
-back 2; back 2; shot 06-home-mini 3
+back 2; drag 540 1500 540 1120 700; shot 05b-cover-under-buttons 4; back 2; shot 06-home-mini 3
 tap 958 231; shot 07-home-menu 3
 back 2; tap 963 $BAR; shot 08-search 5
 tap 963 $BAR; sleep 2
 tap 400 $BAR; shot 09-player 7
 tap 433 2200; shot 10-lyrics 5
 tap 433 2200; sleep 2
-drag 540 500 540 1900 300; shot 11-player-closed 3
+drag 540 800 540 2000 900; shot 11-player-closed 3; adb logcat -d -s PlaylistPanel:D > shots/panel.txt
 adb shell cmd uimode night no; shot 12-light-home 5
 tap 400 627; shot 13-light-list 4
 tap 400 $BAR; shot 14-light-player 5
