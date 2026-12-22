@@ -48,37 +48,35 @@ adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; 
 # 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 로그로 확인)
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
-BAR=2203
-# 탭 가운데: 홈 160 · 찾기 412 · 보관함 667 · 설정 920
+BAR=2237
+# 아래 유리 막대: 왼쪽 재생 막대 / 오른쪽 찾기 동그라미(963)
 shot 01-home 10
-tap 790 365; shot 02-list 4
+tap 400 627; shot 02-list 4
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 8
 [ "${1:-}" = perf ] && finish
 drag 540 1700 540 800 500; shot 04-list-scrolled 3
 drag 540 800 540 2000 200; sleep 2
-back 2; shot 05-home-mini 3
-drag 540 1600 540 900 500; shot 06-home-folded 3
-drag 540 700 540 2000 200; sleep 2
-tap 412 $BAR; shot 07-search 4
-tap 667 $BAR; shot 08-library 4
-tap 920 $BAR; shot 09-settings 3
-tap 540 420; shot 10-settings-sub 3
-back 2; tap 160 $BAR; sleep 2
-tap 400 2030; shot 11-player 7
-drag 540 1700 540 700 500; shot 12-player-lyrics 3
-drag 540 700 540 2000 300; sleep 1; drag 540 700 540 2200 200; shot 13-player-closed 3
-adb shell cmd uimode night no; shot 14-light-home 5
-tap 790 365; shot 15-light-list 4
-back 2; adb shell cmd uimode night yes; sleep 3
+tap 975 200; shot 05-list-menu 3
+back 2; back 2; shot 06-home-mini 3
+tap 958 231; shot 07-home-menu 3
+back 2; tap 963 $BAR; shot 08-search 5
+tap 963 $BAR; sleep 2
+tap 400 $BAR; shot 09-player 7
+tap 433 2200; shot 10-lyrics 5
+tap 433 2200; sleep 2
+drag 540 500 540 1900 300; shot 11-player-closed 3
+adb shell cmd uimode night no; shot 12-light-home 5
+tap 400 627; shot 13-light-list 4
+tap 400 $BAR; shot 14-light-player 5
+back 2; back 2; adb shell cmd uimode night yes; sleep 3
 # ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
 t() { adb shell input tap $1 $2; }
 adb shell wm size 1600x1000; adb shell wm density 200; sleep 8
 shot 20-tab-home 4
-t 150 495; shot 21-tab-list 4
-t 150 211; shot 22-tab-library 4
-t 150 149; shot 23-tab-search 4
-t 150 86; sleep 2; t 150 861; shot 24-tab-player 6
-back 3
-adb shell wm size 1000x1600; sleep 8; shot 25-tab-portrait 4
+t 150 269; shot 21-tab-list 4
+t 312 80; shot 22-tab-search 5
+t 150 861; shot 23-tab-player 6
+back 3; back 2
+adb shell wm size 1000x1600; sleep 8; shot 24-tab-portrait 4
 finish

@@ -450,7 +450,7 @@ private fun SettingsGroup(
 }
 
 @Composable
-fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
+fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBack: () -> Unit) {
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     val dynamicOn = vm.dynamicColor && dynamicAvailable
     val glass = LocalGlass.current
@@ -463,7 +463,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
         if (u != null) vm.importFrom(u)
     }
 
-    TabPage("설정", bottomInset) {
+    TabPage("설정", bottomInset, onBack) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // 앱의 모든 기능을 한곳에서 찾기 (기능 사전)
             InsetGroup(Modifier.padding(vertical = 4.dp)) {
@@ -514,7 +514,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                 }
                 SwitchRow(
                     "앨범 아트 색 따라가기",
-                    "재생 중인 곡의 앨범 아트 색으로 배경이 물들어요 (흑백 테마에서는 배경만 바뀌고 버튼은 흑백 그대로)",
+                    "배경과 포인트가 듣는 곡의 앨범 색으로 물들어요. 끄면 깔끔한 흑백이에요",
                     vm.useArtColor, vm::updateArtColor
                 )
                 if (dynamicAvailable) {
@@ -530,7 +530,6 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                     SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
                 }
                 SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)
-                SwitchRow("스크롤하면 아래 막대 접기", "아래로 내리면 탭과 미니 플레이어가 한 줄로 모여요", vm.barCollapse, vm::updateBarCollapse)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
                 Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(vm.fontScale), { tick(); vm.updateFontScale(scales[it]) })

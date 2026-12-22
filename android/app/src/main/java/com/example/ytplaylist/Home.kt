@@ -100,7 +100,7 @@ fun Modifier.riseIn(a: AnimatedVisibilityScope?, delay: Int = 0, divisor: Int = 
 
 // ======================= 커버 =======================
 
-/** 플레이리스트 커버: 곡이 4개 이상이면 2x2 콜라주, 아니면 첫 곡 썸네일 */
+/** 플레이리스트 커버: 첫 곡 썸네일 한 장 (여러 장을 이어 붙이면 어지러워요) */
 @Composable
 fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
     val shape = RoundedCornerShape(corner)
@@ -118,25 +118,10 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
                 model = java.io.File(p.cover.removePrefix("img:")), contentDescription = null,
                 contentScale = ThumbCrop, modifier = Modifier.fillMaxSize()
             )
-            p.id == FAV_ID -> FavCover(p)
-            isAutoId(p.id) -> AutoCover(p)
+            p.id == FAV_ID -> FavCover()
 
             p.tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.LibraryMusic, null, Modifier.fillMaxSize(0.35f), tint = cs.onSurfaceVariant)
-            }
-
-            p.tracks.size >= 4 -> Column(Modifier.fillMaxSize()) {
-                for (r in 0 until 2) {
-                    Row(Modifier.weight(1f)) {
-                        for (c in 0 until 2) {
-                            AsyncImage(
-                                model = p.tracks[r * 2 + c].thumb, contentDescription = null,
-                                contentScale = ThumbCrop,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                    }
-                }
             }
 
             else -> AsyncImage(
@@ -147,59 +132,13 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp = 18.dp) {
     }
 }
 
-/**
- * 좋아요 커버: 가장 최근에 좋아요한 곡의 아트를 흐리게 깔고, 가운데에 빛나는 하트.
- * 곡이 없을 땐 은은한 장밋빛 그라데이션.
- */
+/** 좋아요 커버: 색 없이 하트 하나 */
 @Composable
-private fun FavCover(p: Playlist) {
-    // 맑은 장밋빛 → 보랏빛 그라데이션 + 흰 하트 (아트를 섞지 않아 탁해지지 않게)
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFFFF5F80), Color(0xFFC93A72), Color(0xFF5B2FA8)))
-        ),
-        contentAlignment = Alignment.Center
-    ) {
-        val side = minOf(maxWidth, maxHeight)
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
-                    radius = with(androidx.compose.ui.platform.LocalDensity.current) { (side * 0.6f).toPx() }
-                )
-            )
-        )
-        Icon(Icons.Default.Favorite, null, Modifier.size(side * 0.34f), tint = Color.White)
+private fun FavCover() {
+    val cs = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().background(cs.onSurface.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Favorite, null, Modifier.size(minOf(maxWidth, maxHeight) * 0.36f), tint = cs.onSurface)
     }
-}
-
-/** 자동 플레이리스트 커버: 맨 앞 곡의 아트를 종류별 색으로 물들이고, 왼쪽 아래에 작은 기호 */
-@Composable
-private fun AutoCover(p: Playlist) {
-    val (tone, icon) = when (p.id) {
-        AUTO_TOP -> Color(0xFFE8553F) to Icons.Default.Whatshot
-        AUTO_NEW -> Color(0xFF1FA37A) to Icons.Default.AutoAwesome
-        AUTO_RECENT -> Color(0xFF4C63D2) to Icons.Default.History
-        else -> Color(0xFF55647A) to Icons.Default.Bedtime
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(tone)) {
-        val side = minOf(maxWidth, maxHeight)
-        AsyncImage(
-            model = p.tracks.firstOrNull()?.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.fillMaxSize(),
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
-        )
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tone.copy(alpha = 0.50f), androidx.compose.ui.graphics.lerp(tone, Color.Black, 0.45f).copy(alpha = 0.92f)))))
-        Icon(icon, null, Modifier.align(Alignment.BottomStart).padding(side * 0.09f).size(side * 0.2f), tint = Color.White)
-    }
-}
-
-// ======================= 홈 화면 =======================
-
-fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..10 -> "좋은 아침이에요"
-    in 11..16 -> "좋은 오후예요"
-    in 17..21 -> "좋은 저녁이에요"
-    else -> "늦은 밤이네요"
 }
 
 // ======================= 플레이리스트 길게 누르기 메뉴 =======================

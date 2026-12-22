@@ -137,7 +137,7 @@ fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
             if (vm.useArtColor && art != null && AlbumAccent.vivid) it.copy(primary = AlbumAccent.color, secondary = AlbumAccent.color) else it
         }
     }
-    SideEffect { AlbumAccent.light = !dark }
+    SideEffect { AlbumAccent.light = !dark; AlbumAccent.on = vm.useArtColor }
 
     val view = LocalView.current
     SideEffect {

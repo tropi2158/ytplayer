@@ -62,9 +62,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,9 +77,6 @@ import kotlin.math.roundToInt
  * expand(0=접힘, 1=펼침) 값을 손가락이 직접 움직이고, 놓으면 속도에 맞춰 스프링으로 이어서 움직여요.
  * 미니 플레이어에서 끌어올린 동작이 그대로 이 패널로 이어져요.
  */
-/** 재생 화면을 아래로 끌어 접어도 되는 순간인지 (안쪽 스크롤이 맨 위일 때) */
-private object PlayerPull { var ready: () -> Boolean = { false } }
-
 @Composable
 fun PlayerOverlay(
     vm: MainViewModel,
@@ -107,34 +101,6 @@ fun PlayerOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            // 내용이 맨 위에 있을 때 아래로 끌면 접혀요. 패널은 손가락과 함께 움직이니 꼭 여기(고정된 상자)에서 재요
-            .pointerInput(heightPx) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!PlayerPull.ready()) return@awaitEachGesture
-                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    var mine = false
-                    while (true) {
-                        val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                        tracker.addPosition(c.uptimeMillis, c.position)
-                        if (!mine) {
-                            val d = c.position - down.position
-                            if (!c.pressed) return@awaitEachGesture
-                            if (d.getDistance() > viewConfiguration.touchSlop) {
-                                // 가로(곡 넘기기·재생 바)나 위로(가사 카드 보기)는 안쪽에 맡겨요
-                                if (d.y > abs(d.x)) mine = true else return@awaitEachGesture
-                            }
-                        } else {
-                            val dy = c.position.y - c.previousPosition.y
-                            scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
-                        }
-                        if (mine) c.consume()
-                        if (!c.pressed) break
-                    }
-                    if (mine) onSettle(tracker.calculateVelocity().y)
-                }
-            }
             .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * expand.value)) }
             .draggable(
                 orientation = Orientation.Vertical,
@@ -157,7 +123,7 @@ fun PlayerOverlay(
                 .background(cs.surface)
         ) {
             val panelBackdrop = rememberBackdrop()
-            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) }
+            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { if (vm.useArtColor) GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) else PlainBackground() }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
             }
@@ -179,13 +145,7 @@ private fun PlayerPanel(
     var showSpeed by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     val longTick = rememberLongTick()
-    LaunchedEffect(vm.playingUrl) {
-        // 곡을 빨리 넘길 때는 찾지 않아요
-        kotlinx.coroutines.delay(500)
-        vm.loadLyrics()
-    }
-    LaunchedEffect(showLyrics) { if (showLyrics) vm.loadLyrics() }
-    val hasLyrics = vm.lyrics is LyricsState.Synced || vm.lyrics is LyricsState.Plain
+    LaunchedEffect(showLyrics, vm.playingUrl) { if (showLyrics) vm.loadLyrics() }
     val fav = vm.isFavorite(vm.playingUrl)
     val plName = vm.playlists.firstOrNull { it.id == vm.playingPid }
         ?.let { if (it.id == FAV_ID) "좋아요" else it.name }
@@ -207,7 +167,6 @@ private fun PlayerPanel(
     ) {
     // 태블릿 가로처럼 넓은 화면이면 왼쪽 아트 / 오른쪽 정보 두 칸
     val wide = maxWidth > maxHeight && maxWidth >= 700.dp
-    val tall = maxHeight >= 640.dp
     val artBlock: @Composable (Modifier) -> Unit = { m ->
         // ----- 앨범 아트 캐러셀 (좌우로 넘겨 곡 바꾸기) <-> 가사 -----
         AnimatedContent(
@@ -279,71 +238,38 @@ private fun PlayerPanel(
 
     }
     val controlBlock: @Composable ColumnScope.() -> Unit = {
-        // ----- 재생 버튼: 이전·재생·다음은 동그란 유리 -----
+        // ----- 이전 · 재생(유리) · 다음 -----
         val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
         val on = MaterialTheme.colorScheme.onSurface
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
         ) {
-            PlainControl(48.dp, vm::toggleShuffle) {
-                Icon(Icons.Default.Shuffle, "셔플", Modifier.size(22.dp), tint = if (vm.shuffle) AlbumAccent.color else dim)
-            }
-            Box(Modifier.glassPlate(CircleShape)) {
-                PlainControl(60.dp, vm::previous, onHold = { vm.nudge(-it) }) {
-                    Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(34.dp), tint = on)
-                }
-            }
-            GlassSurface(Modifier.size(82.dp), shape = CircleShape, onClick = vm::togglePlay) {
+            PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
+            GlassSurface(Modifier.size(84.dp), shape = CircleShape, onClick = vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 46.dp)
-                if (vm.isBuffering) CircularProgressIndicator(Modifier.size(74.dp), strokeWidth = 1.5.dp, color = dim)
+                if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }
-            Box(Modifier.glassPlate(CircleShape)) {
-                PlainControl(60.dp, vm::next, onHold = { vm.nudge(it) }) {
-                    Icon(Icons.Default.SkipNext, "다음", Modifier.size(34.dp), tint = on)
-                }
-            }
-            PlainControl(48.dp, vm::cycleRepeat) {
-                Icon(
-                    if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    "반복", Modifier.size(22.dp),
-                    tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else AlbumAccent.color
-                )
-            }
+            PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(40.dp), tint = on) }
         }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(26.dp))
         if (vm.showWave) {
             AudioVisualizer(vm, expand)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
         }
-
-        // ----- 아래 도구: 가사 / 타이머 / 대기열 (아이콘만) -----
+        // ----- 유리 막대 하나: 셔플 · 가사 · 대기열 · 반복 (수면 타이머는 ⋯ 안에) -----
         Row(
-            Modifier.widthIn(max = 300.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.widthIn(max = 320.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(horizontal = 14.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
         ) {
-            PlainControl(48.dp, { showLyrics = !showLyrics }) {
-                Icon(Icons.Default.FormatQuote, "가사", Modifier.size(24.dp), tint = if (showLyrics) on else dim)
-            }
-            PlainControl(48.dp, { showSleep = true }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Bedtime, "수면 타이머", Modifier.size(22.dp), tint = if (SleepTimer.active) on else dim)
-                    if (SleepTimer.active) {
-                        Text(
-                            if (SleepTimer.endOfTrack) "곡 끝" else fmtTime(SleepTimer.remainingMs),
-                            style = MaterialTheme.typography.labelSmall, color = on
-                        )
-                    }
-                }
-            }
-            PlainControl(48.dp, onOpenQueue) {
-                Icon(Icons.Default.QueueMusic, "대기열", Modifier.size(24.dp), tint = dim)
+            PlainControl(50.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(22.dp), tint = if (vm.shuffle) on else dim) }
+            PlainControl(50.dp, { showLyrics = !showLyrics }) { Icon(Icons.Default.FormatQuote, "가사", Modifier.size(25.dp), tint = if (showLyrics) on else dim) }
+            PlainControl(50.dp, onOpenQueue) { Icon(Icons.Default.QueueMusic, "대기열", Modifier.size(25.dp), tint = dim) }
+            PlainControl(50.dp, vm::cycleRepeat) {
+                Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(22.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(12.dp))
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // ----- 상단: 접기 / 어디서 재생 중인지 / 더보기 -----
@@ -374,6 +300,7 @@ private fun PlayerPanel(
                     vm,
                     onDismiss = { more = false },
                     onInfo = onInfo,
+                    onSleep = { showSleep = true },
                     onFx = { showFx = true },
                     onSpeed = { showSpeed = true },
                     onEq = onOpenEq,
@@ -400,25 +327,11 @@ private fun PlayerPanel(
                     Column(Modifier.expandStagger(expand, 2)) { infoBlock() }
                     Spacer(Modifier.height(8.dp))
                     Column(Modifier.expandStagger(expand, 3)) { controlBlock() }
-                    if (tall && !showLyrics) {
-                        Spacer(Modifier.height(18.dp))
-                        LyricsCard(vm, { showLyrics = true })
-                    }
                 }
             }
-        } else BoxWithConstraints(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth()) {
-            // 첫 화면은 익숙한 재생 화면, 아래로 내리면 가사 카드 (있을 때는 위쪽이 살짝 보여요)
-            val card = hasLyrics && !showLyrics
-            val firstH = maxHeight - if (card) 54.dp else 0.dp
-            val scroll = rememberScrollState()
-            LaunchedEffect(card, vm.playingUrl) { if (!card) scroll.scrollTo(0) }
-            DisposableEffect(showLyrics) {
-                PlayerPull.ready = { !showLyrics && scroll.value == 0 }
-                onDispose { PlayerPull.ready = { false } }
-            }
-            Column(Modifier.fillMaxSize().then(if (showLyrics) Modifier else Modifier.verticalScroll(scroll))) {
+        } else {
             Column(
-                Modifier.height(firstH).fillMaxWidth(),
+                Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Spacer(Modifier.height(12.dp))
@@ -435,8 +348,6 @@ private fun PlayerPanel(
                         Column(Modifier.expandStagger(expand, 3)) { controlBlock() }
                     }
                 }
-            }
-            if (card) LyricsCard(vm, { showLyrics = true }, Modifier.expandStagger(expand, 4).padding(bottom = 12.dp), lines = 7)
             }
         }
     }
@@ -1056,7 +967,8 @@ private fun PlayerMoreSheet(
     onEq: () -> Unit,
     onArtist: () -> Unit,
     onSaveQueue: () -> Unit,
-    onYoutube: () -> Unit
+    onYoutube: () -> Unit,
+    onSleep: () -> Unit
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val st = SongPrefs.startMs[vm.playingUrl]
@@ -1090,6 +1002,10 @@ private fun PlayerMoreSheet(
                 MoreTile(Icons.Default.Speed, "속도 ${speedLabel(vm.speed)}", go(onSpeed))
                 MoreTile(Icons.Default.Loop, ab, go { vm.abStep() })
                 MoreTile(Icons.Default.Equalizer, "이퀄라이저", go(onEq))
+                MoreTile(
+                    Icons.Default.Bedtime,
+                    if (!SleepTimer.active) "수면 타이머" else if (SleepTimer.endOfTrack) "타이머 · 곡 끝" else "타이머 ${fmtTime(SleepTimer.remainingMs)}", go(onSleep)
+                )
             }
             MoreGroup("저장·공유") {
                 MoreTile(Icons.Default.FirstPage, if (st != null) "시작 지점 지우기" else "여기부터 시작", go { if (st != null) vm.clearStart() else vm.setStartHere() })

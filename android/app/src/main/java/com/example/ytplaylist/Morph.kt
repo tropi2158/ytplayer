@@ -31,7 +31,13 @@ object AlbumAccent {
     private var deep by mutableStateOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E))
     /** 밝은 테마에서는 같은 색을 진하게 (흰 바탕에서도 읽히게) */
     var light by mutableStateOf(false)
-    val color: androidx.compose.ui.graphics.Color get() = if (light) deep else bright
+    /** 꺼 두면(기본) 색 없이 흑백 */
+    var on by mutableStateOf(false)
+    val color: androidx.compose.ui.graphics.Color get() = when {
+        !on -> if (light) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color.White
+        light -> deep
+        else -> bright
+    }
     /** 앨범에서 뽑을 만한 색이 있었는지 */
     val vivid: Boolean get() = bright != androidx.compose.ui.graphics.Color.White
 

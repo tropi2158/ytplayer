@@ -70,9 +70,11 @@ fun PlaylistScreen(
     if (pickTarget) PickTargetSheet(vm, pl.id, picked, onDismiss = { pickTarget = false }) { pickTarget = false; picks = null }
     var sort by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
+    var finding by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val name = if (pl.id == FAV_ID) "좋아요" else pl.name
     val total = remember(pl.tracks) { pl.tracks.sumOf { it.durationSec } }
     val downloading = PinnedDownloader.progress[pl.id]
@@ -98,7 +100,6 @@ fun PlaylistScreen(
                 else -> base
             }
         }
-        val listState = rememberLazyListState()
         LaunchedEffect(sort) { if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(1) }
         val curPos = if (vm.playingPid == pl.id) shown.indexOfFirst { it.value.url == vm.playingUrl } else -1
         val headerCount = 2
@@ -109,11 +110,8 @@ fun PlaylistScreen(
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 태블릿·가로 화면: 왼쪽에 커버·버튼 고정, 오른쪽에 곡 목록
-            val twoPane = maxWidth >= 840.dp
-            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.56f).coerceIn(180.dp, 260.dp)
-            // 커버 색은 맨 뒤 배경(MainActivity)이 칠하고, 여기서는 내린 만큼만 알려줘요 → 유리 버튼들이 그 색을 비춰요
-            val headGone by remember { derivedStateOf { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f) } }
-            LaunchedEffect(Unit) { snapshotFlow { if (twoPane) 0f else headGone }.collect { ListWash.fade = it } }
+            val twoPane = maxWidth >= 840.dp && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600
+            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.5f).coerceIn(160.dp, 220.dp)
             val headContent: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp)) {
                     PlaylistCover(
@@ -126,33 +124,16 @@ fun PlaylistScreen(
                     Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     Text(
                         buildString {
-                            append(
-                                when {
-                                    isAutoId(pl.id) -> "자동으로 모은 목록"
-                                    pl.id == FAV_ID -> "좋아요한 곡"
-                                    pl.url.isBlank() -> "내가 만든 목록"
-                                    else -> "유튜브"
-                                }
-                            )
-                            append(" · ${pl.tracks.size}곡")
+                            append("${pl.tracks.size}곡")
                             if (total > 0) append(" · ${totalLabel(total)}")
                         },
                         style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                     )
-                    // ----- 셔플 · 큰 재생 · 저장 · 곡 추가 (Apple Music 배치) -----
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // ----- 재생 · 셔플 (나머지는 ⋯ 안에) -----
+                    if (pl.tracks.isNotEmpty()) Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp).fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val mine = vm.playingPid == pl.id
-                        if (pl.tracks.isNotEmpty()) {
-                            GlassIconButton(Icons.Default.Shuffle, "셔플", { if (mine) vm.toggleShuffle() else vm.shuffleIn(pl.id) }, iconSize = 21.dp, tint = if (mine && vm.shuffle) AlbumAccent.color else Color.Unspecified)
-                            BigPlay(mine && vm.isPlaying, Modifier.weight(1f)) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
-                            val all = pl.tracks.all { it.url in vm.pinnedUrls }
-                            GlassIconButton(
-                                if (downloading != null) Icons.Default.Close else if (all) Icons.Default.DownloadForOffline else Icons.Default.Download,
-                                if (downloading != null) "오프라인 저장 멈추기" else if (all) "오프라인 저장됨" else "오프라인에 저장",
-                                { if (downloading != null) vm.cancelOffline(pl.id) else vm.startOffline(pl.id) }, iconSize = 21.dp, tint = if (all) AlbumAccent.color else Color.Unspecified
-                            )
-                        } else Spacer(Modifier.weight(1f))
-                        if (!isAutoId(pl.id)) GlassIconButton(Icons.Default.Add, "곡 찾아서 추가", onAddSongs, iconSize = 23.dp)
+                        PillButton(if (mine && vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (mine && vm.isPlaying) "일시정지" else "재생", Modifier.weight(1f)) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
+                        PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { vm.shuffleIn(pl.id) }
                     }
                     if (downloading != null) {
                         val (done, all) = downloading
@@ -204,7 +185,7 @@ fun PlaylistScreen(
                     if (twoPane) Spacer(Modifier.height(1.dp)) else headContent()
                 }
                 item(key = "__search__") {
-                    if (pl.tracks.size > 8) {
+                    if (finding) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
                                 .heightIn(min = 48.dp)
@@ -225,12 +206,7 @@ fun PlaylistScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            if (query.isNotEmpty()) {
-                                Icon(
-                                    Icons.Default.Close, "지우기",
-                                    Modifier.size(18.dp).clip(CircleShape).clickable { query = "" }, tint = muted
-                                )
-                            }
+                            Icon(Icons.Default.Close, "찾기 닫기", Modifier.size(18.dp).clip(CircleShape).clickable { query = ""; finding = false }, tint = muted)
                         }
                     } else Spacer(Modifier.height(8.dp))
                 }
@@ -254,7 +230,7 @@ fun PlaylistScreen(
                             playing = isCurrent && vm.isPlaying,
                             cached = cached,
                             pinned = pinned,
-                            favorite = pl.id != FAV_ID && vm.isFavorite(t.url),
+                            favorite = false,
                             dimmed = !vm.online && !cached && !pinned,
                             onClick = {
                                 val s0 = picks
@@ -301,7 +277,7 @@ fun PlaylistScreen(
             GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
             Spacer(Modifier.weight(1f))
             Box {
-                GlassIconButton(Icons.Default.Sort, "정렬", { sortOpen = true })
+                GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menuOpen = true })
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                     SORTS.forEachIndexed { i, label ->
                         DropdownMenuItem(
@@ -311,11 +287,24 @@ fun PlaylistScreen(
                         )
                     }
                 }
-            }
-            Spacer(Modifier.width(10.dp))
-            Box {
-                GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menuOpen = true })
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (!isAutoId(pl.id)) DropdownMenuItem(
+                        text = { Text("곡 추가") },
+                        leadingIcon = { Icon(Icons.Default.Add, null) },
+                        onClick = { menuOpen = false; onAddSongs() }
+                    )
+                    if (pl.tracks.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("이 목록에서 찾기") },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            onClick = { menuOpen = false; finding = true; scope.launch { listState.animateScrollToItem(0) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("정렬") },
+                            leadingIcon = { Icon(Icons.Default.Sort, null) },
+                            onClick = { menuOpen = false; sortOpen = true }
+                        )
+                    }
                     if (pl.url.isNotBlank()) {
                         DropdownMenuItem(
                             text = { Text("새로고침") },
@@ -398,28 +387,6 @@ fun PlaylistScreen(
     }
 }
 
-
-/** 큰 재생 알약: 글자색으로 꽉 채워 화면에서 가장 또렷하게 */
-@Composable
-fun BigPlay(playing: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val tick = rememberTick()
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 650f), label = "bigPlay")
-    val cs = MaterialTheme.colorScheme
-    val ink = if (cs.onSurface.luminance() > 0.5f) Color(0xFF121214) else Color.White
-    Row(
-        modifier.height(50.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(CircleShape).background(cs.onSurface)
-            .clickable(interactionSource = src, indication = null) { tick(); onClick() },
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-    ) {
-        CompositionLocalProvider(LocalContentColor provides ink) {
-            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(25.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (playing) "일시정지" else "재생", fontWeight = FontWeight.Bold)
-        }
-    }
-}
 
 /** 유리 알약 버튼 (현재 곡) */
 @Composable

@@ -29,7 +29,7 @@
 ## 안드로이드 코드 지도 (`android/app/src/main/java/com/example/ytplaylist/`)
 
 - **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·메모·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
-- **화면**: `Familiar.kt`(5.0 새 UI: 홈·찾기·보관함 탭, `WashBackground`, 태블릿 `SideBar`/`WideBar`, `LyricsCard`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
+- **화면**: `Simple.kt`(5.0 심플 UI: 홈 목록, 찾기, `PlainBackground`, 아래 막대 `Dock`, 태블릿 `NowPane`/`WideBar`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
 - **iOS 27 키트 부품**: `Ios.kt` — `Switch`·`Slider`·`TextButton`·`AlertDialog`·`DropdownMenu`·`ModalBottomSheet` 등을 material3와 **같은 이름**으로 다시 만든 것. `material3.*`로 가져오면 이 부품이 쓰이고, 이름을 콕 집어 import하면 Material 모양이 나와요. 탭 화면은 `TabPage`, 묶음은 `InsetGroup`/`InsetRow`, 고르기는 `Segmented` (PC도 같은 이름의 `Ios.kt`, 묶음은 `InsetSection`)
 - **디자인**: `Liquid.kt`(리퀴드 글래스 엔진: `Backdrop`/`StackBackdrop`, AGSL 셰이더, `GlassSpecs`, `Modifier.liquidGlass`, 다른 창용 `rememberSceneSnapshot`, 젤리 손맛 `Gel`, 기울기 빛), `Glass.kt`(`GlassSurface`, 앨범 아트 배경 `ArtBackground`, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
 - **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`, `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`
@@ -37,8 +37,7 @@
 ## 디자인 원칙 (사용자가 여러 번 조정해서 정해진 것)
 
 - 간결한 미니멀 UI, Apple Music 느낌. 홈에 이것저것 넣지 않기. 난잡해 보이면 싫어해요.
-- 5.0부터 스포티파이처럼 **익숙한 음악 앱 구성**(사용자 요청): 탭은 홈·찾기·보관함·설정, 통계·도구는 설정 안. 바탕은 검정에 커버 색이 위에서 번지는 그라데이션(`WashBackground`), 강조색은 `AlbumAccent` 하나. 유리는 적극적으로(사용자 요청): 바로가기 칸·추천 카드 글판·칩·검색 칸·재생 조작·가사 카드·태블릿 옆 막대까지(`GlassSurface`, 누르지 않는 판은 `glassPlate`). 유리가 비출 게 있도록 탭 화면 뒤에는 흐린 앨범 아트를 멈춘 채(`still`) 깔아요. 태블릿(최소 폭 600dp 이상)은 왼쪽 막대 + 아래 긴 재생 막대.
-- 5.0에는 Apple Music 요소도 섞었어요(사용자 요청): 재생 화면은 흐린 앨범 아트 배경 + 손잡이 없는 굵은 재생 바, 목록은 가운데 제목 + 큰 재생 알약 + 얇은 구분선, 홈은 큰 추천 카드(`HeroCard`).
+- **5.0 심플 UI**(사용자: "심플한 게 좋다, 색이나 오브젝트가 난잡하지 않게, 리퀴드 글래스는 유지"): 흑백만 쓰고 색은 커버 사진에서만. 탭 막대 없음 — 홈은 플레이리스트 목록 하나, 아래에는 유리 재생 막대 + 찾기 동그라미(`Dock`). 추천 카드·칩·구분선·그라데이션·커버 콜라주는 쓰지 않아요. 새 기능은 ⋯ 메뉴 안에 넣기. 유리는 떠 있는 버튼·막대·검색 칸·재생 버튼에. 태블릿(최소 폭 600dp 이상)은 왼쪽 목록 + 오른쪽 내용 + 아래 긴 재생 막대. 스포티파이·Apple Music을 섞은 시안은 난잡하다고 접었어요.
 - 글꼴은 Pretendard, 자간 살짝 좁게.
 - 리퀴드 글래스는 2026-12-22부터 '완전하게': 밝고 맑은 유리 + 가장자리 굴절. **까만 막에 테두리만 두른 모양은 "개짜치는데"라는 반응**이었어요. 유리 뒤로 내용이 실제로 지나가야 해요(목록을 막대 위에서 자르지 말 것).
 - 테두리·옅은 배경 색은 `Color.White.copy(...)` 대신 `subtle(alpha)`를 써야 밝은 테마에서도 보여요.

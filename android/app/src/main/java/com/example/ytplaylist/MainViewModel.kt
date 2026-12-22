@@ -56,6 +56,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("yt", Context.MODE_PRIVATE)
 
+    init {
+        // 5.0 심플 UI: 처음 한 번만 흑백으로 맞춰요. 그 뒤에 설정에서 색을 켜면 그대로 둬요
+        if (!prefs.getBoolean("simple_ui", false)) prefs.edit().putBoolean("simple_ui", true)
+            .putInt("accent", ACCENTS.indexOfFirst { it.second == MONO }.coerceAtLeast(0)).putBoolean("dynamic", false).putBoolean("art_color", false).apply()
+    }
+
     // ================= 플레이리스트 =================
     var playlists by mutableStateOf(withFav(Store.load(prefs)))
         private set
@@ -1456,13 +1462,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 기울이면 유리의 반사광이 움직임 */
     var glassTilt by mutableStateOf(prefs.getBoolean("glass_tilt", true))
     /** 아래로 스크롤하면 탭 막대 접기 */
-    var barCollapse by mutableStateOf(prefs.getBoolean("bar_collapse", true))
     /** 재생 화면의 파형 비주얼라이저 (기본 꺼짐) */
     var showWave by mutableStateOf(prefs.getBoolean("show_wave", false))
     fun updateShowWave(v: Boolean) { showWave = v; putBool("show_wave", v) }
     fun updateGlassClear(v: Boolean) { glassClear = v; putBool("glass_clear", v) }
     fun updateGlassTilt(v: Boolean) { glassTilt = v; putBool("glass_tilt", v) }
-    fun updateBarCollapse(v: Boolean) { barCollapse = v; putBool("bar_collapse", v) }
     fun updateArtColor(v: Boolean) { useArtColor = v; putBool("art_color", v) }
     fun updateHaptics(v: Boolean) { haptics = v; putBool("haptics", v) }
     fun updateOneHand(v: Boolean) { oneHand = v; putBool("one_hand", v) }
