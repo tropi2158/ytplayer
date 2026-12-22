@@ -146,7 +146,7 @@ private fun Caption(text: String, modifier: Modifier = Modifier) =
 @Composable
 fun HomeScreen(
     vm: MainViewModel, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, bottomInset: Dp, tablet: Boolean = false,
-    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onMix: () -> Unit, onSettings: () -> Unit, onTrackMenu: (Track) -> Unit
+    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onTrackMenu: (Track) -> Unit
 ) {
     LaunchedEffect(Unit) { vm.refreshAutoLists() }
     var part by rememberSaveable { mutableIntStateOf(0) } // 플레이리스트 · 가수 · 앨범 · 노래
@@ -171,7 +171,6 @@ fun HomeScreen(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
                     DropdownMenuItem(text = { Text("조건 목록 만들기") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = item { MoreUi.rule = SmartRule() })
-                    DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
                     DropdownMenuItem(text = { Text("휴지통") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = item { MoreUi.trash = true })
                     if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
                     tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
@@ -339,7 +338,7 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
 
 @Composable
 fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onTrackMenu: (Track, String, Int) -> Unit) {
-    LaunchedEffect(vm.playingUrl, vm.online) { vm.loadRecs() }
+    LaunchedEffect(vm.playingUrl, vm.online) { vm.loadRecs(); vm.loadGenres() }
     var text by rememberSaveable { mutableStateOf(vm.lastQuery) }
     LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -428,6 +427,28 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
                 Text(q, style = MaterialTheme.typography.titleMedium, modifier = Modifier.animateItem().fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 12.dp))
             }
             item(key = "rqC") { Text("모두 지우기", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.clickable { vm.clearQueries() }.padding(horizontal = SIDE, vertical = 12.dp)) }
+        }
+        // 장르·분위기: 색 없이 글자 칸만
+        vm.genres.forEachIndexed { n, (head, list) ->
+            item(key = "g$n") {
+                ShelfHead(if (head.startsWith("분위기")) "분위기" else head)
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = SIDE)) {
+                    val cols = (maxWidth / 165.dp).toInt().coerceIn(2, 5)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        list.chunked(cols).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { g ->
+                                    val (zoom, mark) = rememberZoomSource()
+                                    Box(zoom.weight(1f).height(56.dp).springClick { mark(); onOpen("yt:genre:${g.params}:${g.name}") }.clip(RoundedCornerShape(16.dp)).background(subtle(0.08f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                                        Text(g.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (vm.recs.isNotEmpty()) {
             item(key = "recT") { Caption("듣던 곡과 비슷한 곡") }

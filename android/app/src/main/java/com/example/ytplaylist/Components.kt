@@ -148,15 +148,6 @@ private fun TrackRowContent(
                     Icon(Icons.Default.Favorite, "좋아요", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                 }
-                val note = SongPrefs.notes[t.url]
-                if (note != null) {
-                    Icon(
-                        Icons.Default.StickyNote2, "메모 보기",
-                        Modifier.size(20.dp).clip(CircleShape).clickable { ListUi.noteFor = t }.padding(4.dp),
-                        tint = AlbumAccent.color
-                    )
-                    Spacer(Modifier.width(2.dp))
-                }
                 Text(
                     t.shownArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,

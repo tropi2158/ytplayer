@@ -68,7 +68,6 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
             SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요", SoundFx.monoMix, SoundFx::updateMonoMix)
             SwitchRow("음량 고르게", "영상마다 다른 소리 크기를 비슷하게 맞춰요", SoundFx.evenLoudness, SoundFx::updateEven)
-            SwitchRow("베이스 진동", "베이스가 칠 때 폰이 살짝 진동해요", vm.bassHaptic, vm::updateBassHaptic)
             InsetGroup(Modifier.padding(top = 6.dp)) {
                 InsetRow(Icons.Default.Mic, "노래방 화면", "화면 가득 큰 가사와 반주", divider = true) { onDismiss(); FeatureNav.open("tool:KARAOKE") }
                 InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
@@ -184,38 +183,12 @@ fun CardActions(
 
 /** 여러 메뉴에서 여는 창들의 상태 (메인 화면이 그려줘요) */
 object ListUi {
-    var noteFor by mutableStateOf<Track?>(null)
     var artist by mutableStateOf<String?>(null)
     var coverFor by mutableStateOf<String?>(null)
     var shareFor by mutableStateOf<String?>(null)
     /** 이 목록의 이 곡부터 여러 곡 고르기 시작 */
     var pickFrom by mutableStateOf<Pair<String, Int>?>(null)
 }
-
-@Composable
-fun NoteDialog(t: Track, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(SongPrefs.notes[t.url] ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("곡 메모") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(t.shownTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it.take(200) },
-                    placeholder = { Text("예: 2절이 좋음, 시험 전날 듣기") },
-                    shape = RoundedCornerShape(14.dp), minLines = 2
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { SongPrefs.setNote(t.url, text); onDismiss() }) { Text("저장") } },
-        dismissButton = {
-            if (SongPrefs.notes.containsKey(t.url)) TextButton(onClick = { SongPrefs.setNote(t.url, ""); onDismiss() }) { Text("지우기") }
-            else TextButton(onClick = onDismiss) { Text("취소") }
-        }
-    )
-}
-
 
 /** 커버 꾸미기: 자동(콜라주) / 사진 / 이모지+색 */
 @Composable

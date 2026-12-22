@@ -171,49 +171,6 @@ fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBac
     }
 }
 
-// ======================= 섞어 듣기 =======================
-
-@Composable
-fun MixDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    val candidates = vm.playlists.filter { it.tracks.isNotEmpty() }
-    var picked by remember { mutableStateOf(candidates.filter { it.id != FAV_ID }.map { it.id }.toSet()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("섞어 듣기") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    "고른 플레이리스트의 곡을 한데 모아 섞어서 재생해요",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                candidates.forEach { p ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .clickable { picked = if (p.id in picked) picked - p.id else picked + p.id }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = p.id in picked,
-                            onCheckedChange = { picked = if (it) picked + p.id else picked - p.id }
-                        )
-                        Text(
-                            "${if (p.id == FAV_ID) "좋아요" else p.name} (${p.tracks.size})",
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { vm.playMix(picked); onDismiss() }, enabled = picked.isNotEmpty()) { Text("섞어서 재생") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } }
-    )
-}
-
 // ======================= 태그 =======================
 
 @Composable

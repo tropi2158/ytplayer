@@ -35,7 +35,7 @@
                 android:layout_width="30dp"
                 android:layout_height="30dp"
                 android:padding="6dp"
-                android:contentDescription="모두 섞어 듣기"
+                android:contentDescription="모두 셔플"
                 android:src="@drawable/ic_w_shuffle" android:layout_marginStart="6dp"/>
     </LinearLayout>
 

@@ -268,7 +268,7 @@ private fun PlayerPanel(
                 var pick by remember { mutableStateOf(false) }
                 PlainControl(48.dp, vm::toggleShuffle, onLong = { pick = true }) { Icon(Icons.Default.Shuffle, "셔플", Modifier.popOn(vm.shuffle).size(23.dp), tint = if (vm.shuffle) on else dim) }
                 DropdownMenu(pick, { pick = false }) {
-                    listOf("완전 무작위", "자주 듣는 곡 먼저", "비슷한 분위기끼리").forEachIndexed { i, l ->
+                    listOf("완전 무작위", "자주 듣는 곡 먼저").forEachIndexed { i, l ->
                         DropdownMenuItem({ Text(l) }, { pick = false; vm.shuffleAs(i) }, trailingIcon = { if (vm.shuffle && vm.shuffleKind == i) Icon(Icons.Default.Check, null) })
                     }
                 }
@@ -294,10 +294,6 @@ private fun PlayerPanel(
             }
         }
         Spacer(Modifier.height(24.dp))
-        if (vm.showWave) {
-            AudioVisualizer(vm, expand)
-            Spacer(Modifier.height(10.dp))
-        }
         // ----- 유리 막대: 가사 · 소리 · 타이머 · 대기열 (켜 둔 효과는 이름이 바로 보여요) -----
         val tool: @Composable RowScope.(androidx.compose.ui.graphics.vector.ImageVector, String, Boolean, () -> Unit) -> Unit = { icon, label, active, f ->
             Column(
@@ -821,71 +817,6 @@ fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold:
 }
 
 
-/**
- * 오디오 비주얼라이저: 소리에 맞춰 출렁이는 부드러운 파동 세 가닥.
- * 왼쪽은 낮은음, 오른쪽은 높은음의 세기를 따라 그 자리의 물결이 커져요. 멈추면 잔잔한 선으로.
- * 재생 화면이 펼쳐져 있을 때만 매 프레임 그려요.
- */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-private fun AudioVisualizer(vm: MainViewModel, expand: Animatable<Float, AnimationVector1D>) {
-    val n = Spectrum.BANDS
-    val open by remember { derivedStateOf { expand.value > 0.3f } }
-    val clock = rememberFrameClock(open)
-    val target = remember { FloatArray(n) }
-    val shown = remember { FloatArray(n) }
-    val smooth = remember { FloatArray(n) }
-    val accent by androidx.compose.animation.animateColorAsState(AlbumAccent.color, tween(600), label = "vizAccent")
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
-        clock.value
-        if (vm.isPlaying) Spectrum.current(target) else java.util.Arrays.fill(target, 0f)
-        // 막대 값을 부드럽게 따라가고, 옆 칸끼리 섞어 매끈한 곡선으로
-        for (i in 0 until n) {
-            val tv = target[i]
-            shown[i] = if (tv > shown[i]) shown[i] + (tv - shown[i]) * 0.35f else shown[i] * 0.92f + tv * 0.08f
-        }
-        for (i in 0 until n) {
-            val a = shown[(i - 1).coerceAtLeast(0)]
-            val b = shown[(i + 1).coerceAtMost(n - 1)]
-            smooth[i] = (a + shown[i] * 2f + b) / 4f
-        }
-        val w = size.width
-        val cy = size.height / 2f
-        val maxH = size.height / 2f * 0.92f
-        val time = System.nanoTime() / 1_000_000_000.0
-        val step = 3f
-        // 세 가닥: 굵고 진한 선 + 옅은 선 두 개가 서로 다른 박자로 흘러요
-        val layers = arrayOf(
-            floatArrayOf(1.00f, 2.2f, 1.6f, 1.0f, 2.2f),
-            floatArrayOf(0.70f, 3.1f, -2.1f, 0.45f, 1.5f),
-            floatArrayOf(0.45f, 1.6f, 2.7f, 0.25f, 1.2f)
-        )
-        for (L in layers) {
-            val (scale, freq, speed, alpha, strokeDp) = L.toList()
-            val path = androidx.compose.ui.graphics.Path()
-            var x = 0f
-            while (x <= w) {
-                val u = x / w
-                // 양 끝은 0으로 모이고 가운데가 가장 크게 (파동이 화면 안에서 숨 쉬듯)
-                val env = kotlin.math.sin(Math.PI * u).toFloat().let { it * it }
-                val fi = u * (n - 1)
-                val i0 = fi.toInt().coerceIn(0, n - 1)
-                val i1 = (i0 + 1).coerceAtMost(n - 1)
-                val lv = smooth[i0] + (smooth[i1] - smooth[i0]) * (fi - i0)
-                val amp = maxH * (0.03f + 0.97f * lv) * env * scale
-                val y = cy + amp * kotlin.math.sin(u * freq * 2.0 * Math.PI + time * speed).toFloat()
-                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
-                x += step
-            }
-            drawPath(
-                path, accent.copy(alpha = alpha),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeDp.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            )
-        }
-    }
-}
-
-
 /** 재생 화면 '⋯': 자주 쓰는 네 가지는 위에 크게, 나머지는 줄로. 소리·타이머는 재생 화면 아래 막대에 있어요 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -923,7 +854,6 @@ fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit
             val cut = SongPrefs.cutsOf(t.url).size
             if (cut > 0) SheetRow(Icons.Default.Restore, "빼 둔 부분 ${cut}곳 다시 듣기", onClick = go { vm.restoreCuts(t.url) })
             SheetRow(Icons.Default.FirstPage, if (st != null) "늘 ${fmtTime(st)}부터 시작 · 지우기" else "이 곡은 늘 여기부터 시작", onClick = go { if (st != null) vm.clearStart() else vm.setStartHere() })
-            SheetRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 보기" else "메모 남기기", onClick = go { ListUi.noteFor = t })
             if (remember { Pip.supported(ctx) }) SheetRow(Icons.Default.PictureInPictureAlt, "작은 창으로 띄우기", onClick = go { Pip.ask++ })
             SheetRow(Icons.Default.Info, "곡 정보", onClick = go(onInfo))
             SheetRow(Icons.Default.OndemandVideo, "유튜브에서 보기", onClick = go { vm.handoffLink()?.let { l -> send(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(l))) } })

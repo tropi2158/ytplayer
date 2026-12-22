@@ -166,10 +166,8 @@ fun PlayerScreen(vm: MainViewModel) {
     var infoTrack by remember { mutableStateOf<Track?>(null) }
     // 설정 안의 하위 화면: 통계 / 도구
     var sub by rememberSaveable { mutableStateOf<String?>(null) }
-    var showMix by remember { mutableStateOf(false) }
     var showFeatures by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf<Tool?>(null) }
-    var standby by remember { mutableStateOf(false) }
     var tagId by remember { mutableStateOf<String?>(null) }
 
     val hasCurrent = vm.currentIndex >= 0
@@ -276,9 +274,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "eq" -> showEq = true
                 r == "settings" -> goTab(AppTab.SETTINGS)
                 r == "stats" -> { goTab(AppTab.SETTINGS); sub = "stats" }
-                r == "mix" -> showMix = true
                 r == "tools" -> { goTab(AppTab.SETTINGS); sub = "tools" }
-                r == "standby" -> standby = true
                 r == "search" -> goTab(AppTab.SEARCH)
                 r == "home" -> goTab(AppTab.LIBRARY)
                 r == "listen" -> goTab(AppTab.HOME)
@@ -377,12 +373,12 @@ fun PlayerScreen(vm: MainViewModel) {
                                 AppTab.HOME -> ListenHome(vm, bottomInset, open, { plMenuId = it }, { t -> menuTarget = MenuTarget(t, SEARCH_PID, -1) }, openSettings)
                                 AppTab.LIBRARY -> HomeScreen(
                                     vm, this@SharedTransitionLayout, screenScope, bottomInset, tablet,
-                                    onOpen = open, onPlaylistMenu = { plMenuId = it }, onAdd = { showAdd = true }, onMix = { showMix = true }, onSettings = openSettings, onTrackMenu = { t -> menuTarget = MenuTarget(t, SEARCH_PID, -1) }
+                                    onOpen = open, onPlaylistMenu = { plMenuId = it }, onAdd = { showAdd = true }, onSettings = openSettings, onTrackMenu = { t -> menuTarget = MenuTarget(t, SEARCH_PID, -1) }
                                 )
                                 AppTab.SEARCH -> SearchPage(vm, bottomInset, open) { tr, pid, i -> menuTarget = MenuTarget(tr, pid, i) }
                                 AppTab.SETTINGS -> when (inner) {
                                     "stats" -> StatsPage(vm, bottomInset) { sub = null }
-                                    "tools" -> ToolsPage(bottomInset, { sub = null }) { if (it == Tool.STANDBY) standby = true else tool = it }
+                                    "tools" -> ToolsPage(bottomInset, { sub = null }) { tool = it }
                                     else -> SettingsPage(vm, bottomInset, { tab = lastTab })
                                 }
                             }
@@ -535,30 +531,15 @@ fun PlayerScreen(vm: MainViewModel) {
             onTag = { tagId = pid }
         )
     }
-    if (showMix) MixDialog(vm) { showMix = false }
     // 메모 / 가수 페이지 / 커버 / 목록 공유
-    ListUi.noteFor?.let { t -> NoteDialog(t) { ListUi.noteFor = null } }
     if (MoreUi.trash) TrashSheet(vm) { MoreUi.trash = false }
     ListUi.coverFor?.let { id -> CoverDialog(vm, id) { ListUi.coverFor = null } }
     ListUi.shareFor?.let { id -> ShareListSheet(vm, id) { ListUi.shareFor = null } }
     when (tool) {
-        Tool.FOCUS -> FocusSheet(vm) { tool = null }
         Tool.RECAP -> RecapSheet(vm) { tool = null }
-        Tool.CALENDAR -> CalendarSheet(vm) { tool = null }
-        Tool.COLORS -> ColorSheet(vm) { tool = null }
-        Tool.QUIZ -> QuizSheet(vm) { tool = null }
         Tool.STORAGE -> StorageSheet(vm) { tool = null }
         Tool.SYNC -> SyncSheet(vm) { tool = null }
         else -> Unit
-    }
-    // 충전 중 + 가로 + 재생 중이면 저절로 스탠바이 화면 (설정에서 켰을 때)
-    val ctxS = androidx.compose.ui.platform.LocalContext.current
-    val landscapeS = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
-    LaunchedEffect(vm.autoStandby, landscapeS, vm.isPlaying) {
-        while (vm.autoStandby && landscapeS && vm.isPlaying) {
-            if (!standby && isCharging(ctxS)) standby = true
-            delay(5000L)
-        }
     }
     if (MoreUi.blocked) BlockedSheet(vm) { MoreUi.blocked = false }
     MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }
@@ -566,17 +547,6 @@ fun PlayerScreen(vm: MainViewModel) {
         onDismissRequest = { tool = null },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) { KaraokeScreen(vm) { tool = null } }
-    if (tool == Tool.DRIVE) androidx.compose.ui.window.Dialog(
-        onDismissRequest = { tool = null },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) { DriveScreen(vm) { tool = null } }
-    if (standby) {
-        androidx.activity.compose.BackHandler { standby = false }
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { standby = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-        ) { StandbyScreen(vm) { standby = false } }
-    }
     tagId?.let { TagDialog(vm, it) { tagId = null } }
     menuTarget?.let { m ->
         TrackMenuSheet(

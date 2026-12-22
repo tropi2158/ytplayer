@@ -11,10 +11,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import kotlin.math.sqrt
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -132,12 +128,7 @@ class PlaybackService : MediaLibraryService() {
     private var lastTickAt = 0L
     private var listenedThisItem = 0L
     private var lastItemUrl = ""
-    private var energySum = 0f
-    private var energyN = 0
     private var lastLyricIdx = -2
-    private val bands = FloatArray(Spectrum.BANDS)
-    private var bassAvg = 0f
-    private var lastBuzz = 0L
     private var countedThisItem = false
     private var lastStatsSave = 0L
     private var alarmRampStart = 0L
@@ -149,40 +140,6 @@ class PlaybackService : MediaLibraryService() {
     private var radioBusy = false
     private val favCommand = SessionCommand("TOGGLE_FAV", Bundle.EMPTY)
     private var favUrls: Set<String> = emptySet()
-    private var lastShake = 0L
-    private var shakeOn = false
-
-    /** 흔들어서 다음 곡 (재생 중일 때만 센서를 켜요) */
-    private val shakeListener = object : SensorEventListener {
-        override fun onSensorChanged(e: SensorEvent) {
-            val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
-            val now = SystemClock.elapsedRealtime()
-            if (g > 2.6f && now - lastShake > 1500L) {
-                lastShake = now
-                val p = exo ?: return
-                if (p.hasNextMediaItem()) {
-                    p.seekToNextMediaItem()
-                    PlaybackEvents.messages.tryEmit("흔들어서 다음 곡으로 넘겼어요")
-                }
-            }
-        }
-
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-    }
-
-    private fun updateShake(playing: Boolean) {
-        val want = playing && prefs.getBoolean("shake_skip", false)
-        if (want == shakeOn) return
-        val sm = getSystemService(SensorManager::class.java) ?: return
-        if (want) {
-            val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-            sm.registerListener(shakeListener, acc, SensorManager.SENSOR_DELAY_UI)
-        } else {
-            sm.unregisterListener(shakeListener)
-        }
-        shakeOn = want
-    }
-
     /**
      * 0.1초마다: 음악 아닌 구간 건너뛰기, 청취 통계, 페이드 전환/알람 볼륨 조절
      * (재생 중일 때만 돌아요)
@@ -408,7 +365,6 @@ class PlaybackService : MediaLibraryService() {
                     handler.postDelayed(saveTick, 10_000L)
                     lastTickAt = 0L
                     handler.post(tick)
-                    updateShake(true)
                     if (alarmNotif) {
                         // 미디어 알림이 자리를 잡은 뒤 알람 알림 정리
                         handler.postDelayed({ cancelAlarmNotif() }, 3_000L)
@@ -417,7 +373,6 @@ class PlaybackService : MediaLibraryService() {
                 } else {
                     saveResume()
                     Stats.save(prefs)
-                    updateShake(false)
                 }
                 updateWidget()
             }
@@ -462,10 +417,7 @@ class PlaybackService : MediaLibraryService() {
                 if (prev.isNotEmpty()) {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && listenedThisItem < 30_000L) SongPrefs.markSkip(prev)
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) SongPrefs.markDone(prev)
-                    if (energyN > 80) SongPrefs.putEnergy(prev, energySum / energyN)
                 }
-                energySum = 0f
-                energyN = 0
                 lastLyricIdx = -2
                 lastItemUrl = mediaItem?.mediaId?.let { urlOf(it) } ?: ""
                 listenedThisItem = 0L
@@ -555,8 +507,6 @@ class PlaybackService : MediaLibraryService() {
         val others = (0 until n).filter { it != cur }
         val urlAt = { i: Int -> urlOf(p.getMediaItemAt(i).mediaId) }
         val rest = when {
-            // 분위기 이어 섞기: 소리 세기가 비슷한 곡끼리 이어지게
-            prefs.getBoolean("mood_shuffle", false) -> ShuffleSmart.moodOrder(urlOf(p.getMediaItemAt(cur).mediaId), others, urlAt, rnd)
             // 건너뛴 곡 기억: 자주 넘긴 곡은 뒤로, 끝까지 듣는 곡은 앞으로 (확률적으로)
             prefs.getBoolean("smart_shuffle", true) -> ShuffleSmart.weightedOrder(others, urlAt, rnd)
             else -> others.shuffled(rnd)
@@ -766,7 +716,6 @@ class PlaybackService : MediaLibraryService() {
             val count = !countedThisItem && listenedThisItem >= 30_000L
             if (count) {
                 countedThisItem = true
-                SongPrefs.addDay(Stats.dayKey(now), urlOf(item.mediaId))
             }
             val md = p.mediaMetadata
             Stats.addListen(
@@ -805,33 +754,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * 0.03초마다 (재생 중일 때만): 소리 세기 기록, 베이스 진동, 잠금화면 가사 한 줄
+     * 0.1초마다 (재생 중일 때만): 잠금화면 가사 한 줄
      */
     private val extraTick = object : Runnable {
         override fun run() {
             val p = exo
             var next = 500L
             if (p != null && p.isPlaying) {
-                Spectrum.current(bands)
-                // 1) 분위기용 소리 세기
-                var sum = 0f
-                for (v in bands) sum += v
-                energySum += sum / bands.size
-                energyN++
-                // 2) 베이스 진동
-                if (prefs.getBoolean("bass_haptic", false)) {
-                    next = 30L
-                    var low = 0f
-                    for (i in 0 until 6) low += bands[i]
-                    low /= 6f
-                    val now = SystemClock.elapsedRealtime()
-                    if (low > 0.5f && low - bassAvg > 0.14f && now - lastBuzz > 140L) {
-                        lastBuzz = now
-                        buzz(((low - 0.4f) * 400).toInt().coerceIn(40, 255))
-                    }
-                    bassAvg = bassAvg * 0.85f + low * 0.15f
-                } else next = 100L
-                // 3) 잠금화면 가사
+                next = 100L
+                // 잠금화면 가사
                 if (prefs.getBoolean("lock_lyrics", false)) updateLyricNotif(p)
             } else if (lastLyricIdx != -2) {
                 getSystemService(NotificationManager::class.java)?.cancel(LYRIC_NOTIF)
@@ -839,13 +770,6 @@ class PlaybackService : MediaLibraryService() {
             }
             handler.postDelayed(this, next)
         }
-    }
-
-    private fun buzz(amp: Int) {
-        val v = if (Build.VERSION.SDK_INT >= 31) getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
-        else @Suppress("DEPRECATION") getSystemService(android.os.Vibrator::class.java)
-        if (v == null || !v.hasVibrator()) return
-        if (Build.VERSION.SDK_INT >= 26) runCatching { v.vibrate(android.os.VibrationEffect.createOneShot(28L, amp)) }
     }
 
     /** 지금 부르는 가사 한 줄을 조용한 알림으로 (잠금화면에도 보여요) */
@@ -997,7 +921,6 @@ class PlaybackService : MediaLibraryService() {
         saveResume()
         Stats.save(prefs)
         runCatching { getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(deviceCallback) }
-        runCatching { getSystemService(SensorManager::class.java)?.unregisterListener(shakeListener) }
         scope.cancel()
         io.shutdownNow()
         handler.removeCallbacksAndMessages(null)

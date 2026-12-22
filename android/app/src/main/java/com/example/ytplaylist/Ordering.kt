@@ -1,6 +1,5 @@
 package com.example.ytplaylist
 
-import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.random.Random
 
@@ -42,26 +41,4 @@ object ShuffleSmart {
             val u = rnd.nextDouble().coerceAtLeast(1e-12)
             i to ln(u) / w
         }.sortedByDescending { it.second }.map { it.first }
-
-    /**
-     * 분위기 이어 섞기: 지금 곡의 소리 세기에서 출발해, 비슷한 세기의 곡 중에서 무작위로 골라 이어가요.
-     * 아직 세기를 모르는 곡은 중간중간 섞어 넣어요.
-     */
-    fun moodOrder(startUrl: String, idx: List<Int>, urlAt: (Int) -> String, rnd: Random): List<Int> {
-        val known = idx.mapNotNull { i -> SongPrefs.energyOf(urlAt(i))?.let { i to it } }.toMutableList()
-        val unknown = idx.filter { i -> SongPrefs.energyOf(urlAt(i)) == null }.shuffled(rnd).toMutableList()
-        var cur = SongPrefs.energyOf(startUrl) ?: known.map { it.second }.average().toFloat().takeIf { !it.isNaN() } ?: 0.4f
-        val out = ArrayList<Int>(idx.size)
-        while (known.isNotEmpty()) {
-            // 가장 가까운 몇 곡 중 하나 (너무 똑같은 순서가 되지 않게)
-            val near = known.sortedBy { abs(it.second - cur) }.take(4)
-            val pick = near[rnd.nextInt(near.size)]
-            known.remove(pick)
-            out += pick.first
-            cur = cur * 0.4f + pick.second * 0.6f
-            if (unknown.isNotEmpty() && rnd.nextInt(4) == 0) out += unknown.removeAt(0)
-        }
-        out += unknown
-        return out
-    }
 }

@@ -31,7 +31,7 @@ object Ytm {
 
     data class Shelf(val title: String, val items: List<Item>)
 
-    data class Page(val id: String, val kind: Kind, val title: String, val sub: String, val art: String?, val tracks: List<Track>, val shelves: List<Shelf>, val artist: String = "")
+    data class Page(val id: String, val kind: Kind, val title: String, val sub: String, val art: String?, val tracks: List<Track>, val shelves: List<Shelf>, val artist: String = "", /** 가수의 모든 노래 목록 */ val allId: String? = null)
 
     // ---------------- 요청 ----------------
     /** 같은 내용을 주는 주소들. 망에 따라 첫 주소가 막히기도 해서, 되는 곳을 찾아 기억해요 */
@@ -158,6 +158,32 @@ object Ytm {
         return page(id).tracks
     }
 
+    // ---------------- 장르·분위기 ----------------
+    data class Genre(val name: String, val params: String)
+
+    /** 묶음 이름(분위기 및 상황, 장르) → 고를 것들 */
+    fun genres(): List<Pair<String, List<Genre>>> = objs(browse("FEmusic_moods_and_genres"), "gridRenderer").map { g ->
+        text(g.optJSONObject("header")?.optJSONObject("gridHeaderRenderer")?.optJSONObject("title")) to objs(g, "musicNavigationButtonRenderer").mapNotNull { b ->
+            val p = b.optJSONObject("clickCommand")?.optJSONObject("browseEndpoint")?.optString("params").orEmpty()
+            text(b.optJSONObject("buttonText")).takeIf { it.isNotBlank() && p.isNotBlank() }?.let { Genre(it, p) }
+        }
+    }.filter { it.second.isNotEmpty() }
+
+    fun genre(params: String, name: String): Page {
+        val j = post("browse", JSONObject().put("browseId", "FEmusic_moods_and_genres_category").put("params", params))
+        val grids = objs(j, "gridRenderer").mapNotNull { g ->
+            val l = objs(g, "musicTwoRowItemRenderer").mapNotNull(::cover).distinctBy { it.kind.name + it.id }
+            if (l.isEmpty()) null else Shelf(text(g.optJSONObject("header")?.optJSONObject("gridHeaderRenderer")?.optJSONObject("title")).ifBlank { name }, l)
+        }
+        return Page("genre:$params", Kind.LIST, name, "", null, emptyList(), shelves(j) + grids)
+    }
+
+    /** 한 곡에서 시작하는 믹스 */
+    fun mixPage(vid: String, name: String): Page {
+        val l = radio(vid)
+        return Page("mix:$vid", Kind.LIST, "$name 믹스", "비슷한 노래까지 이어져요", l.firstOrNull()?.thumb, l, emptyList())
+    }
+
     // ---------------- 찾기 ----------------
     private const val TAIL = "AWoKEAkQBRAKEAMQBA%3D%3D"
     enum class Find(val label: String, val code: String) { SONG("노래", "EgWKAQII"), ARTIST("가수", "EgWKAQIg"), ALBUM("앨범", "EgWKAQIY"), VIDEO("뮤비·커버", "EgWKAQIQ") }
@@ -199,7 +225,8 @@ object Ytm {
             val top = objs(j, "musicShelfRenderer").firstOrNull()?.optJSONArray("contents")?.objects().orEmpty()
                 .mapNotNull { c -> c.optJSONObject("musicResponsiveListItemRenderer")?.let { line(it, pic, name) } }.mapNotNull { it.track }
             val fans = text(h?.optJSONObject("monthlyListenerCount")).ifBlank { (one(h, "subscriberCountText") as? JSONObject)?.let { "구독자 " + text(it) }.orEmpty() }
-            return Page(id, kind, name, fans, pic, top, shelves(j))
+            val every = objs(j, "musicShelfRenderer").firstOrNull()?.optJSONObject("bottomEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.startsWith("VL") }
+            return Page(id, kind, name, fans, pic, top, shelves(j), allId = every)
         }
         val h = objs(j, "musicResponsiveHeaderRenderer").firstOrNull() ?: objs(j, "musicDetailHeaderRenderer").firstOrNull()
         val pic = art(h)

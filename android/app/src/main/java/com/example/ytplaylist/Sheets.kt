@@ -345,7 +345,6 @@ fun TrackMenuSheet(
                     onDismiss()
                 }
                 if (owner != null && index >= 0) MenuRow(Icons.Default.CheckCircle, "이 곡부터 여러 곡 고르기") { ListUi.pickFrom = pid to index; onDismiss() }
-                MenuRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 고치기" else "메모 남기기") { ListUi.noteFor = t; onDismiss() }
                 MenuRow(Icons.Default.Info, "곡 정보") { onInfo(t); onDismiss() }
                 MenuRow(Icons.Default.OpenInNew, "유튜브에서 열기") {
                     runCatching { uri.openUri(t.url) }
@@ -575,13 +574,13 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
             }
             InsetGroup(Modifier.padding(vertical = 4.dp)) {
                 InsetRow(Icons.Default.BarChart, "청취 통계", "많이 들은 곡과 시간", divider = true) { FeatureNav.open("stats") }
-                InsetRow(Icons.Default.Apps, "도구 모음", "집중 모드 · 스탠바이 · 결산 · PC와 맞추기", divider = true) { FeatureNav.open("tools") }
+                InsetRow(Icons.Default.Apps, "도구 모음", "노래방 화면 · 결산 · 저장 공간 · PC와 맞추기", divider = true) { FeatureNav.open("tools") }
                 InsetRow(
                     Icons.Default.AutoAwesome, "모든 기능 둘러보기",
                     "어디에 뭐가 있는지 한눈에 · 기능 ${Features.all.size}개", divider = false
                 ) { FeatureNav.open("features") }
             }
-            SettingsGroup("화면", Icons.Default.Palette, "테마 · 색 · 글자 크기 · 스탠바이") {
+            SettingsGroup("화면", Icons.Default.Palette, "테마 · 색 · 글자 크기 · 유리") {
                 Text("테마", style = MaterialTheme.typography.titleSmall)
                 Segmented(listOf("시스템", "라이트", "다크", "시간 예약"), vm.themeMode, { tick(); vm.updateThemeMode(it) })
                 if (vm.themeMode == 3) {
@@ -639,16 +638,10 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 }
                 SwitchRow("스크롤하면 막대 접기", "목록을 내리면 탭이 동그랗게 줄고, 올리면 다시 펴져요", vm.barFold, vm::updateBarFold)
                 if (remember { Pip.supported(ctxSet) }) SwitchRow("다른 앱으로 가면 작은 창", "노래가 나오는 동안 앱을 나가면 가사가 보이는 작은 창이 떠요", vm.pipAuto, vm::updatePipAuto)
-                SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
                 Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(vm.fontScale), { tick(); vm.updateFontScale(scales[it]) })
                 SwitchRow("진동 반응", "버튼을 누르거나 밀 때 가볍게 진동해요", vm.haptics, vm::updateHaptics)
-                SwitchRow(
-                    "충전 중 스탠바이 화면",
-                    "충전하며 가로로 세워 두고 음악을 들으면 큰 시계 화면으로 바뀌어요",
-                    vm.autoStandby, vm::updateAutoStandby
-                )
             }
             SettingsGroup("재생", Icons.Default.PlayCircle, "이어듣기 · 크로스페이드 · 자동 재생", initiallyOpen = false) {
                 SwitchRow("이어듣기", "앱을 다시 열면 마지막으로 듣던 곡과 위치부터 이어져요", vm.resumeEnabled, vm::updateResume)
@@ -680,17 +673,12 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     vm.skipOfftopic, vm::updateSkipOfftopic
                 )
                 SwitchRow(
-                    "흔들어서 다음 곡",
-                    "재생 중에 폰을 세게 흔들면 다음 곡으로 넘어가요",
-                    vm.shakeSkip, vm::updateShakeSkip
-                )
-                SwitchRow(
                     "비슷한 곡 이어 재생",
-                    "대기열이 끝나면 유튜브 추천에서 비슷한 곡을 찾아 계속 틀어줘요 (반복이 꺼져 있을 때)",
+                    "대기열이 끝나면 비슷한 음악을 찾아 계속 틀어줘요 (반복이 꺼져 있을 때)",
                     vm.autoplayRelated, vm::updateAutoplayRelated
                 )
             }
-            SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 분위기 섞기 · 새 곡 확인", initiallyOpen = false) {
+            SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 신곡 알림 · 새 곡 확인", initiallyOpen = false) {
                 if (Blocked.songs.isNotEmpty()) InsetRow(Icons.Default.Block, "다시 안 듣는 곡 ${Blocked.songs.size}", "눌러서 다시 듣기로 바꿔요", divider = false) { MoreUi.blocked = true }
                 SwitchRow("같은 가수 띄엄띄엄", "셔플할 때 한 가수가 연달아 나오지 않게 섞어요", vm.artistGap, vm::updateArtistGap)
                 SwitchRow("신곡 알림", "자주 듣는 가수가 새 노래를 올리면 알려줘요 (하루 두 번 확인)", vm.releaseAlert, vm::updateReleaseAlert)
@@ -698,11 +686,6 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     "건너뛴 곡 기억",
                     "자주 넘기는 곡은 셔플에서 덜 나오고, 끝까지 듣는 곡은 더 자주 나와요",
                     vm.smartShuffle, vm::updateSmartShuffle
-                )
-                SwitchRow(
-                    "분위기 이어 섞기",
-                    "셔플할 때 신나는 곡은 신나는 곡끼리, 차분한 곡은 차분한 곡끼리 이어지게 (들을수록 정확해져요)",
-                    vm.moodShuffle, vm::updateMoodShuffle
                 )
                 SwitchRow(
                     "열 때 새 곡 확인",

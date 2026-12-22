@@ -70,7 +70,6 @@ object MoreUi {
 // ======================= 조건 목록 =======================
 
 const val AUTO_RULE = "__auto_rule_"
-const val AUTO_MEMORY = "__auto_memory__"
 const val AUTO_RELEASE = "__auto_release__"
 
 /** 조건에 맞는 곡이 저절로 모이는 목록. 0이나 빈 글자는 '상관없음' */
@@ -129,20 +128,6 @@ fun SmartRuleSheet(vm: MainViewModel, start: SmartRule, onDismiss: () -> Unit) {
             }
         }
     }
-}
-
-// ======================= 작년 오늘 =======================
-
-/** 1년 전 → 반년 전 → 한 달 전 순서로, 그날(앞뒤 하루 포함) 들은 곡이 있으면 (이름, 주소들) */
-fun memoryOf(now: Long): Pair<String, List<String>>? {
-    for ((months, label) in listOf(12 to "작년 오늘 들은 곡", 6 to "반년 전 오늘 들은 곡", 1 to "한 달 전 오늘 들은 곡")) {
-        val urls = (-1..1).sortedBy { abs(it) }.flatMap { d ->
-            val c = Calendar.getInstance().apply { timeInMillis = now; add(Calendar.MONTH, -months); add(Calendar.DAY_OF_YEAR, d) }
-            SongPrefs.dayUrls(Stats.dayKey(c.timeInMillis))
-        }.distinct()
-        if (urls.size >= 3) return label to urls.take(50)
-    }
-    return null
 }
 
 // ======================= 신곡 알림 =======================
@@ -263,44 +248,6 @@ class NewReleaseJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean { scope.cancel(); return true }
-}
-
-// ======================= 운전 모드 =======================
-
-/** 화면을 안 봐도 누를 수 있게 큰 버튼 세 개만 */
-@Composable
-fun DriveScreen(vm: MainViewModel, onExit: () -> Unit) {
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
-    val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
-    val key: @Composable (androidx.compose.ui.graphics.vector.ImageVector, String, Color, Modifier, () -> Unit) -> Unit = { icon, label, bg, m, f ->
-        Surface(onClick = f, modifier = m, shape = RoundedCornerShape(36.dp), color = bg, contentColor = if (bg == Color.White) Color.Black else Color.White) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(96.dp)) }
-        }
-    }
-    val dark = Color(0xFF232326)
-    Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (vm.playingUrl.isEmpty()) "재생 중인 곡이 없어요" else TitleClean.title(vm.nowTitle, vm.nowArtist), color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(TitleClean.artist(vm.nowArtist), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            IconButton(onClick = onExit, modifier = Modifier.size(64.dp)) { Icon(Icons.Default.Close, "운전 모드 끝내기", Modifier.size(34.dp), tint = Color.White) }
-        }
-        val play = if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
-        if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            key(Icons.Default.SkipPrevious, "이전", dark, Modifier.weight(1f).fillMaxHeight(), vm::previous)
-            key(play, "재생", Color.White, Modifier.weight(1.4f).fillMaxHeight(), vm::togglePlay)
-            key(Icons.Default.SkipNext, "다음", dark, Modifier.weight(1f).fillMaxHeight(), vm::next)
-        } else {
-            key(play, "재생", Color.White, Modifier.fillMaxWidth().weight(1.5f), vm::togglePlay)
-            key(Icons.Default.SkipNext, "다음", dark, Modifier.fillMaxWidth().weight(1f), vm::next)
-            key(Icons.Default.SkipPrevious, "이전", dark, Modifier.fillMaxWidth().weight(0.8f), vm::previous)
-        }
-    }
 }
 
 // ======================= 뮤직비디오 =======================

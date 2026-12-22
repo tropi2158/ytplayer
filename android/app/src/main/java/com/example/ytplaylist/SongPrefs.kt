@@ -3,20 +3,17 @@ package com.example.ytplaylist
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateMapOf
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * 곡마다 따로 기억하는 값들 (앱과 재생 서비스가 같이 써요).
- * - 메모, 시작 지점, 가사 싱크 조절
- * - 건너뛴/끝까지 들은 횟수 (똑똑한 셔플), 소리 세기 (분위기 이어 섞기)
- * - 앨범 색 (색으로 둘러보기), 목록에 들어온 시각 (새로 들어온 곡), 날짜별 들은 곡 (청취 달력)
+ * - 시작 지점, 뺄 부분, 가사 싱크 조절
+ * - 건너뛴/끝까지 들은 횟수 (똑똑한 셔플), 목록에 들어온 시각 (새로 들어온 곡)
  */
 object SongPrefs {
     private var prefs: SharedPreferences? = null
 
     /** 화면이 바로 반응해야 하는 것들은 Compose 상태 맵으로 */
-    val notes = mutableStateMapOf<String, String>()
     val startMs = mutableStateMapOf<String, Long>()
     val lyricOffset = mutableStateMapOf<String, Long>()
     /** 듣지 않고 건너뛸 부분 "시작-끝,시작-끝" (밀리초) */
@@ -24,40 +21,22 @@ object SongPrefs {
 
     private val skips = HashMap<String, Int>()
     private val dones = HashMap<String, Int>()
-    private val energy = HashMap<String, Float>()
-    private val colors = HashMap<String, Int>()
     private val addedAt = HashMap<String, Long>()
-    private val days = HashMap<String, MutableList<String>>()
 
     @Synchronized
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.applicationContext.getSharedPreferences("yt", Context.MODE_PRIVATE)
         prefs = p
-        readStr(p, "sp_notes") { k, v -> notes[k] = v }
         readStr(p, "sp_cuts") { k, v -> cuts[k] = v }
         readNum(p, "sp_start") { k, v -> startMs[k] = v.toLong() }
         readNum(p, "sp_lyoff") { k, v -> lyricOffset[k] = v.toLong() }
         readNum(p, "sp_skip") { k, v -> skips[k] = v.toInt() }
         readNum(p, "sp_done") { k, v -> dones[k] = v.toInt() }
-        readNum(p, "sp_energy") { k, v -> energy[k] = v.toFloat() }
-        readNum(p, "sp_color") { k, v -> colors[k] = v.toInt() }
         readNum(p, "sp_added") { k, v -> addedAt[k] = v.toLong() }
-        runCatching {
-            val o = JSONObject(p.getString("sp_days", "{}") ?: "{}")
-            for (k in o.keys()) {
-                val a = o.getJSONArray(k)
-                days[k] = MutableList(a.length()) { a.getString(it) }
-            }
-        }
     }
 
-    // ---------------- 메모 / 시작 지점 / 가사 싱크 ----------------
-    fun setNote(url: String, text: String) {
-        if (text.isBlank()) notes.remove(url) else notes[url] = text.trim()
-        writeStr("sp_notes", notes)
-    }
-
+    // ---------------- 시작 지점 / 가사 싱크 ----------------
     fun setStart(url: String, ms: Long) {
         if (ms <= 0) startMs.remove(url) else startMs[url] = ms
         writeNum("sp_start", startMs)
@@ -120,27 +99,6 @@ object SongPrefs {
 
     fun skipCount(url: String): Int = skips[url] ?: 0
 
-    // ---------------- 소리 세기 (분위기) ----------------
-    @Synchronized
-    fun putEnergy(url: String, v: Float) {
-        val old = energy[url]
-        energy[url] = if (old == null) v else old * 0.6f + v * 0.4f
-        writeNum("sp_energy", energy)
-    }
-
-    @Synchronized
-    fun energyOf(url: String): Float? = energy[url]
-
-    // ---------------- 색 ----------------
-    @Synchronized
-    fun colorOf(url: String): Int? = colors[url]
-
-    @Synchronized
-    fun putColors(map: Map<String, Int>) {
-        colors.putAll(map)
-        writeNum("sp_color", colors)
-    }
-
     // ---------------- 들어온 시각 ----------------
     @Synchronized
     fun markAdded(urls: Collection<String>) {
@@ -159,23 +117,6 @@ object SongPrefs {
         for (u in urls) if (u !in addedAt) addedAt[u] = 1L
         writeNum("sp_added", addedAt)
     }
-
-    // ---------------- 날짜별 들은 곡 ----------------
-    @Synchronized
-    fun addDay(day: String, url: String) {
-        val l = days.getOrPut(day) { mutableListOf() }
-        if (url in l) return
-        l.add(url)
-        if (l.size > 60) l.removeAt(0)
-        // 1년치만
-        if (days.size > 400) days.keys.sorted().take(days.size - 400).forEach { days.remove(it) }
-        val o = JSONObject()
-        for ((k, v) in days) o.put(k, JSONArray(v))
-        prefs?.edit()?.putString("sp_days", o.toString())?.apply()
-    }
-
-    @Synchronized
-    fun dayUrls(day: String): List<String> = days[day]?.toList() ?: emptyList()
 
     // ---------------- 저장 도우미 ----------------
     private fun readStr(p: SharedPreferences, key: String, put: (String, String) -> Unit) = runCatching {
