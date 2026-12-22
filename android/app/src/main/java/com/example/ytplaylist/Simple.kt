@@ -494,7 +494,7 @@ fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, fold: State<Float>, onUnfol
     }
 }
 
-/** 태블릿 위 가운데 탭 (글자 옆에 아이콘, 낮은 유리 막대) */
+/** 태블릿 아래 가운데 탭 (글자 옆에 아이콘, 낮은 유리 막대) */
 @Composable
 fun TopTabs(selected: AppTab?, onTab: (AppTab) -> Unit, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f

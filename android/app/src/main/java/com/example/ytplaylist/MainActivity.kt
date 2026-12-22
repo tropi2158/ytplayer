@@ -179,7 +179,7 @@ fun PlayerScreen(vm: MainViewModel) {
     val roomy = tablet && conf.screenWidthDp >= 900 && conf.screenWidthDp > conf.screenHeightDp
     val pane = roomy && hasCurrent && vm.sideOpen
     val sideW by androidx.compose.animation.core.animateDpAsState(if (pane) sidePaneWidth(conf.screenWidthDp) else 0.dp, spring(dampingRatio = 0.9f, stiffness = 260f), label = "side")
-    val bottomInset = if (tablet) (if (hasCurrent && !pane) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else DOCK_HEIGHT + 22.dp + (if (hasCurrent) 88.dp else 0.dp)
+    val bottomInset = if (tablet) (if (hasCurrent && !pane) WIDE_BAR_HEIGHT + 78.dp else 66.dp) else DOCK_HEIGHT + 22.dp + (if (hasCurrent) 88.dp else 0.dp)
     val openSettings: () -> Unit = { lastTab = tab; tab = AppTab.SETTINGS; sub = null }
     val open: (String) -> Unit = { id ->
         if (!id.startsWith("yt:")) vm.select(id)
@@ -422,10 +422,9 @@ fun PlayerScreen(vm: MainViewModel) {
                     onFold = { vm.updateSideOpen(false) }
                 )
             }
-            // 위 가운데 탭
-            val tabTop by androidx.compose.animation.core.animateDpAsState(if (openId == null) 17.dp else 3.dp, label = "tabTop")
+            // 아래 가운데 탭 (세로일 땐 재생 막대가 이 위에 놓여요)
             CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
-                Box(Modifier.fillMaxWidth().padding(end = sideW).statusBarsPadding().padding(top = tabTop).then(hide), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxWidth().padding(end = sideW).align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp).then(hide), contentAlignment = Alignment.BottomCenter) {
                     TopTabs(if (tab == AppTab.SETTINGS) lastTab else tab, { openId = null; sub = null; tab = it })
                 }
             }
@@ -434,7 +433,7 @@ fun PlayerScreen(vm: MainViewModel) {
         // ----- 아래 유리 막대 (재생 화면이 펼쳐지면 사라져요) -----
         Box(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(horizontal = if (tablet) 12.dp else 16.dp).padding(bottom = 10.dp)
+                .padding(horizontal = if (tablet) 12.dp else 16.dp).padding(bottom = if (tablet) 64.dp else 10.dp)
                 .graphicsLayer {
                     val e = expand.value
                     alpha = (1f - e * 6f).coerceIn(0f, 1f)

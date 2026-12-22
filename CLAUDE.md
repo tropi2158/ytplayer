@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 41 / "6.0"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 42 / "6.0.1"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -29,7 +29,7 @@
 ## 안드로이드 코드 지도 (`android/app/src/main/java/com/example/ytplaylist/`)
 
 - **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·메모·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
-- **화면**: `Simple.kt`(5.0 심플 UI: 홈 목록, 찾기, `PlainBackground`, 아래 막대 `Dock`, 태블릿 세로 `WideBar`, 위 가운데 탭 `TopTabs`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
+- **화면**: `Simple.kt`(5.0 심플 UI: 홈 목록, 찾기, `PlainBackground`, 아래 막대 `Dock`, 태블릿 세로 `WideBar`, 태블릿 아래 가운데 탭 `TopTabs`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
 - **iOS 27 키트 부품**: `Ios.kt` — `Switch`·`Slider`·`TextButton`·`AlertDialog`·`DropdownMenu`·`ModalBottomSheet` 등을 material3와 **같은 이름**으로 다시 만든 것. `material3.*`로 가져오면 이 부품이 쓰이고, 이름을 콕 집어 import하면 Material 모양이 나와요. 탭 화면은 `TabPage`, 묶음은 `InsetGroup`/`InsetRow`, 고르기는 `Segmented` (PC도 같은 이름의 `Ios.kt`, 묶음은 `InsetSection`)
 - **디자인**: `Liquid.kt`(리퀴드 글래스 엔진: `Backdrop`/`StackBackdrop`, AGSL 셰이더, `GlassSpecs`, `Modifier.liquidGlass`, 다른 창용 `rememberSceneSnapshot`, 젤리 손맛 `Gel`, 기울기 빛), `Glass.kt`(`GlassSurface`, 앨범 아트 배경 `ArtBackground`, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
 - **이어지는 유리**(5.6): `Liquid.kt`의 `GlassPair`/`Modifier.liquidPair` — 유리 두 장을 한 셰이더로 그려 가까워지면 물방울처럼 합쳐져요. `Simple.kt`의 `Dock`이 탭과 재생 막대를 이걸로 그리고, 목록을 내리면 접혀요(`fold`, 설정 `barFold`). 안의 `MiniPlayer`는 `bare`로 유리 없이 올라가요. 재생 화면 뒤에는 커버 빛 `CoverSpill`(`Glass.kt`)
@@ -45,7 +45,7 @@
 ## 디자인 원칙 (사용자가 여러 번 조정해서 정해진 것)
 
 - 간결한 미니멀 UI, Apple Music 느낌. 홈에 이것저것 넣지 않기. 난잡해 보이면 싫어해요.
-- **5.0 심플 UI**(사용자: "심플한 게 좋다, 색이나 오브젝트가 난잡하지 않게, 리퀴드 글래스는 유지"): 흑백만 쓰고 색은 커버 사진에서만. 홈은 큰 커버 격자(커버 위 유리 재생 버튼), 아래에는 유리 재생 막대 + 탭 세 개(홈·찾기·설정, `Dock`) — 세로 목록만 있던 홈은 "별로", 탭이 없던 배치는 "불편하다"는 반응이었어요. 자주 쓰는 건 엄지가 닿는 아래쪽에. 추천 카드·칩·구분선·그라데이션·커버 콜라주는 쓰지 않아요. 새 기능은 ⋯ 메뉴 안에 넣기. 유리는 떠 있는 버튼·막대·검색 칸·재생 버튼에. **사용자는 주로 태블릿으로 써요.** 태블릿(최소 폭 600dp 이상)은 시안 B(2026-12-22 선택): 가로는 왼쪽 커버 격자 + 오른쪽에 늘 떠 있는 '지금 곡' 옆판(`Tablet.kt`의 `NowSide`, 아래 막대 없음), 세로는 격자 + 아래 긴 재생 막대. 좋아요와 자동 목록은 위 작은 칸(`HomeTiles`), 탭은 위 가운데. 스포티파이·Apple Music을 섞은 시안은 난잡하다고 접었어요.
+- **5.0 심플 UI**(사용자: "심플한 게 좋다, 색이나 오브젝트가 난잡하지 않게, 리퀴드 글래스는 유지"): 흑백만 쓰고 색은 커버 사진에서만. 홈은 큰 커버 격자(커버 위 유리 재생 버튼), 아래에는 유리 재생 막대 + 탭 세 개(홈·찾기·설정, `Dock`) — 세로 목록만 있던 홈은 "별로", 탭이 없던 배치는 "불편하다"는 반응이었어요. 자주 쓰는 건 엄지가 닿는 아래쪽에. 추천 카드·칩·구분선·그라데이션·커버 콜라주는 쓰지 않아요. 새 기능은 ⋯ 메뉴 안에 넣기. 유리는 떠 있는 버튼·막대·검색 칸·재생 버튼에. **사용자는 주로 태블릿으로 써요.** 태블릿(최소 폭 600dp 이상)은 시안 B(2026-12-22 선택): 가로는 왼쪽 커버 격자 + 오른쪽에 늘 떠 있는 '지금 곡' 옆판(`Tablet.kt`의 `NowSide`, 아래 막대 없음), 세로는 격자 + 아래 긴 재생 막대. 좋아요와 자동 목록은 위 작은 칸(`HomeTiles`), 탭은 아래 가운데(위에 뒀다가 사용자 요청으로 내림). 스포티파이·Apple Music을 섞은 시안은 난잡하다고 접었어요.
 - 글꼴은 Pretendard, 자간 살짝 좁게.
 - 리퀴드 글래스는 2026-12-22부터 '완전하게': 밝고 맑은 유리 + 가장자리 굴절. **까만 막에 테두리만 두른 모양은 "개짜치는데"라는 반응**이었어요. **유리는 뒤를 어둡게 하면 안 돼요**(사용자 원칙) — 흰빛만 더하고(`GlassSpec.lift`), 뒤가 밝아 글자가 안 읽히면 유리 대신 글자색을 검정으로 바꿔요(`rememberGlassInk`). 글이 많은 메뉴·시트만 예외. 투명 상태는 뒤가 또렷이 비칠수록 좋아해요(5.8에서 흐림·막을 절반 이하로). **전체를 뿌옇게 흐리지 말 것** — 안쪽만 부드럽게(`soft`), 가장자리는 또렷하게 휘게. 균일한 흰 테두리는 "애매하다"는 반응이었어요. 셰이더는 `canvaskit-wasm`으로 PC에서 바로 그려 보며 다듬을 수 있어요(SkSL = AGSL). 유리 뒤로 내용이 실제로 지나가야 해요(목록을 막대 위에서 자르지 말 것).
 - 테두리·옅은 배경 색은 `Color.White.copy(...)` 대신 `subtle(alpha)`를 써야 밝은 테마에서도 보여요.
@@ -70,5 +70,5 @@
 - PC는 한 곳만 바뀌어도 창 전체를 다시 그려요. 큰 `.blur()`를 움직이는 그림에 걸거나 매 프레임 상태를 바꾸지 마세요 → `rememberPacedClock`, `LocalMotion`, `BlurredArt`.
 - 모바일 유리는 조각마다 뒤 화면을 다시 그려요. 흐림이 큰 판은 1/3 크기로 그려 흐리고, 배경은 1초 20번만 움직여요(`rememberDrift`). 화면 전체에 `.blur()`를 걸지 마세요.
 - 화면 확인: `ui/**` 브랜치에 push하면 릴리스 없이 컴파일하고 모바일 화면 사진(`android-shots`)과 PC 점검 도구(`pc-probe`, `UiCheck.kt`)를 올려요.
-- **화면 사진 테스트는 줄여 주세요**(사용자: "보는 건 내가 할게"). 컴파일이 되면 바로 `main`에 올리고, 화면 사진은 멈춤·충돌이 걱정될 때만.
+- **화면 사진 테스트는 줄여 주세요**(사용자: "보는 건 내가 할게"). 컴파일이 되면 바로 `main`에 올리고, 화면 점검은 돌리지 않아요(2026-12-22 "화면점검 하지마").
 - 실기기 테스트는 사용자가 해요. 확인 못 한 부분은 솔직하게 알려 주세요.

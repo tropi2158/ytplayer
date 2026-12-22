@@ -80,7 +80,7 @@ fun PlaylistScreen(
     val downloading = PinnedDownloader.progress[pl.id]
 
     // 목록은 화면 끝에서 끝까지 흐르고, 위 버튼과 아래 막대는 그 위에 유리로 떠 있어요
-    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) 72.dp else 56.dp) // 태블릿은 위 가운데 탭 아래부터
+    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
     val botPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + bottomInset
     val listDrop = rememberBackdrop()
     val bgDrop = LocalBackdrop.current

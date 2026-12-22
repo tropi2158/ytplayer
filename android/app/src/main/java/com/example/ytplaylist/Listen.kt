@@ -176,7 +176,7 @@ fun RemoteScreen(vm: MainViewModel, id: String, bottomInset: Dp, onBack: () -> U
     val list = rememberBackdrop()
     val bg = LocalBackdrop.current
     val over = remember(bg, list) { if (bg == null) list else StackBackdrop(listOf(bg, list)) }
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (tablet) 72.dp else 60.dp
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().backdropSource(list).then(if (artist) Modifier.rubberBand() else Modifier.fadeUnderStatusBar()),
