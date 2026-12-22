@@ -1475,7 +1475,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ================= 곡 바꾸기 (음원 버전 · 사라진 곡) =================
-    class Swap(val old: Track, val new: Track, on: Boolean = true) { var on by mutableStateOf(on) }
+    /** 바꿀 곡 하나. hits = 찾은 후보들(첫째가 가장 그럴듯해요), on = 바꿀지 */
+    class Swap(val old: Track, first: List<Track>, on: Boolean) {
+        var hits by mutableStateOf(first)
+        var new by mutableStateOf(first.firstOrNull())
+        var on by mutableStateOf(on)
+        /** 자신 있게 찾았는지 */
+        val sure = on
+    }
+
+    /** 다른 말로 직접 찾기 */
+    fun searchSwap(s: Swap, q: String) {
+        viewModelScope.launch {
+            val l = withContext(Dispatchers.IO) { runCatching { Ytm.songs(q).map { it.first } }.getOrDefault(emptyList()) }.take(8)
+            if (l.isEmpty()) toast("'$q'을(를) 찾지 못했어요") else { s.hits = l; s.new = null; s.on = false }
+        }
+    }
     var swapPid by mutableStateOf<String?>(null)
         private set
     /** true = 사라진 곡 대신하기, false = 음원 버전으로 */
@@ -1487,26 +1502,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var swapAll by mutableIntStateOf(0)
         private set
-    var swapMiss by mutableIntStateOf(0)
-        private set
     private var swapJob: Job? = null
 
     fun startSwap(pid: String, gone: Boolean) {
         val p = playlists.firstOrNull { it.id == pid } ?: return
         if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
         val list = p.tracks.distinctBy { it.url }.filter { videoIdOf(it.url) != null && (gone || SongMatch.isVideo(it)) }
-        swapPid = pid; swapGone = gone; swaps = emptyList(); swapDone = 0; swapAll = list.size; swapMiss = 0
+        swapPid = pid; swapGone = gone; swaps = emptyList(); swapDone = 0; swapAll = list.size
         swapJob?.cancel()
         swapJob = viewModelScope.launch {
-            for (part in list.chunked(5)) {
+            for (part in list.chunked(6)) {
                 val r = withContext(Dispatchers.IO) {
                     part.map { t -> async {
                         if (gone && !SongMatch.gone(t)) null
-                        else t to runCatching { if (gone) SongMatch.substitute(t) else SongMatch.official(t) }.getOrNull()
+                        else {
+                            val h = runCatching { SongMatch.songsOf(t) }.getOrDefault(emptyList())
+                            val more = if (gone && h.none { it.sure }) runCatching { SongMatch.substitute(t) }.getOrNull() else null
+                            Swap(t, (listOfNotNull(more) + h.map { it.track }).distinctBy { it.url }, more != null || h.firstOrNull()?.sure == true)
+                        }
                     } }.awaitAll()
                 }
-                swaps = swaps + r.mapNotNull { x -> x?.second?.let { Swap(x.first, it) } }
-                swapMiss += r.count { it != null && it.second == null }
+                swaps = (swaps + r.filterNotNull()).sortedBy { if (it.sure) 0 else if (it.hits.isNotEmpty()) 1 else 2 }
                 swapDone += part.size
             }
         }
@@ -1516,7 +1532,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applySwap() {
         val before = playlists.firstOrNull { it.id == swapPid } ?: return closeSwap()
-        val map = swaps.filter { it.on }.associate { it.old.url to it.new }
+        val map = swaps.filter { it.on && it.new != null }.associate { it.old.url to it.new!! }
         closeSwap()
         if (map.isEmpty()) return
         val tracks = before.tracks.map { map[it.url] ?: it }.distinctBy { it.url }

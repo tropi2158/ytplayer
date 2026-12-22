@@ -808,6 +808,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), strong = true) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Playlist $version", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(Ytm.state, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val v = vm.newVersion
                         val p = Updater.progress
                         if (p != null) {

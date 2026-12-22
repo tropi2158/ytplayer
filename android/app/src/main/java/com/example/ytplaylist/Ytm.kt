@@ -55,6 +55,29 @@ object Ytm {
         throw IOException(why.joinToString("\n"))
     }
 
+    // ---------------- 유튜브 뮤직이 비면 일반 유튜브로 ----------------
+    /** 시험용: 유튜브 뮤직이 막힌 것처럼 */
+    @Volatile internal var webOnly = false
+    private val good = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val bad = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** 한 번도 된 적이 없고 거푸 비었으면 이번에 앱을 켠 동안은 바로 일반 유튜브로 (기다리지 않게) */
+    /** 노래 찾기를 일반 유튜브로 하고 있는지 */
+    internal val songsBlocked: Boolean get() = webOnly || "songs" !in good
+    private fun skip(kind: String) = webOnly || kind !in good && (bad[kind] ?: 0) >= 3
+    /** 설정에 보여줄 말 */
+    val state: String get() = if (good.isNotEmpty()) "유튜브 뮤직에 연결됐어요" else if (bad.isNotEmpty()) "유튜브 뮤직이 막혀 있어서 일반 유튜브로 받고 있어요" else "아직 확인하지 않았어요"
+
+    private fun <T> orWeb(kind: String, web: () -> T, empty: (T) -> Boolean, ytm: () -> T): T {
+        var why: IOException? = null
+        if (!skip(kind)) try {
+            val r = ytm()
+            if (!empty(r)) { good += kind; return r }
+            bad.merge(kind, 1, Int::plus)
+        } catch (e: IOException) { why = e; bad.merge(kind, 1, Int::plus) }
+        return try { web() } catch (e: Exception) { throw why ?: (e as? IOException) ?: IOException(e.message, e) }
+    }
+
     private fun walk(o: Any?, key: String, out: MutableList<Any>, max: Int) {
         if (out.size >= max) return
         when (o) {
@@ -140,7 +163,8 @@ object Ytm {
     private fun browse(id: String) = post("browse", JSONObject().put("browseId", id))
 
     // ---------------- 홈 ----------------
-    fun home(): List<Shelf> {
+    fun home(): List<Shelf> = orWeb("home", { YtWeb.home() }, { it.isEmpty() }) { home0() }
+    private fun home0(): List<Shelf> {
         val j = browse("FEmusic_home")
         val more = (objs(j, "nextContinuationData").firstOrNull()?.optString("continuation"))?.takeIf { it.isNotBlank() }?.let { c ->
             runCatching { shelves(post("browse", JSONObject(), "&ctoken=$c&continuation=$c&type=next")) }.getOrNull()
@@ -148,10 +172,12 @@ object Ytm {
         return (shelves(j) + more).distinctBy { it.title }
     }
 
-    fun newAlbums(): List<Item> = shelves(browse("FEmusic_new_releases")).firstOrNull { s -> s.items.all { it.kind == Kind.ALBUM } }?.items.orEmpty()
+    fun newAlbums(): List<Item> = orWeb("new", { emptyList() }, { it.isEmpty() }) { newAlbums0() }
+    private fun newAlbums0(): List<Item> = shelves(browse("FEmusic_new_releases")).firstOrNull { s -> s.items.all { it.kind == Kind.ALBUM } }?.items.orEmpty()
 
     /** 한국 인기 차트 */
-    fun chart(): List<Track> {
+    fun chart(): List<Track> = orWeb("chart", { YtWeb.chart() }, { it.isEmpty() }) { chart0() }
+    private fun chart0(): List<Track> {
         val j = post("browse", JSONObject().put("browseId", "FEmusic_charts").put("formData", JSONObject().put("selectedValues", JSONArray().put("KR"))))
         val lists = shelves(j).flatMap { it.items }.filter { it.kind == Kind.LIST && !it.title.contains("라이브") }
         val id = (lists.firstOrNull { it.title.contains("Top") && it.title.contains("100") } ?: lists.firstOrNull())?.id ?: return emptyList()
@@ -162,14 +188,16 @@ object Ytm {
     data class Genre(val name: String, val params: String)
 
     /** 묶음 이름(분위기 및 상황, 장르) → 고를 것들 */
-    fun genres(): List<Pair<String, List<Genre>>> = objs(browse("FEmusic_moods_and_genres"), "gridRenderer").map { g ->
+    fun genres(): List<Pair<String, List<Genre>>> = orWeb("genres", { YtWeb.genres() }, { it.isEmpty() }) { genres0() }
+    private fun genres0(): List<Pair<String, List<Genre>>> = objs(browse("FEmusic_moods_and_genres"), "gridRenderer").map { g ->
         text(g.optJSONObject("header")?.optJSONObject("gridHeaderRenderer")?.optJSONObject("title")) to objs(g, "musicNavigationButtonRenderer").mapNotNull { b ->
             val p = b.optJSONObject("clickCommand")?.optJSONObject("browseEndpoint")?.optString("params").orEmpty()
             text(b.optJSONObject("buttonText")).takeIf { it.isNotBlank() && p.isNotBlank() }?.let { Genre(it, p) }
         }
     }.filter { it.second.isNotEmpty() }
 
-    fun genre(params: String, name: String): Page {
+    fun genre(params: String, name: String): Page = if (YtWeb.isWebGenre(params)) YtWeb.genre(params, name) else orWeb("genre", { YtWeb.genre(params, name) }, { it.shelves.isEmpty() }) { genre0(params, name) }
+    private fun genre0(params: String, name: String): Page {
         val j = post("browse", JSONObject().put("browseId", "FEmusic_moods_and_genres_category").put("params", params))
         val grids = objs(j, "gridRenderer").mapNotNull { g ->
             val l = objs(g, "musicTwoRowItemRenderer").mapNotNull(::cover).distinctBy { it.kind.name + it.id }
@@ -192,7 +220,11 @@ object Ytm {
     }
 
     /** 공식 뮤직비디오 (팬이 올린 영상은 빼요). 없으면 null */
-    fun video(t: Track): Track? = objs(post("search", JSONObject().put("query", TitleClean.title(t.title, t.artist).substringBefore('(') + " " + TitleClean.artist(t.artist) + " MV").put("params", Find.VIDEO.code + TAIL)), "musicResponsiveListItemRenderer").take(8)
+    fun video(t: Track): Track? = orWeb("video", {
+        YtWeb.videos(TitleClean.title(t.title, t.artist).substringBefore('(') + " " + TitleClean.artist(t.artist) + " MV").take(8)
+            .firstOrNull { !it.artist.endsWith("- Topic") && Regex("(?i)m/?v|official|뮤직비디오").containsMatchIn(it.title) && SongMatch.isMvOf(t, it) && it.durationSec in 60..600 }
+    }, { it == null }) { video0(t) }
+    private fun video0(t: Track): Track? = objs(post("search", JSONObject().put("query", TitleClean.title(t.title, t.artist).substringBefore('(') + " " + TitleClean.artist(t.artist) + " MV").put("params", Find.VIDEO.code + TAIL)), "musicResponsiveListItemRenderer").take(8)
         .firstNotNullOfOrNull { r ->
             val kind = one(r, "musicVideoType") as? String ?: ""
             if (!kind.endsWith("_OMV") && !kind.endsWith("OFFICIAL_SOURCE_MUSIC")) null else line(r)?.track?.takeIf { SongMatch.isMvOf(t, it) && it.durationSec in 60..600 }
@@ -201,7 +233,7 @@ object Ytm {
     /** 같은 노래의 라이브·커버·리믹스·연주곡 */
     fun versions(vid: String, title: String, artist: String): Page {
         val name = title.substringBefore('(').trim().ifBlank { title }
-        val tab = objs(post("next", JSONObject().put("videoId", vid)), "tabRenderer").firstNotNullOfOrNull { (one(it, "browseId") as? String)?.takeIf { b -> b.startsWith("MPTR") } }
+        val tab = runCatching { objs(post("next", JSONObject().put("videoId", vid)), "tabRenderer").firstNotNullOfOrNull { (one(it, "browseId") as? String)?.takeIf { b -> b.startsWith("MPTR") } } }.getOrNull()
         val other = tab?.let { runCatching { shelves(browse(it)) }.getOrNull() }?.firstOrNull { it.title.contains("공연") }?.items.orEmpty()
         fun kind(s: String): String? = s.lowercase().let { x ->
             when {
@@ -231,7 +263,8 @@ object Ytm {
     private const val TAIL = "AWoKEAkQBRAKEAMQBA%3D%3D"
     enum class Find(val label: String, val code: String) { SONG("노래", "EgWKAQII"), ARTIST("가수", "EgWKAQIg"), ALBUM("앨범", "EgWKAQIY"), VIDEO("뮤비·커버", "EgWKAQIQ") }
 
-    fun search(q: String, f: Find): List<Item> =
+    fun search(q: String, f: Find): List<Item> = orWeb("search", { YtWeb.find(q, f) }, { it.isEmpty() }) { search0(q, f) }
+    private fun search0(q: String, f: Find): List<Item> =
         objs(post("search", JSONObject().put("query", q).put("params", f.code + TAIL)), "musicResponsiveListItemRenderer").mapNotNull { line(it) }.distinctBy { it.id }
 
     fun suggest(q: String): List<String> =
@@ -243,22 +276,51 @@ object Ytm {
     }
 
     // ---------------- 비슷한 곡 ----------------
-    private fun mix(vid: String): List<JSONObject> =
-        objs(post("next", JSONObject().put("videoId", vid).put("playlistId", "RDAMVM$vid").put("isAudioOnly", true)), "playlistPanelVideoRenderer")
+    private fun mix(vid: String): List<JSONObject> = if (skip("mix")) emptyList() else mixRaw(vid).also { if (it.isNotEmpty()) good += "mix" }
+    private fun mixRaw(vid: String) = objs(post("next", JSONObject().put("videoId", vid).put("playlistId", "RDAMVM$vid").put("isAudioOnly", true)), "playlistPanelVideoRenderer")
+
+    /** 비어 있을 때: 이 영상이 음악이 아니라서인지, 유튜브 뮤직이 막혀서인지 (늘 있는 노래로 확인) */
+    @Synchronized private fun mixAlive(): Boolean {
+        if (skip("mix")) return false
+        if ("mix" in good) return true
+        val ok = runCatching { mixRaw("gdZLi9oWNZg").isNotEmpty() }.getOrDefault(false)
+        if (ok) good += "mix" else bad["mix"] = 9
+        return ok
+    }
 
     /** 이 곡에서 이어지는 음악 라디오. 음악이 아닌 영상이면 빈 목록 */
-    fun radio(vid: String): List<Track> = mix(vid).filterNot(::notMusic).mapNotNull { r ->
+    fun radio(vid: String): List<Track> = runCatching { mix(vid) }.getOrDefault(emptyList()).ifEmpty { return if (mixAlive()) emptyList() else YtWeb.mix(vid) }.filterNot(::notMusic).mapNotNull { r ->
         val id = r.optString("videoId")
         val t = text(r.optJSONObject("title"))
         val sec = seconds(text(r.optJSONObject("lengthText")).trim())
         if (id.isBlank() || id == vid || t.isBlank() || (sec != 0L && sec !in 45..900)) null else song(id, t, artistOf(runs(r.optJSONObject("longBylineText"))), art(r), sec).track
     }.distinctBy { it.url }
 
+    /** 유튜브 뮤직이 알고 있는 이 영상의 진짜 곡명·가수. official 이면 공식 영상이라 그대로 믿어도 돼요 */
+    class Known(val title: String, val artist: String, val artistIds: Set<String>, val official: Boolean)
+
+    private fun artistIds(l: List<JSONObject>) = l.mapNotNull { one(it, "browseId") as? String }.filter { it.startsWith("UC") }.toSet()
+
+    fun known(vid: String): Known? = mix(vid).firstOrNull { it.optString("videoId") == vid }?.let { r ->
+        val by = runs(r.optJSONObject("longBylineText"))
+        val kind = one(r, "musicVideoType") as? String ?: ""
+        Known(text(r.optJSONObject("title")), artistOf(by), artistIds(by), kind.endsWith("_OMV") || kind.endsWith("OFFICIAL_SOURCE_MUSIC") || kind.endsWith("_ATV"))
+    }
+
+    /** 노래만 찾기 (가수 번호까지) */
+    fun songs(q: String): List<Pair<Track, Set<String>>> = orWeb("songs", { YtWeb.songs(q).map { it to emptySet<String>() } }, { it.isEmpty() }) { songs0(q) }
+    private fun songs0(q: String): List<Pair<Track, Set<String>>> =
+        objs(post("search", JSONObject().put("query", q).put("params", Find.SONG.code + TAIL)), "musicResponsiveListItemRenderer").mapNotNull { r ->
+            val t = line(r)?.track ?: return@mapNotNull null
+            t to artistIds(r.optJSONArray("flexColumns")?.objects().orEmpty().drop(1).flatMap { runs(it.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")) })
+        }.distinctBy { it.first.url }
+
     /** 이 영상이 음악인지 (새 노래 알림에서 예고편·브이로그를 걸러요) */
-    fun isMusic(vid: String): Boolean = mix(vid).firstOrNull { it.optString("videoId") == vid }?.let { !notMusic(it) } ?: false
+    fun isMusic(vid: String): Boolean = mix(vid).ifEmpty { return !mixAlive() }.firstOrNull { it.optString("videoId") == vid }?.let { !notMusic(it) } ?: false
 
     // ---------------- 가수 · 앨범 · 목록 ----------------
-    fun page(id: String): Page {
+    fun page(id: String): Page = orWeb(if (id.startsWith("UC")) "artist" else "page", { YtWeb.page(id) }, { it.title.isBlank() || it.tracks.isEmpty() && it.shelves.isEmpty() }) { page0(id) }
+    private fun page0(id: String): Page {
         val j = browse(id)
         val kind = kindOf(id) ?: Kind.LIST
         if (kind == Kind.ARTIST) {

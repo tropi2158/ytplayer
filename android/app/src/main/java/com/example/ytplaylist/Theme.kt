@@ -38,7 +38,7 @@ val ACCENTS = listOf(
     "흑백" to MONO
 )
 
-private fun monoScheme(dark: Boolean): ColorScheme =
+internal fun monoScheme(dark: Boolean): ColorScheme =
     if (dark) darkColorScheme(
         primary = Color.White,
         onPrimary = Color.Black,

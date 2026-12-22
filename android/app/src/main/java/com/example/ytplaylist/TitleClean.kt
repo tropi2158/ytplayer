@@ -16,7 +16,7 @@ object TitleClean {
         RegexOption.IGNORE_CASE
     )
     private val bracket = Regex("""[\[【「『(（][^\]】」』)）]*[\]】」』)）]""")
-    private val artistNoise = Regex("""\s*(-\s*Topic|VEVO|Official|official|公式|공식)\s*$""")
+    private val artistNoise = Regex("""\s*(-\s*Topic|-\s*주제|VEVO|Official|official|公式|공식)\s*$""")
 
     fun title(raw: String, artist: String = ""): String {
         if (!on || raw.isBlank()) return raw

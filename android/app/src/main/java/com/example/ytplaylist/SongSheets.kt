@@ -29,35 +29,56 @@ private fun Head(title: String, desc: String) {
     Text(desc, style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
 }
 
-/** 찾은 곡을 보여주고, 고른 것만 바꿔요 */
+/** 찾은 곡을 보여주고, 고른 것만 바꿔요. 줄을 누르면 다른 후보를 고르거나 직접 찾을 수 있어요 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwapSheet(vm: MainViewModel) {
     val busy = vm.swapDone < vm.swapAll
-    val n = vm.swaps.count { it.on }
+    val n = vm.swaps.count { it.on && it.new != null }
+    var open by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = vm::closeSwap, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            if (vm.swapGone) Head("사라진 곡 찾기", "유튜브에서 지워진 곡을 같은 노래로 바꿔요") else Head("음원 버전으로 바꾸기", "뮤직비디오나 가사 영상을 같은 노래의 음원으로 바꿔요")
+            if (vm.swapGone) Head("사라진 곡 찾기", "유튜브에서 지워진 곡을 같은 노래로 바꿔요") else Head("음원 버전으로 바꾸기", "확실한 곡만 체크해 뒀어요. 줄을 누르면 다른 후보를 고를 수 있어요")
             if (busy) {
                 LinearProgressIndicator(progress = { vm.swapDone / vm.swapAll.coerceAtLeast(1).toFloat() }, modifier = Modifier.fillMaxWidth().height(3.dp))
-                Text("살펴보는 중 ${vm.swapDone}/${vm.swapAll}", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f), modifier = Modifier.padding(vertical = 8.dp))
-            } else if (vm.swaps.isEmpty()) EmptyState(
-                Icons.Default.CheckCircle, if (vm.swapGone && vm.swapMiss == 0) "사라진 곡이 없어요" else "바꿀 곡이 없어요",
-                if (vm.swapMiss > 0) "${vm.swapMiss}곡은 같은 노래를 찾지 못해 그대로 둬요" else null
-            ) else if (vm.swapMiss > 0) Text("${vm.swapMiss}곡은 같은 노래를 찾지 못해 그대로 둬요", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f), modifier = Modifier.padding(bottom = 6.dp))
+                Text("찾는 중 ${vm.swapDone}/${vm.swapAll}", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f), modifier = Modifier.padding(vertical = 8.dp))
+            } else if (vm.swaps.isEmpty()) EmptyState(Icons.Default.CheckCircle, if (vm.swapGone) "사라진 곡이 없어요" else "바꿀 곡이 없어요", null)
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(vm.swaps, key = { it.old.url }) { s ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { s.on = !s.on }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(model = s.new.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).background(subtle(0.08f)))
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text("${s.new.shownTitle} · ${s.new.shownArtist}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(s.old.title, style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.animateItem()) {
+                        val t = s.new
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { open = if (open == s.old.url) null else s.old.url }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AsyncImage(model = (t ?: s.old).thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).background(subtle(0.08f)))
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(if (t != null) "${t.shownTitle} · ${t.shownArtist}" else if (s.hits.isEmpty()) "못 찾았어요 · 눌러서 직접 찾기" else "후보 중에 골라 주세요", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text((if (t != null && !s.sure && !s.on) "맞는지 봐 주세요 · " else "") + s.old.title, style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (t != null) IconButton(onClick = { s.on = !s.on }) { Icon(if (s.on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (s.on) "바꿔요" else "그대로 둬요", tint = if (s.on) MaterialTheme.colorScheme.onSurface else subtle(0.35f)) }
                         }
-                        Icon(if (s.on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (s.on) "바꿔요" else "그대로 둬요", tint = if (s.on) MaterialTheme.colorScheme.onSurface else subtle(0.35f))
+                        if (open == s.old.url) Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(subtle(0.06f)).padding(8.dp)) {
+                            s.hits.forEach { h ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { s.new = h; s.on = true; open = null }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    AsyncImage(model = h.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                        Text(h.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(h.shownArtist, style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1)
+                                    }
+                                    Text(fmtTime(h.durationSec * 1000), style = MaterialTheme.typography.bodySmall, color = subtle(0.55f))
+                                }
+                            }
+                            var q by remember(s.old.url) { mutableStateOf(SongMatch.queries(s.old, null).first()) }
+                            TextField(
+                                value = q, onValueChange = { q = it }, placeholder = { Text("곡명과 가수") }, singleLine = true,
+                                trailingIcon = { IconButton(onClick = { if (q.isNotBlank()) vm.searchSwap(s, q) }) { Icon(Icons.Default.Search, "찾기") } },
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (q.isNotBlank()) vm.searchSwap(s, q) }),
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            )
+                        }
                     }
                 }
             }
-            if (vm.swaps.isNotEmpty()) Button(onClick = vm::applySwap, enabled = n > 0 && !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "다 살펴보면 바꿀 수 있어요" else "${n}곡 바꾸기") }
+            if (vm.swaps.isNotEmpty()) Button(onClick = vm::applySwap, enabled = n > 0 && !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "다 찾으면 바꿀 수 있어요" else "${n}곡 바꾸기") }
         }
     }
 }

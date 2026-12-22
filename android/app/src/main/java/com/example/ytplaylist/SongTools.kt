@@ -10,7 +10,7 @@ import kotlin.math.abs
 
 /** 같은 노래의 다른 영상을 찾는 일: 음원으로 바꾸기, 사라진 곡 대신하기, 글로 적힌 목록 옮기기 */
 object SongMatch {
-    private val OTHER = listOf("cover", "커버", "live", "라이브", "remix", "리믹스", "inst", "instrumental", "karaoke", "노래방", "mr", "sped up", "slowed", "nightcore", "8d", "piano", "피아노", "reaction", "teaser", "티저", "직캠", "fancam", "연속", "모음", "playlist")
+    private val OTHER = listOf("cover", "커버", "live", "라이브", "remix", "리믹스", "inst", "instrumental", "karaoke", "노래방", "mr", "sped up", "slowed", "nightcore", "8d", "piano", "피아노", "reaction", "teaser", "티저", "직캠", "fancam", "연속", "모음", "playlist", "acoustic", "a cappella", "acapella", "japanese", "english", "demo", "originally", "tribute", "voice memo", "female version", "male version", "남자키", "여자키", "orgel", "오르골")
     private fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
     private fun words(s: String) = Regex("[\\p{L}\\p{N}]+").findAll(s.lowercase()).map { it.value }.toSet()
     private fun flags(s: String): Set<String> { val w = words(s); val low = s.lowercase(); return OTHER.filter { if (it.all { c -> c in 'a'..'z' }) it in w else low.contains(it) }.toSet() }
@@ -36,17 +36,129 @@ object SongMatch {
     }
 
     /** 영상으로 담긴 곡인지 (음원은 앨범 그림을 써요) */
-    fun isVideo(t: Track) = t.thumb?.contains("ytimg") != false && !t.artist.endsWith("- Topic")
+    fun isVideo(t: Track) = t.thumb?.contains("ytimg") != false && !t.artist.endsWith("- Topic") && !t.artist.endsWith("- 주제")
 
-    private fun query(t: Track): String {
-        val name = TitleClean.title(t.title, t.artist).replace(Regex("[\\[【(（].*?[\\]】)）]"), " ").trim().ifBlank { t.title }
-        return (name + " " + TitleClean.artist(t.artist)).take(90)
+    // ----- 음원 찾기 -----
+    /** sure = 자신 있음(바로 체크), 아니면 확인이 필요한 후보 */
+    class Hit(val track: Track, val sure: Boolean, val score: Double)
+
+    private fun nfkc(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC)
+    private val BRACKET = Regex("[\\[【(（〈<].*?[\\]】)）〉>]")
+    private val QUOTED = Regex("['‘\"“「『《]([^'’\"”」』》]{1,60})['’\"”」』》]")
+    private val NOISE = Regex("(?i)official|music video|lyric video|lyrics?|\\bm/?v\\b|\\baudio\\b|visuali[sz]er|performance|\\bver\\.?\\b|\\bclip\\b|\\b4k\\b|\\bhd\\b|60fps|가사|해석|번역|발음|독음|자막|한글|뮤직비디오|풀버전|\\bfull\\b|\\bop\\b|\\bed\\b|\\bost\\b|오프닝|엔딩|copyright free music|\\bncs\\b|세로라이브|딩고뮤직")
+    private val SPLIT = Regex("\\s[-–—_|ㅣ｜/:]+\\s|[ㅣ｜|]|_|\\s-|-\\s|/ | /")
+
+    /** 제목을 뜻 있는 조각으로: 따옴표 안, 괄호 안, 구분선 사이 */
+    internal fun pieces(raw: String): List<String> {
+        val s = nfkc(raw)
+        val out = LinkedHashSet<String>()
+        QUOTED.findAll(s).forEach { out += it.groupValues[1] }
+        s.split(SPLIT).forEach { p -> out += BRACKET.replace(p, " "); out += p }
+        Regex("[(（\\[【]([^)）\\]】]{2,60})[)）\\]】]").findAll(s).forEach { out += it.groupValues[1] }
+        return out.map { NOISE.replace(it, " ").replace(Regex("[\\[\\]【】()（）「」『』'‘’\"“”<>]|[\\p{So}\\p{Cs}]"), " ").replace(Regex("\\s{2,}"), " ").trim(' ', '-', '_', '.', ',', '!') }
+            .filter { it.any(Char::isLetterOrDigit) }.distinct()
     }
 
-    fun official(t: Track): Track? = Ytm.search(query(t), Ytm.Find.SONG).mapNotNull { it.track }.take(8).firstOrNull { it.url != t.url && same(t, it) }
+    /** 노래 제목의 여러 표기: "밤편지 (Through the Night)" → 둘 다 */
+    private fun variants(title: String): List<String> {
+        val s = nfkc(title)
+        val inside = Regex("[(（\\[]([^)）\\]]{2,60})[)）\\]]").findAll(s).map { it.groupValues[1] }.filterNot { Regex("(?i)^(feat|ft|prod|with)\\b|ver\\.?$|version|remix|live|inst|remaster").containsMatchIn(it.trim()) }
+        return (sequenceOf(BRACKET.replace(s, " ")) + inside).map(::plain).filter { it.isNotEmpty() }.toList().ifEmpty { listOf(plain(s)) }
+    }
+
+    internal fun rate(t: Track, known: Ytm.Known?, song: Track, ids: Set<String>, rank: Int): Hit? {
+        val all = plain(nfkc(t.title + " " + t.artist))
+        val mine = pieces(t.title).map(::plain).toSet()
+        val real = known?.takeIf { it.official }
+        val title = variants(song.title).maxOf { v ->
+            when {
+                real != null && variants(real.title).any { it == v } -> 1.0
+                v in mine -> 1.0
+                v.length >= (if (v.all { it in 'a'..'z' || it in '0'..'9' }) 4 else 2) && (all.contains(v) || real != null && plain(real.title).contains(v)) -> 0.6 + minOf(0.3, v.length.toDouble() / all.length)
+                else -> 0.0
+            }
+        }
+        if (title == 0.0) return null
+        val who = (real != null && ids.any { it in real.artistIds }) || names(nfkc(song.artist)).any { all.contains(it) } ||
+            (real != null && names(nfkc(real.artist)).let { r -> names(nfkc(song.artist)).any { it in r } })
+        val gap = if (t.durationSec <= 0 || song.durationSec <= 0) -1L else abs(t.durationSec - song.durationSec)
+        val time = when { gap < 0 -> 0.4; gap <= 3 -> 1.0; gap <= 10 -> 0.8; gap <= 30 -> 0.5; gap <= 90 -> 0.3; else -> 0.0 }
+        val alike = flags(nfkc(song.title)) == flags(nfkc(t.title))
+        // 영상을 그대로 다시 올린 것, 다른 사람이 부른 것((By 원곡 가수))은 음원으로 치지 않아요
+        val fake = Regex("(?i)official\\s*(mv|m/v|video|music video)|\\(by |performed by").containsMatchIn(song.title)
+        if (fake && Regex("(?i)official").containsMatchIn(song.title)) return null
+        val byId = real != null && ids.any { it in real.artistIds }
+        val sure = alike && !fake && ((who && title >= 0.6 && (time > 0 || byId)) || (title == 1.0 && gap in 0..3 && rank < 3))
+        // 가수도 길이도 안 맞으면 제목만 같은 다른 노래예요
+        if (!sure && !who && gap !in 0..10) return null
+        return Hit(song, sure, 3 * title + (if (who) 3 else 0) + 2 * time - (if (alike) 0 else 3) - 0.1 * rank)
+    }
+
+    /** 같은 노래의 음원 후보. 가장 그럴듯한 것부터 다섯 개까지 */
+    fun songsOf(t: Track): List<Hit> {
+        val vid = videoIdOf(t.url)
+        val known = vid?.let { runCatching { Ytm.known(it) }.getOrNull() }?.takeIf { it.official }
+            ?: vid?.let { runCatching { YtWeb.credit(it) }.getOrNull() }?.let { (n, a) -> Ytm.Known(n, a, emptySet(), true) }
+        val best = LinkedHashMap<String, Hit>()
+        // 확실한 말부터 차례로 찾고, 자신 있는 게 나오면 멈춰요
+        for (q in queries(t, known)) {
+            runCatching { Ytm.songs(q) }.getOrDefault(emptyList()).take(10).forEachIndexed { i, (s, ids) ->
+                if (videoIdOf(s.url) == vid) return@forEachIndexed
+                rate(t, known, s, ids, i)?.let { h -> if ((best[s.url]?.score ?: -99.0) < h.score) best[s.url] = h }
+            }
+            if (best.values.any { it.sure }) break
+            if (Ytm.songsBlocked) break
+        }
+        // 유튜브 뮤직에서 못 찾았거나 막혀 있으면: 일반 유튜브의 정식 음원에서 곡명+가수로
+        if (best.values.none { it.sure }) for ((n, a) in pairs(t, known)) {
+            runCatching { YtWeb.exact(n, a) }.getOrDefault(emptyList()).take(10).forEachIndexed { i, s ->
+                if (videoIdOf(s.url) != vid) rate(t, known, s, emptySet(), i)?.let { h -> if ((best[s.url]?.score ?: -99.0) < h.score) best[s.url] = h }
+            }
+            if (best.values.any { it.sure }) break
+        }
+        return best.values.sortedWith(compareByDescending<Hit> { it.sure }.thenByDescending { it.score }).take(5)
+    }
+
+    /** 제목에서 짐작한 (곡명, 가수) 짝들. 그럴듯한 것부터 */
+    internal fun pairs(t: Track, known: Ytm.Known?): List<Pair<String, String>> {
+        val s = nfkc(t.title)
+        fun tidy(x: String) = NOISE.replace(x, " ").replace(Regex("[\\[\\]【】()（）「」『』‘’“”\"<>《》|]|[\\p{So}\\p{Cs}]"), " ").replace(Regex("\\s{2,}"), " ").trim(' ', '-', '_', '.', ',', '\'', ':', '/')
+        /** "IVE 아이브", "IU(아이유)" → 한글 이름과 영어 이름 따로 */
+        fun people(x: String): List<String> = tidy(x).let { p -> (Regex("[\\p{IsHangul}][\\p{IsHangul}0-9 ]*").findAll(p).map { it.value.trim() } + Regex("[A-Za-z0-9&*.'][A-Za-z0-9&*.' -]*").findAll(p).map { it.value.trim() } + sequenceOf(p)).filter { it.length in 2..40 }.distinct().sortedByDescending { it.length < p.length }.toList() }
+        fun songs(x: String): List<String> = (listOf(tidy(x.replace(Regex("(?i)[(\\[]\\s*(feat|ft|prod|with).*?[)\\]]|(?i)\\s(feat|ft)\\..*$"), " ").let { BRACKET.replace(it, " ") })) + Regex("[(\\[]([^)\\]]{2,50})[)\\]]").findAll(x).map { tidy(it.groupValues[1]) }).filter { it.isNotBlank() && it.length <= 60 }
+        val out = LinkedHashSet<Pair<String, String>>()
+        known?.let { k -> people(k.artist).take(2).forEach { a -> songs(k.title).take(2).forEach { out += it to a } } }
+        QUOTED.find(s)?.let { m ->
+            val before = s.substring(0, m.range.first).ifBlank { t.artist }
+            people(before.replace(Regex("^\\s*[\\[【][^\\]】]*[\\]】]"), " ")).take(3).forEach { a -> songs(m.groupValues[1]).take(2).forEach { out += it to a } }
+        }
+        val body = s.replace(Regex("^\\s*[\\[【(](?i:m/?v|가사|lyrics?|한글자막|official.*?|4k.*?)[\\]】)]\\s*"), "")
+        Regex("\\s[-–—_/]\\s|_|\\s?[-–—]\\s|\\s[-–—]").split(body.split('|', 'ㅣ', '｜')[0], 2).takeIf { it.size == 2 }?.let { (l, r) ->
+            songs(r).take(2).forEach { n -> people(l).take(2).forEach { out += n to it } }
+            songs(l).take(1).forEach { n -> people(r).take(2).forEach { out += n to it } }
+        }
+        Regex("^\\s*【([^】]+)】(.+)$").find(s)?.let { m -> songs(m.groupValues[2]).take(2).forEach { out += it to tidy(m.groupValues[1]) } }
+        if (out.isEmpty()) songs(body).take(2).forEach { out += it to TitleClean.artist(t.artist) }
+        return out.filter { it.first.isNotBlank() && it.second.isNotBlank() }.take(7)
+    }
+
+    internal fun queries(t: Track, known: Ytm.Known?): List<String> {
+        val s = nfkc(t.title)
+        val whole = NOISE.replace(BRACKET.replace(s, " "), " ").replace(Regex("[^\\p{L}\\p{N}&'*]+"), " ").trim()
+        val full = NOISE.replace(s, " ").replace(Regex("[^\\p{L}\\p{N}&'*]+"), " ").trim()
+        val quoted = QUOTED.find(s)?.groupValues?.get(1)
+        val before = quoted?.let { s.substringBefore(it).let { b -> NOISE.replace(b, " ").replace(Regex("[^\\p{L}\\p{N}&]+"), " ").trim() } }
+        return listOfNotNull(
+            known?.takeIf { it.official }?.let { BRACKET.replace(nfkc(it.title), " ").trim().ifBlank { it.title } + " " + it.artist },
+            quoted?.takeIf { !before.isNullOrBlank() }?.let { "$before $it" },
+            whole, full, "$whole ${TitleClean.artist(t.artist)}"
+        ).map { it.replace(Regex("\\s{2,}"), " ").trim().take(90) }.filter { it.length >= 2 }.distinct().take(5)
+    }
+
+    fun official(t: Track): Track? = songsOf(t).firstOrNull { it.sure }?.track
 
     fun substitute(t: Track): Track? = official(t)
-        ?: Ytm.search(query(t), Ytm.Find.VIDEO).mapNotNull { it.track }.take(10).firstOrNull { it.url != t.url && same(t, it, loose = true) }
+        ?: Ytm.search(queries(t, null).first(), Ytm.Find.VIDEO).mapNotNull { it.track }.take(10).firstOrNull { it.url != t.url && same(t, it, loose = true) }
 
     /** 유튜브에서 볼 수 없게 됐는지. 확실할 때만 true (인터넷 문제면 false) */
     fun gone(t: Track): Boolean = Net.status("https://www.youtube.com/oembed?format=json&url=" + URLEncoder.encode(t.url, "UTF-8")).let { it == 400 || it == 403 || it == 404 }

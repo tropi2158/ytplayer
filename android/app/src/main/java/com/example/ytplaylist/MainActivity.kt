@@ -525,6 +525,8 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
 
+        if (MoreUi.shorts) ShortsScreen(vm, onArtist = { ListUi.artist = it }) { MoreUi.shorts = false }
+
         if (!vm.onboarded) {
             Onboarding {
                 vm.finishOnboarding()
@@ -562,10 +564,6 @@ fun PlayerScreen(vm: MainViewModel) {
     if (MoreUi.chapters) ChapterSheet(vm) { MoreUi.chapters = false }
     if (MoreUi.nearby) NearbySheet(vm) { MoreUi.nearby = false }
     OfferDialog(vm)
-    if (MoreUi.shorts) androidx.compose.ui.window.Dialog(
-        onDismissRequest = { MoreUi.shorts = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) { ShortsScreen(vm, onArtist = { ListUi.artist = it }) { MoreUi.shorts = false } }
     if (MoreUi.blocked) BlockedSheet(vm) { MoreUi.blocked = false }
     MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }
     if (tool == Tool.KARAOKE) androidx.compose.ui.window.Dialog(

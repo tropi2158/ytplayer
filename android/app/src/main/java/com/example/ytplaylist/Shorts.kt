@@ -70,6 +70,20 @@ private const val CLIP = 25_000L
  */
 @Composable
 fun ShortsScreen(vm: MainViewModel, onArtist: (String) -> Unit, onExit: () -> Unit) {
+    // 영상이 주인공이라 앱 테마와 상관없이 늘 어둡게
+    MaterialTheme(colorScheme = remember { monoScheme(true) }, typography = MaterialTheme.typography) { ShortsBody(vm, onArtist, onExit) }
+}
+
+@Composable
+private fun ShortsBody(vm: MainViewModel, onArtist: (String) -> Unit, onExit: () -> Unit) {
+    androidx.activity.compose.BackHandler { onExit() }
+    val win = (LocalContext.current as? android.app.Activity)?.window
+    DisposableEffect(win) {
+        val c = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        val was = c?.isAppearanceLightStatusBars ?: false
+        c?.isAppearanceLightStatusBars = false
+        onDispose { c?.isAppearanceLightStatusBars = was }
+    }
     val list = vm.shorts
     val wasPlaying = remember { vm.isPlaying }
     var full by remember { mutableStateOf(false) }
@@ -84,7 +98,7 @@ fun ShortsScreen(vm: MainViewModel, onArtist: (String) -> Unit, onExit: () -> Un
     var picking by remember { mutableStateOf<Track?>(null) }
     var liked by remember { mutableStateOf<Track?>(null) }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             when {
                 DataGuard.savedOnlyUi -> Center { EmptyState(Icons.Default.WifiOff, "와이파이에서 열어 주세요", "훑어듣기는 새 노래를 받아 와야 해서, 데이터에서는 쉬어요") }
