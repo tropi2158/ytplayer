@@ -192,9 +192,9 @@ fun GlassSurface(
  * 모든 계산은 '그리기' 단계에서만 해서 화면 구성은 다시 하지 않아요.
  */
 @Composable
-fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Boolean = false, art: String? = null) {
+fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Boolean = false, art: String? = null, still: Boolean = false) {
     if (LocalGlass.current && art != null) {
-        ArtBackground(art, modifier, deep, colors)
+        ArtBackground(art, modifier, deep, colors, still)
         return
     }
     val cs = MaterialTheme.colorScheme
@@ -268,11 +268,12 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
  * 글자가 잘 보이도록 위는 살짝, 아래로 갈수록 진하게 어둡게 눌러요.
  */
 @Composable
-private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors: List<Color> = emptyList()) {
+private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors: List<Color> = emptyList(), still: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < 0.5f
     val base = if (dark) Color(0xFF050507) else cs.background
-    val phase = rememberDrift()
+    // still: 위에 유리가 많은 화면은 배경을 멈춰 둬요 (움직이면 유리마다 계속 다시 그려야 해요)
+    val phase = if (still) remember { mutableFloatStateOf(0.6f) } else rememberDrift()
     Box(modifier.fillMaxSize().drawBehind { drawRect(base) }) {
         androidx.compose.animation.AnimatedContent(
             targetState = art,
@@ -470,4 +471,16 @@ fun GlassIconButton(
     GlassSurface(modifier = modifier.size(44.dp), shape = CircleShape, onClick = onClick) {
         Icon(icon, desc, Modifier.size(iconSize).align(Alignment.Center), tint = if (tint == Color.Unspecified) androidx.compose.material3.LocalContentColor.current else tint)
     }
+}
+
+/** 누르는 동작 없는 유리 판 (검색 칸, 가사 카드, 태블릿 옆 막대 …). 유리를 못 그리는 곳에서는 옅은 판 */
+@Composable
+fun Modifier.glassPlate(shape: Shape, tint: Color? = null): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val b = LocalBackdrop.current
+    if (!(LocalGlass.current && liquidSupported && b != null && b.usableIn(LocalView.current))) return clip(shape).background(tint ?: subtle(0.10f))
+    val base = GlassSpecs.control(dark, LocalGlassClear.current)
+    val spec = remember(base, tint) { if (tint == null) base else base.copy(tint = tint.copy(alpha = if (dark) 0.5f else 0.34f)) }
+    val c = animateColorAsState(spec.tint, tween(500), label = "plate")
+    return glassShadow(shape, spec.shadow, spec.shadowAlpha).liquidGlass(b, shape, spec, dark, tint = { c.value }).clip(shape)
 }

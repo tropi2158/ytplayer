@@ -278,8 +278,8 @@ private fun PlayerPanel(
         SeekBar(vm)
 
     }
-    val controlBlock: @Composable () -> Unit = {
-        // ----- 재생 버튼: 판 없이 큼직한 아이콘만 -----
+    val controlBlock: @Composable ColumnScope.() -> Unit = {
+        // ----- 재생 버튼: 이전·재생·다음은 동그란 유리 -----
         val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
         val on = MaterialTheme.colorScheme.onSurface
         Row(
@@ -290,15 +290,19 @@ private fun PlayerPanel(
             PlainControl(48.dp, vm::toggleShuffle) {
                 Icon(Icons.Default.Shuffle, "셔플", Modifier.size(22.dp), tint = if (vm.shuffle) AlbumAccent.color else dim)
             }
-            PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) {
-                Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(42.dp), tint = on)
+            Box(Modifier.glassPlate(CircleShape)) {
+                PlainControl(60.dp, vm::previous, onHold = { vm.nudge(-it) }) {
+                    Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(34.dp), tint = on)
+                }
             }
-            PlainControl(84.dp, vm::togglePlay) {
-                PlayPauseIcon(vm.isPlaying, 58.dp)
-                if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
+            GlassSurface(Modifier.size(82.dp), shape = CircleShape, onClick = vm::togglePlay) {
+                PlayPauseIcon(vm.isPlaying, 46.dp)
+                if (vm.isBuffering) CircularProgressIndicator(Modifier.size(74.dp), strokeWidth = 1.5.dp, color = dim)
             }
-            PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) {
-                Icon(Icons.Default.SkipNext, "다음", Modifier.size(42.dp), tint = on)
+            Box(Modifier.glassPlate(CircleShape)) {
+                PlainControl(60.dp, vm::next, onHold = { vm.nudge(it) }) {
+                    Icon(Icons.Default.SkipNext, "다음", Modifier.size(34.dp), tint = on)
+                }
             }
             PlainControl(48.dp, vm::cycleRepeat) {
                 Icon(
@@ -309,7 +313,7 @@ private fun PlayerPanel(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(16.dp))
         if (vm.showWave) {
             AudioVisualizer(vm, expand)
             Spacer(Modifier.height(6.dp))
@@ -317,7 +321,7 @@ private fun PlayerPanel(
 
         // ----- 아래 도구: 가사 / 타이머 / 대기열 (아이콘만) -----
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.widthIn(max = 300.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

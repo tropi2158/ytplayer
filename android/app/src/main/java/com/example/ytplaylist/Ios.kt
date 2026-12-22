@@ -370,7 +370,8 @@ fun TextField(
     minLines: Int = 1,
     shape: Shape = RoundedCornerShape(26.dp),
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    glass: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.02).em)
@@ -381,7 +382,7 @@ fun TextField(
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(iosFill()).padding(start = 16.dp, end = if (trailingIcon == null) 16.dp else 4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (glass) Modifier.glassPlate(shape) else Modifier.clip(shape).background(iosFill())).padding(start = 16.dp, end = if (trailingIcon == null) 16.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CompositionLocalProvider(LocalContentColor provides cs.onSurface.copy(alpha = 0.6f)) {

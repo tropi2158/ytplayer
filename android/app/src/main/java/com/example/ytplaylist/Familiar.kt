@@ -102,6 +102,9 @@ fun rememberCoverColor(url: String?): Color? {
     return c
 }
 
+/** 목록을 내린 만큼(0~1) 맨 뒤 배경의 커버 색을 옅게 */
+object ListWash { var fade by mutableFloatStateOf(0f) }
+
 /** 플레이리스트 화면에 번질 색 */
 @Composable
 fun listTone(vm: MainViewModel, p: Playlist?): Color? {
@@ -118,18 +121,19 @@ fun listTone(vm: MainViewModel, p: Playlist?): Color? {
  * reach = 색이 닿는 높이 비율, strength = 맨 위 진하기
  */
 @Composable
-fun WashBackground(color: Color?, modifier: Modifier = Modifier, reach: Float = 0.42f, strength: Float = 0.75f) {
+fun WashBackground(color: Color?, modifier: Modifier = Modifier, reach: Float = 0.42f, strength: Float = 0.75f, fade: () -> Float = { 0f }) {
     val dark = darkUi()
     val base = if (dark) Color(0xFF0E0E12) else Color(0xFFFAF9FB)
     val tone by animateColorAsState(color?.let { toneOf(it, dark) } ?: base, tween(900), label = "wash")
     Box(modifier.fillMaxSize().drawBehind {
         drawRect(base)
         val h = size.height * reach
+        val k = strength * (1f - fade())
         // 눈에 자연스러운 곡선으로 옅어지게 (딱 끊긴 선이 안 보이도록)
         drawRect(
             Brush.verticalGradient(
-                0f to tone.copy(alpha = strength), 0.35f to tone.copy(alpha = strength * 0.66f),
-                0.7f to tone.copy(alpha = strength * 0.22f), 1f to tone.copy(alpha = 0f), endY = h
+                0f to tone.copy(alpha = k), 0.35f to tone.copy(alpha = k * 0.66f),
+                0.7f to tone.copy(alpha = k * 0.22f), 1f to tone.copy(alpha = 0f), endY = h
             ),
             size = Size(size.width, h)
         )
@@ -154,20 +158,14 @@ fun Playlist.shownName() = if (id == FAV_ID) "좋아요" else name
 /** 홈 맨 위 바로가기 한 칸: 왼쪽에 커버, 오른쪽에 이름 */
 @Composable
 private fun QuickTile(p: Playlist, playing: Boolean, live: Boolean, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val tick = rememberTick()
-    val longTick = rememberLongTick()
-    Row(
-        modifier.height(58.dp).clip(RoundedCornerShape(10.dp)).background(subtle(0.10f))
-            .combinedClickable(onClick = { tick(); onClick() }, onLongClick = { longTick(); onLongClick() }),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    GlassSurface(modifier.height(58.dp), shape = RoundedCornerShape(16.dp), onClick = onClick, onLongClick = onLongClick) { Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).size(58.dp), 0.dp)
         Text(
             p.shownName(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 11.dp)
         )
         if (playing) NowPlayingBars(live, AlbumAccent.color, Modifier.padding(end = 12.dp).size(16.dp))
-    }
+    } }
 }
 
 /** 옆으로 넘기는 카드: 네모 커버 + 두 줄 */
@@ -182,23 +180,31 @@ private fun CoverCard(title: String, sub: String, width: Dp, onClick: () -> Unit
     }
 }
 
-/** 큼직한 추천 카드: 위는 커버, 아래는 커버에서 뽑은 색 판에 설명 */
+/** 큼직한 추천 카드: 커버가 카드 전체를 채우고, 그 위에 뜬 유리 판이 커버를 비춰요 */
 @Composable
-private fun HeroCard(label: String, title: String, sub: String, thumb: String?, list: Playlist?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun HeroCard(label: String, title: String, sub: String, thumb: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val tick = rememberTick()
     val longTick = rememberLongTick()
+    val dark = darkUi()
     val tone = toneOf(rememberCoverColor(thumb) ?: Color(0xFF4A4A55), true)
-    Column(
-        Modifier.width(236.dp).clip(RoundedCornerShape(18.dp)).background(tone)
+    val drop = rememberBackdrop()
+    Box(
+        Modifier.width(248.dp).height(290.dp).clip(RoundedCornerShape(24.dp))
             .combinedClickable(onClick = { tick(); onClick() }, onLongClick = { longTick(); onLongClick() })
     ) {
-        val m = Modifier.fillMaxWidth().aspectRatio(1f)
-        if (list != null) PlaylistCover(list, m, 0.dp)
-        else AsyncImage(model = thumb, contentDescription = null, contentScale = ThumbCrop, modifier = m)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize().backdropSource(drop).background(tone)) {
+            AsyncImage(model = thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.fillMaxSize())
+        }
+        CompositionLocalProvider(LocalBackdrop provides drop) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(9.dp).fillMaxWidth().glassPlate(RoundedCornerShape(17.dp), if (dark) lerp(tone, Color.Black, 0.35f) else null)
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
+                val ink = MaterialTheme.colorScheme.onSurface
+                Text(label, style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = 0.8f), maxLines = 1)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -227,11 +233,13 @@ private fun SongLine(t: Track, now: Boolean, modifier: Modifier = Modifier, onCl
 private fun PickChip(label: String, on: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val tick = rememberTick()
-    Text(
-        label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
-        color = if (on) cs.surface else cs.onSurface,
-        modifier = Modifier.clip(CircleShape).background(if (on) cs.onSurface else subtle(0.11f)).clickable { tick(); onClick() }.padding(horizontal = 16.dp, vertical = 9.dp)
-    )
+    val m = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+    if (on) Text(
+        label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, color = cs.surface,
+        modifier = Modifier.clip(CircleShape).background(cs.onSurface).clickable { tick(); onClick() }.then(m)
+    ) else GlassSurface(shape = CircleShape, onClick = onClick) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = m)
+    }
 }
 
 @Composable
@@ -302,13 +310,13 @@ fun HomeScreen(
                     LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         recent.firstOrNull()?.let { r ->
                             item(key = "radio") {
-                                HeroCard("라디오", "${r.track.shownArtist} · 비슷한 곡", "${r.track.shownTitle}에서 이어져요", r.track.thumb, null, { vm.startRadio(r.track) }, { onTrackMenu(r.track) })
+                                HeroCard("라디오", "${r.track.shownArtist} · 비슷한 곡", "${r.track.shownTitle}에서 이어져요", r.track.thumb, { vm.startRadio(r.track) }, { onTrackMenu(r.track) })
                             }
                         }
                         items(heroes, key = { it.id }) { p ->
                             HeroCard(
                                 if (isAutoId(p.id)) "자동으로 모은 목록" else "내 플레이리스트", p.shownName(),
-                                p.tracks.take(3).joinToString(", ") { it.shownArtist }, p.tracks.firstOrNull()?.thumb, p,
+                                p.tracks.take(3).joinToString(", ") { it.shownArtist }, p.tracks.firstOrNull()?.thumb,
                                 { onOpen(p.id) }, { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
                             )
                         }
@@ -392,7 +400,7 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
                     placeholder = { Text("곡, 가수, 유튜브 링크") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { text = ""; vm.clearSearch() }) { Icon(Icons.Default.Close, "지우기") } },
-                    singleLine = true, shape = RoundedCornerShape(14.dp),
+                    singleLine = true, glass = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(text) }),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -568,7 +576,7 @@ fun SideBar(vm: MainViewModel, tab: AppTab, openId: String?, slim: Boolean, bott
     val longTick = rememberLongTick()
     Column(
         modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(start = 12.dp, top = 12.dp, bottom = bottomInset)
-            .clip(RoundedCornerShape(22.dp)).background(subtle(0.06f)).padding(8.dp)
+            .glassPlate(RoundedCornerShape(26.dp)).padding(8.dp)
     ) {
         AppTab.entries.forEach { t ->
             val on = t == tab && openId == null
@@ -683,6 +691,7 @@ fun LyricsCard(vm: MainViewModel, onOpen: () -> Unit, modifier: Modifier = Modif
     val st = vm.lyrics
     val slow = rememberSlowClock(vm.isPlaying)
     val dark = darkUi()
+    val ink = MaterialTheme.colorScheme.onSurface
     val card = toneOf(vm.bgColors.firstOrNull() ?: AlbumAccent.color, true).let { lerp(it, Color.White, if (dark) 0.06f else 0f) }
     val shown: List<Pair<String, Boolean>> = when (st) {
         is LyricsState.Synced -> {
@@ -694,13 +703,13 @@ fun LyricsCard(vm: MainViewModel, onOpen: () -> Unit, modifier: Modifier = Modif
         is LyricsState.Plain -> st.text.lines().filter { it.isNotBlank() }.take(lines).map { it to true }
         else -> return
     }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(card).clickable(onClickLabel = "가사 전체 보기", onClick = onOpen).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().glassPlate(RoundedCornerShape(24.dp), if (dark) card else null).clickable(onClickLabel = "가사 전체 보기", onClick = onOpen).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("가사", fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-            Icon(Icons.Default.OpenInFull, null, Modifier.size(17.dp), tint = Color.White.copy(alpha = 0.8f))
+            Text("가사", fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.weight(1f))
+            Icon(Icons.Default.OpenInFull, null, Modifier.size(17.dp), tint = ink.copy(alpha = 0.8f))
         }
         shown.forEach { (t, on) ->
-            val c by animateColorAsState(Color.White.copy(alpha = if (on) 1f else 0.56f), tween(260), label = "lyricLine")
+            val c by animateColorAsState(ink.copy(alpha = if (on) 1f else 0.56f), tween(260), label = "lyricLine")
             Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

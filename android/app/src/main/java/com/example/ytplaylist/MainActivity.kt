@@ -236,8 +236,14 @@ fun PlayerScreen(vm: MainViewModel) {
         Box(Modifier.fillMaxSize().backdropSource(screenBackdrop)) {
         // 한 장의 배경 (화면이 바뀌어도 그대로, 곡이 바뀌면 색만 번짐)
         Box(Modifier.fillMaxSize().backdropSource(bgBackdrop)) {
-            val opened = openId?.takeIf { tablet }?.let { id -> (vm.playlists + vm.autoLists).firstOrNull { it.id == id } }
-            WashBackground(if (opened != null) listTone(vm, opened) else if (vm.useArtColor && openId == null && tab == AppTab.HOME) vm.artColor else null, reach = if (opened != null) 0.62f else 0.42f)
+            // 앨범 아트가 흐리게 깔리고(유리가 비출 것), 플레이리스트를 열면 그 커버 색이 위에서 덮여요
+            GlassBackground(vm.bgColors, art = vm.nowArt ?: vm.recent.firstOrNull()?.track?.thumb, still = true)
+            val opened = openId?.let { id -> (vm.playlists + vm.autoLists).firstOrNull { it.id == id } }
+            val tone = listTone(vm, opened)
+            val held = remember { arrayOfNulls<androidx.compose.ui.graphics.Color>(1) }
+            if (opened != null) held[0] = tone
+            val show by androidx.compose.animation.core.animateFloatAsState(if (opened != null) 1f else 0f, tween(420), label = "listWash")
+            if (show > 0f) WashBackground(held[0], Modifier.graphicsLayer { alpha = show }, reach = 0.62f, strength = 0.95f, fade = { ListWash.fade })
         }
         CompositionLocalProvider(LocalBackdrop provides bgBackdrop) {
 
@@ -323,7 +329,7 @@ fun PlayerScreen(vm: MainViewModel) {
         }
         }
 
-        if (tablet) {
+        if (tablet) CompositionLocalProvider(LocalBackdrop provides bgBackdrop) {
             SideBar(
                 vm, tab, openId, slim, bottomInset,
                 onTab = { openId = null; if (it == AppTab.SETTINGS) sub = null; tab = it },
