@@ -154,12 +154,15 @@ fun PlayerScreen(vm: MainViewModel) {
         val panelSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 260f)
 
         // 손을 뗀 순간의 속도와 위치를 이어받아 펼치거나 접기
+        val rest = remember { floatArrayOf(0f) } // 마지막으로 멈춰 있던 자리 (0 접힘 / 1 펼침)
+        LaunchedEffect(Unit) { snapshotFlow { expand.value }.collect { if (it == 0f || it == 1f) rest[0] = it } }
         val settle: (Float) -> Unit = { v ->
             scope.launch {
                 val target = when {
                     v < -1000f -> 1f
                     v > 1000f -> 0f
-                    expand.value > 0.45f -> 1f
+                    // 어디서 끌기 시작했는지 기준으로 1/5만 움직여도 넘어가요
+                    expand.value > (if (rest[0] == 1f) 0.8f else 0.2f) -> 1f
                     else -> 0f
                 }
                 expand.animateTo(target, panelSpring, initialVelocity = -v / heightPx)

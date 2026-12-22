@@ -167,7 +167,8 @@ fun PlaylistScreen(
             val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = refreshing,
-                onRefresh = { if (canPull) vm.refreshPlaylist(pl.id) },
+                // 새로 고칠 게 없는 목록이면 표시를 바로 숨겨요 (안 그러면 계속 떠 있어요)
+                onRefresh = { if (canPull) vm.refreshPlaylist(pl.id) else scope.launch { pull.animateToHidden() } },
                 state = pull,
                 indicator = {
                     androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(

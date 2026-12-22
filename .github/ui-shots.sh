@@ -57,7 +57,7 @@ shot 03-list-mini 8
 [ "${1:-}" = perf ] && finish
 drag 540 1700 540 800 500; shot 04-list-scrolled 3
 drag 540 800 540 2000 200; sleep 2
-tap 975 200; shot 05-list-menu 3
+tap 975 200; shot 05-list-menu 7
 back 2; back 2; shot 06-home-mini 3
 tap 958 231; shot 07-home-menu 3
 back 2; tap 963 $BAR; shot 08-search 5
@@ -69,7 +69,7 @@ drag 540 500 540 1900 300; shot 11-player-closed 3
 adb shell cmd uimode night no; shot 12-light-home 5
 tap 400 627; shot 13-light-list 4
 tap 400 $BAR; shot 14-light-player 5
-back 2; back 2; adb shell cmd uimode night yes; sleep 3
+back 3; adb shell cmd uimode night yes; sleep 3
 # ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
 t() { adb shell input tap $1 $2; }
 adb shell wm size 1600x1000; adb shell wm density 200; sleep 8
