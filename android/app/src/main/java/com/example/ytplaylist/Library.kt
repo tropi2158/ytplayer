@@ -133,7 +133,8 @@ fun PlaylistScreen(
                     // ----- 재생 · 셔플 (나머지는 ⋯ 안에) -----
                     if (pl.tracks.isNotEmpty()) Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp).fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val mine = vm.playingPid == pl.id
-                        PillButton(if (mine && vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (mine && vm.isPlaying) "일시정지" else "재생", Modifier.weight(1f)) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
+                        val spot = remember(pl.tracks, vm.playingPid, vm.listSpot) { vm.spotOf(pl) }
+                        PillButton(if (mine && vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (mine && vm.isPlaying) "일시정지" else if (spot != null) "이어 듣기" else "재생", Modifier.weight(1f)) { if (mine) vm.togglePlay() else vm.playOrResume(pl.id) }
                         PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { vm.shuffleIn(pl.id) }
                     }
                     if (downloading != null) {

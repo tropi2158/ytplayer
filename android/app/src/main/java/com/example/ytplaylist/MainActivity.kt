@@ -54,10 +54,39 @@ class MainActivity : ComponentActivity() {
         setContent {
             YtTheme(vm) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    PlayerScreen(vm)
+                    // 작은 창일 때는 가사 한 줄만. 돌아오면 보던 화면 그대로
+                    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                    if (Pip.on) PipScreen(vm) else holder.SaveableStateProvider("app") { PlayerScreen(vm) }
+                    LaunchedEffect(vm.isPlaying, vm.pipAuto) { Pip.update(this@MainActivity, vm.isPlaying, vm.pipAuto) }
+                    LaunchedEffect(Pip.ask) {
+                        if (Pip.ask > 0) { delay(300); Pip.enter(this@MainActivity, vm.isPlaying, vm.pipAuto) } // 시트가 닫힌 뒤에
+                    }
                 }
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        Pip.on = isInPictureInPictureMode
+    }
+
+    /** 안드로이드 11 이하: 홈으로 나갈 때 직접 작은 창으로 (12부터는 시스템이 알아서) */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (android.os.Build.VERSION.SDK_INT < 31 && vm.pipAuto && vm.isPlaying) Pip.enter(this, true, true)
+    }
+
+    /** 태블릿 키보드: 스페이스 재생/정지, Ctrl+←→ 이전/다음, Ctrl+F 찾기, Ctrl+L 가사 */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (event.repeatCount == 0) when {
+            keyCode == android.view.KeyEvent.KEYCODE_SPACE && !event.isCtrlPressed -> { vm.togglePlay(); return true }
+            event.isCtrlPressed && keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { vm.next(); return true }
+            event.isCtrlPressed && keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { vm.previous(); return true }
+            event.isCtrlPressed && keyCode == android.view.KeyEvent.KEYCODE_F -> { FeatureNav.open("search"); return true }
+            event.isCtrlPressed && keyCode == android.view.KeyEvent.KEYCODE_L -> { FeatureNav.open("player:lyrics"); return true }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -132,10 +161,11 @@ fun PlayerScreen(vm: MainViewModel) {
 
     val hasCurrent = vm.currentIndex >= 0
     val conf = androidx.compose.ui.platform.LocalConfiguration.current
-    // 태블릿: 왼쪽에 목록, 오른쪽에 내용, 아래에 긴 재생 막대
+    // 태블릿 가로: 왼쪽 커버 격자 + 오른쪽 '지금 곡' 옆판 / 세로: 아래에 긴 재생 막대
     val tablet = conf.smallestScreenWidthDp >= 600
-    val sideW = if (!tablet) 0.dp else if (conf.screenWidthDp < 1000) 290.dp else 350.dp
-    val bottomInset = if (tablet) (if (hasCurrent) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else DOCK_HEIGHT + 22.dp + (if (hasCurrent) 88.dp else 0.dp)
+    val pane = tablet && hasCurrent && conf.screenWidthDp >= 900 && conf.screenWidthDp > conf.screenHeightDp
+    val sideW by androidx.compose.animation.core.animateDpAsState(if (pane) sidePaneWidth(conf.screenWidthDp) else 0.dp, spring(dampingRatio = 0.9f, stiffness = 260f), label = "side")
+    val bottomInset = if (tablet) (if (hasCurrent && !pane) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else DOCK_HEIGHT + 22.dp + (if (hasCurrent) 88.dp else 0.dp)
     val open: (String) -> Unit = { id ->
         vm.select(id)
         openId = id
@@ -225,6 +255,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "player" -> if (hasCurrent) openPlayer() else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
                 r.startsWith("player:") -> if (hasCurrent) { PlayerUi.ask = r.removePrefix("player:"); openPlayer() } else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
                 r.startsWith("settings:") -> { goTab(AppTab.SETTINGS); sub = null; SettingsUi.open = r.removePrefix("settings:") }
+                r == "pip" -> if (hasCurrent) Pip.ask++ else vm.toast("곡을 재생하면 작은 창으로 띄울 수 있어요")
                 r == "queue" -> showQueue = true
                 r == "eq" -> showEq = true
                 r == "settings" -> goTab(AppTab.SETTINGS)
@@ -255,7 +286,7 @@ fun PlayerScreen(vm: MainViewModel) {
 
         // ----- 화면: 홈 <-> 플레이리스트 -----
         Box(
-            Modifier.fillMaxSize().padding(start = sideW).nestedScroll(foldScroll).graphicsLayer {
+            Modifier.fillMaxSize().padding(end = sideW).nestedScroll(foldScroll).graphicsLayer {
                 // 플레이어가 펼쳐질수록 뒤 화면이 살짝 작아지고 흐려져요
                 val e = expand.value
                 val sc = 1f - 0.06f * e
@@ -293,15 +324,15 @@ fun PlayerScreen(vm: MainViewModel) {
                             label = "tab"
                         ) { (t, inner) ->
                             when (t) {
-                                AppTab.HOME -> if (tablet) NowPane(vm, bottomInset, openPlayer) else HomeScreen(
-                                    vm, this@SharedTransitionLayout, screenScope, bottomInset,
+                                AppTab.HOME -> HomeScreen(
+                                    vm, this@SharedTransitionLayout, screenScope, bottomInset, tablet,
                                     onOpen = open, onPlaylistMenu = { plMenuId = it }, onAdd = { showAdd = true }, onMix = { showMix = true }
                                 )
                                 AppTab.SEARCH -> SearchPage(vm, bottomInset) { tr, pid, i -> menuTarget = MenuTarget(tr, pid, i) }
                                 AppTab.SETTINGS -> when (inner) {
                                     "stats" -> StatsPage(vm, bottomInset) { sub = null }
                                     "tools" -> ToolsPage(bottomInset, { sub = null }) { if (it == Tool.STANDBY) standby = true else tool = it }
-                                    else -> SettingsPage(vm, bottomInset, if (tablet) ({ tab = AppTab.HOME }) else null)
+                                    else -> SettingsPage(vm, bottomInset, null)
                                 }
                             }
                         }
@@ -327,13 +358,24 @@ fun PlayerScreen(vm: MainViewModel) {
         }
         }
 
-        if (tablet) CompositionLocalProvider(LocalBackdrop provides bgBackdrop) {
-            Box(Modifier.width(sideW).fillMaxHeight().graphicsLayer { alpha = 1f - 0.4f * expand.value }) {
-                HomeScreen(
-                    vm, null, null, bottomInset, selected = openId,
-                    onOpen = open, onPlaylistMenu = { plMenuId = it }, onAdd = { showAdd = true }, onMix = { showMix = true },
-                    onSearch = { openId = null; tab = AppTab.SEARCH }
+        if (tablet) {
+            val hide = Modifier.graphicsLayer { alpha = (1f - expand.value * 2f).coerceIn(0f, 1f) }
+            // 오른쪽 옆판: 재생 화면이 늘 떠 있어요
+            androidx.compose.animation.AnimatedVisibility(
+                pane, Modifier.align(Alignment.CenterEnd), enter = androidx.compose.animation.slideInHorizontally { it } + fadeIn(), exit = androidx.compose.animation.slideOutHorizontally { it } + fadeOut()
+            ) {
+                NowSide(
+                    vm, Modifier.systemBarsPadding().padding(top = 8.dp, bottom = 12.dp, end = 12.dp).width(sidePaneWidth(conf.screenWidthDp) - 12.dp).fillMaxHeight().then(hide),
+                    onOpen = openPlayer, onQueue = { showQueue = true }, onEq = { showEq = true }, onArtist = { ListUi.artist = vm.nowArtist },
+                    onInfo = { if (vm.playingUrl.isNotEmpty()) infoTrack = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000) }
                 )
+            }
+            // 위 가운데 탭
+            val tabTop by androidx.compose.animation.core.animateDpAsState(if (openId == null) 17.dp else 3.dp, label = "tabTop")
+            CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
+                Box(Modifier.fillMaxWidth().padding(end = sideW).statusBarsPadding().padding(top = tabTop).then(hide), contentAlignment = Alignment.TopCenter) {
+                    TopTabs(if (openId == null) tab else AppTab.HOME, { openId = null; sub = null; tab = it })
+                }
             }
         }
 
@@ -349,7 +391,7 @@ fun PlayerScreen(vm: MainViewModel) {
         ) {
             CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
                 if (tablet) {
-                    if (hasCurrent) WideBar(vm, onOpen = openPlayer, onQueue = { showQueue = true })
+                    if (hasCurrent && !pane) WideBar(vm, onOpen = openPlayer, onQueue = { showQueue = true })
                 } else {
                     Dock(if (openId == null) tab else AppTab.HOME, { openId = null; sub = null; tab = it }, fold, { folded = false }, if (!hasCurrent) null else ({ compact, bare ->
                         MiniPlayer(

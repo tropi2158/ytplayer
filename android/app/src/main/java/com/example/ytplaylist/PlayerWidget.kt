@@ -176,7 +176,7 @@ object WidgetUpdater {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-    private fun mediaPi(ctx: Context, code: Int, key: Int): PendingIntent {
+    fun mediaPi(ctx: Context, code: Int, key: Int): PendingIntent {
         val i = Intent(Intent.ACTION_MEDIA_BUTTON)
             .setComponent(ComponentName(ctx, MediaButtonReceiver::class.java))
             .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, key))

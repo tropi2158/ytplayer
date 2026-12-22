@@ -544,6 +544,7 @@ private fun SettingsGroup(
 @Composable
 fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBack: (() -> Unit)?) {
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
+    val ctxSet = LocalContext.current
     val dynamicOn = vm.dynamicColor && dynamicAvailable
     val glass = LocalGlass.current
     val tick = rememberTick()
@@ -637,6 +638,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
                 }
                 SwitchRow("스크롤하면 막대 접기", "목록을 내리면 탭이 동그랗게 줄고, 올리면 다시 펴져요", vm.barFold, vm::updateBarFold)
+                if (remember { Pip.supported(ctxSet) }) SwitchRow("다른 앱으로 가면 작은 창", "노래가 나오는 동안 앱을 나가면 가사가 보이는 작은 창이 떠요", vm.pipAuto, vm::updatePipAuto)
                 SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
@@ -661,6 +663,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     vm.longResume, vm::updateLongResume
                 )
                 SwitchRow("조용한 구간 건너뛰기", "곡 앞뒤의 빈 시간을 넘겨서 끊김 없이 이어져요", vm.skipSilence, vm::updateSkipSilence)
+                SwitchRow("목록마다 듣던 자리 기억", "다른 목록을 듣다 돌아와도 멈춘 곡과 위치부터 이어져요", vm.listSpot, vm::updateListSpot)
                 SwitchRow("알아서 물어보기", "앞부분을 자꾸 넘기거나 같은 곳을 되돌려 들으면, 필요한 기능을 한 번 물어봐요", vm.suggestOn, vm::updateSuggest)
                 SwitchRow("귀 쉬기 알림", "이어폰으로 한 시간을 이어 들으면 잠깐 쉬라고 알려줘요", vm.earBreak, vm::updateEarBreak)
                 Text("크로스페이드 (곡 전환 페이드)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
@@ -689,6 +692,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
             }
             SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 분위기 섞기 · 새 곡 확인", initiallyOpen = false) {
                 if (Blocked.songs.isNotEmpty()) InsetRow(Icons.Default.Block, "다시 안 듣는 곡 ${Blocked.songs.size}", "눌러서 다시 듣기로 바꿔요", divider = false) { MoreUi.blocked = true }
+                SwitchRow("같은 가수 띄엄띄엄", "셔플할 때 한 가수가 연달아 나오지 않게 섞어요", vm.artistGap, vm::updateArtistGap)
                 SwitchRow("신곡 알림", "자주 듣는 가수가 새 노래를 올리면 알려줘요 (하루 두 번 확인)", vm.releaseAlert, vm::updateReleaseAlert)
                 SwitchRow(
                     "건너뛴 곡 기억",

@@ -489,7 +489,7 @@ private fun ArtPager(vm: MainViewModel, modifier: Modifier, wide: Boolean = fals
 
 /** 시크바: 진행 위치는 '그리기'에서만 계산해 매 프레임 흐르고, 끄는 동안 손잡이가 커지며 시간 풍선이 떠요 */
 @Composable
-private fun SeekBar(vm: MainViewModel) {
+fun SeekBar(vm: MainViewModel, bubble: Boolean = true) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val dragState = rememberUpdatedState(drag)
     var lastDrag by remember { mutableFloatStateOf(0f) }
@@ -502,8 +502,10 @@ private fun SeekBar(vm: MainViewModel) {
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     val shade = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
     val edge = MaterialTheme.colorScheme.onSurface
+    val gap = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    val cutList = remember(vm.playingUrl, SongPrefs.cuts[vm.playingUrl]) { SongPrefs.cutsOf(vm.playingUrl) }
 
-    Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.BottomCenter) {
+    if (bubble) Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.BottomCenter) {
         if (thumb.value > 0.01f) {
             GlassSurface(
                 modifier = Modifier.graphicsLayer {
@@ -566,6 +568,8 @@ private fun SeekBar(vm: MainViewModel) {
                 clipPath(bar) {
                     drawRect(trackColor)
                     drawRect(primary, size = Size(size.width * f, size.height))
+                    // 빼 둔 부분은 비워 보이게
+                    if (d > 0) cutList.forEach { c -> drawRect(gap, Offset(size.width * c.first / d, 0f), Size(size.width * (c.last - c.first) / d, size.height)) }
                     // 구간 반복: 반복하는 부분 말고는 흐리게
                     if (d > 0 && AbLoop.url == vm.playingUrl && AbLoop.a >= 0) {
                         val x0 = size.width * AbLoop.a / d
@@ -586,18 +590,26 @@ private fun SeekBar(vm: MainViewModel) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(fmtTime(shownPos), style = MaterialTheme.typography.bodySmall)
         // 구간 반복 중일 때만: 다음에 할 일이 바로 여기에
-        if (AbLoop.url == vm.playingUrl && AbLoop.a >= 0) Text(
-            if (AbLoop.b < 0) "${fmtTime(AbLoop.a)}부터 · 여기까지 반복" else "${fmtTime(AbLoop.a)}~${fmtTime(AbLoop.b)} 반복 끄기",
-            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(CircleShape).background(subtle(0.12f)).clickable { vm.abStep() }.padding(horizontal = 12.dp, vertical = 5.dp)
-        )
+        if (AbLoop.url == vm.playingUrl && AbLoop.a >= 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (AbLoop.b < 0) LoopPill("${fmtTime(AbLoop.a)}부터 · 여기까지 반복") { vm.abStep() }
+            else {
+                LoopPill("반복 끄기") { vm.abStep() }
+                LoopPill("이 부분 빼기") { vm.cutLoop() }
+            }
+        }
         Text("-" + fmtTime((vm.durationMs - shownPos).coerceAtLeast(0L)), style = MaterialTheme.typography.bodySmall)
     }
 }
 
+@Composable
+private fun LoopPill(text: String, onClick: () -> Unit) = Text(
+    text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
+    modifier = Modifier.clip(CircleShape).background(subtle(0.12f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp)
+)
+
 /** 가사: 싱크 가사면 지금 부르는 줄이 커지고 밝아지며 자동으로 따라 내려가요 */
 @Composable
-private fun LyricsView(vm: MainViewModel, modifier: Modifier) {
+fun LyricsView(vm: MainViewModel, modifier: Modifier, side: Boolean = false) {
     val state = vm.lyrics
     val url = vm.playingUrl
     val texts = when (state) {
@@ -640,7 +652,7 @@ private fun LyricsView(vm: MainViewModel, modifier: Modifier) {
                     Icon(Icons.Default.Add, "가사 당기기", Modifier.size(40.dp).padding(2.dp).clip(CircleShape).background(subtle(0.07f)).clickable { SongPrefs.nudgeLyrics(url, 500L) }.padding(8.dp), tint = muted)
                 }
                 Spacer(Modifier.weight(1f))
-                Icon(
+                if (!side) Icon(
                     if (LyricsUi.full) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                     "가사 전체 화면",
                     Modifier.size(40.dp).clip(CircleShape).clickable { LyricsUi.full = !LyricsUi.full }.padding(8.dp),
@@ -762,7 +774,7 @@ private fun SyncedLyrics(vm: MainViewModel, lines: List<LyricLine>, subs: List<S
  * (넘길 초: 처음엔 3초씩, 오래 누르면 10초씩)
  */
 @Composable
-private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val tick = rememberTick()
     val longTick = rememberLongTick()
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -862,7 +874,7 @@ private fun AudioVisualizer(vm: MainViewModel, expand: Animatable<Float, Animati
 /** 재생 화면 '⋯': 자주 쓰는 네 가지는 위에 크게, 나머지는 줄로. 소리·타이머는 재생 화면 아래 막대에 있어요 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onArtist: () -> Unit, onAdd: () -> Unit) {
+fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onArtist: () -> Unit, onAdd: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val t = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
@@ -893,8 +905,11 @@ private fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: ()
             Spacer(Modifier.height(8.dp))
             SheetRow(Icons.Default.PersonSearch, "가수 페이지", onClick = go(onArtist))
             SheetRow(Icons.Default.Loop, if (looping) "구간 반복 끄기" else "지금부터 구간 반복", onClick = go { if (looping) AbLoop.clear() else vm.abStep() })
+            val cut = SongPrefs.cutsOf(t.url).size
+            if (cut > 0) SheetRow(Icons.Default.Restore, "빼 둔 부분 ${cut}곳 다시 듣기", onClick = go { vm.restoreCuts(t.url) })
             SheetRow(Icons.Default.FirstPage, if (st != null) "늘 ${fmtTime(st)}부터 시작 · 지우기" else "이 곡은 늘 여기부터 시작", onClick = go { if (st != null) vm.clearStart() else vm.setStartHere() })
             SheetRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 보기" else "메모 남기기", onClick = go { ListUi.noteFor = t })
+            if (remember { Pip.supported(ctx) }) SheetRow(Icons.Default.PictureInPictureAlt, "작은 창으로 띄우기", onClick = go { Pip.ask++ })
             SheetRow(Icons.Default.Info, "곡 정보", onClick = go(onInfo))
             SheetRow(Icons.Default.OndemandVideo, "유튜브에서 보기", onClick = go { vm.handoffLink()?.let { l -> send(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(l))) } })
             SheetRow(Icons.Default.Block, "이 곡 다시 안 듣기", onClick = go { vm.block(t, true) })

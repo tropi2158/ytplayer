@@ -48,36 +48,19 @@ adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; 
 # 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 로그로 확인)
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
-BAR=2234
-# 아래 탭: 홈 208 · 찾기 540 · 설정 871 / 그 위 재생 막대 2030
-shot 01-home 10
-tap 790 540; shot 02-list 4
-adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
-shot 03-list-mini 9
-[ "${1:-}" = perf ] && finish
-tap 981 195; shot 04-list-menu 7; back 3
-tap 988 1325; shot 04b-track-menu 7; back 3
-tap 208 $BAR; shot 05-home-mini 4
-hold 300 700; sleep 1.2; up 300 700; shot 05b-list-hold 6; back 3
-drag 540 1500 540 1000 600; shot 06-home-scrolled 4; tap 115 $BAR; sleep 2
-tap 871 $BAR; shot 08-settings 4
-tap 540 400; sleep 3; adb shell input text EQ; shot 08b-settings-find 5; back 3
-tap 400 2030; shot 09-player 9
-tap 418 2106; shot 09b-sound 7; back 4
-tap 970 195; shot 09c-more 7; back 4
-drag 967 1857 967 1858 1200; shot 09d-repeat 6; back 4
-tap 662 2106; shot 09e-timer 6; back 4
-tap 907 2106; shot 09f-queue 7
-drag 975 1190 975 1520 2500; shot 09g-queue-moved 5; back 4
-adb shell cmd uimode night no; shot 12-light-player 6
-back 3; adb shell cmd uimode night yes; sleep 3
-# ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
 t() { adb shell input tap $1 $2; }
-adb shell wm size 1600x1000; adb shell wm density 200; sleep 8
-shot 20-tab-home 4
-t 150 269; shot 21-tab-list 4
-t 312 80; shot 22-tab-search 5
-t 150 861; shot 23-tab-player 6
-back 3; back 2
-adb shell wm size 1000x1600; sleep 8; shot 24-tab-portrait 4
+# 사용자는 태블릿으로 써요: 가로(1280x800dp)부터
+adb shell wm size 1600x1000; adb shell wm density 200; sleep 14
+shot 20-tab-home 6
+adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
+shot 21-tab-playing 12
+t 150 420; shot 22-tab-list 6
+t 1324 585; shot 23-side-lyrics 6
+t 1537 357; shot 24-side-more 7; back 3
+t 1340 160; shot 25-tab-player 7; back 4
+t 560 72; shot 26-tab-search 5
+t 670 72; shot 27-tab-settings 5
+t 440 72; sleep 2; adb shell cmd uimode night no; shot 28-tab-light 6; adb shell cmd uimode night yes; sleep 3
+adb shell wm size 1000x1600; sleep 8; shot 29-tab-portrait 5
+adb shell wm size 720x1600; adb shell wm density 280; sleep 8; shot 30-phone 5
 finish

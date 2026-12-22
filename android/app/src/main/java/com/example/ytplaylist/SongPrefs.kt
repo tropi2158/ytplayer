@@ -19,6 +19,8 @@ object SongPrefs {
     val notes = mutableStateMapOf<String, String>()
     val startMs = mutableStateMapOf<String, Long>()
     val lyricOffset = mutableStateMapOf<String, Long>()
+    /** 듣지 않고 건너뛸 부분 "시작-끝,시작-끝" (밀리초) */
+    val cuts = mutableStateMapOf<String, String>()
 
     private val skips = HashMap<String, Int>()
     private val dones = HashMap<String, Int>()
@@ -33,6 +35,7 @@ object SongPrefs {
         val p = ctx.applicationContext.getSharedPreferences("yt", Context.MODE_PRIVATE)
         prefs = p
         readStr(p, "sp_notes") { k, v -> notes[k] = v }
+        readStr(p, "sp_cuts") { k, v -> cuts[k] = v }
         readNum(p, "sp_start") { k, v -> startMs[k] = v.toLong() }
         readNum(p, "sp_lyoff") { k, v -> lyricOffset[k] = v.toLong() }
         readNum(p, "sp_skip") { k, v -> skips[k] = v.toInt() }
@@ -58,6 +61,34 @@ object SongPrefs {
     fun setStart(url: String, ms: Long) {
         if (ms <= 0) startMs.remove(url) else startMs[url] = ms
         writeNum("sp_start", startMs)
+    }
+
+    fun cutsOf(url: String): List<LongRange> = parseCuts(cuts[url])
+
+    fun parseCuts(s: String?): List<LongRange> = s?.split(',')?.mapNotNull { r ->
+        val a = r.substringBefore('-').toLongOrNull() ?: return@mapNotNull null
+        val b = r.substringAfter('-', "").toLongOrNull() ?: return@mapNotNull null
+        if (b > a) a..b else null
+    }.orEmpty()
+
+    /** 겹치거나 맞닿은 부분은 하나로 합쳐요 */
+    fun mergeCuts(l: List<LongRange>): List<LongRange> {
+        val out = ArrayList<LongRange>()
+        for (r in l.sortedBy { it.first }) {
+            val p = out.lastOrNull()
+            if (p != null && r.first <= p.last + 500) out[out.size - 1] = p.first..maxOf(p.last, r.last) else out += r
+        }
+        return out
+    }
+
+    fun addCut(url: String, from: Long, to: Long) {
+        cuts[url] = mergeCuts(cutsOf(url) + listOf(from..to)).joinToString(",") { "${it.first}-${it.last}" }
+        writeStr("sp_cuts", cuts)
+    }
+
+    fun setCuts(url: String, v: String?) {
+        if (v.isNullOrEmpty()) cuts.remove(url) else cuts[url] = v
+        writeStr("sp_cuts", cuts)
     }
 
     fun nudgeLyrics(url: String, deltaMs: Long) {

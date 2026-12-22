@@ -560,6 +560,11 @@ class PlaybackService : MediaLibraryService() {
             // 건너뛴 곡 기억: 자주 넘긴 곡은 뒤로, 끝까지 듣는 곡은 앞으로 (확률적으로)
             prefs.getBoolean("smart_shuffle", true) -> ShuffleSmart.weightedOrder(others, urlAt, rnd)
             else -> others.shuffled(rnd)
+        }.let { order ->
+            if (!prefs.getBoolean("artist_gap", true)) order else {
+                val names = Array(n) { i -> TitleClean.artist(p.getMediaItemAt(i).mediaMetadata.artist?.toString() ?: "").lowercase() }
+                ShuffleSmart.spread(order, names[cur]) { names[it] }
+            }
         }
         val arr = IntArray(n)
         arr[0] = cur
@@ -727,6 +732,14 @@ class PlaybackService : MediaLibraryService() {
                 PlaybackEvents.messages.tryEmit("음악이 아닌 구간을 건너뛰었어요")
                 return
             }
+        }
+
+        // 1-1) 이 곡에서 빼 둔 부분 건너뛰기
+        val cut = item0Url(p).let { u -> if (SongPrefs.cuts.containsKey(u)) SongPrefs.cutsOf(u).firstOrNull { pos >= it.first && pos < it.last - 300 } else null }
+        if (cut != null) {
+            if (dur != C.TIME_UNSET && cut.last >= dur - 1500L && p.hasNextMediaItem() && p.repeatMode != Player.REPEAT_MODE_ONE) p.seekToNextMediaItem()
+            else p.seekTo(if (dur != C.TIME_UNSET) cut.last.coerceAtMost(dur) else cut.last)
+            return
         }
 
         // 1-2) A-B 구간 반복
@@ -922,6 +935,7 @@ class PlaybackService : MediaLibraryService() {
             .putString("resume_pid", pid)
             .putString("resume_url", urlOf(item.mediaId))
             .putLong("resume_pos", p.currentPosition)
+            .putString("lp_$pid", "${p.currentPosition}|${urlOf(item.mediaId)}") // 목록마다 듣던 자리
             .apply()
     }
 

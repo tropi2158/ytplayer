@@ -145,8 +145,8 @@ private fun Caption(text: String, modifier: Modifier = Modifier) =
 /** 폰에서는 홈 화면, 태블릿에서는 왼쪽에 늘 떠 있는 목록 */
 @Composable
 fun HomeScreen(
-    vm: MainViewModel, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, bottomInset: Dp, selected: String? = null,
-    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onMix: () -> Unit, onSearch: (() -> Unit)? = null
+    vm: MainViewModel, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, bottomInset: Dp, tablet: Boolean = false,
+    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onMix: () -> Unit
 ) {
     LaunchedEffect(Unit) { vm.refreshAutoLists() }
     var menu by remember { mutableStateOf(false) }
@@ -162,29 +162,17 @@ fun HomeScreen(
         }
     }
     val lists = if (tag.isEmpty()) vm.playlists else vm.playlists.filter { it.tag == tag }
-    val row: @Composable (Playlist, Modifier) -> Unit = { p, m ->
-        val down = PinnedDownloader.progress[p.id]
-        PlainRow(
-            p.shownName(), if (down != null) "저장 중 ${down.first}/${down.second}" else "${p.tracks.size}곡", m,
-            on = selected == p.id, live = if (vm.playingPid == p.id) vm.isPlaying else null,
-            onClick = { onOpen(p.id) }, onLongClick = { hold(p.id) }
-        ) { PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).size(60.dp), 12.dp) }
-    }
-    val pane = onSearch != null // 태블릿 왼쪽 목록
     val head: @Composable () -> Unit = {
         PageHead(if (tag.isEmpty()) "내 음악" else "#$tag") {
-            if (onSearch != null) GlassIconButton(Icons.Default.Search, "찾기", onSearch, iconSize = 21.dp)
-            else GlassIconButton(Icons.Default.Add, "새 플레이리스트", onAdd, iconSize = 23.dp)
+            GlassIconButton(Icons.Default.Add, "새 플레이리스트", onAdd, iconSize = 23.dp)
             Box {
                 GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menu = true }, iconSize = 21.dp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
-                    if (pane) DropdownMenuItem(text = { Text("새 플레이리스트") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = item(onAdd))
                     DropdownMenuItem(text = { Text("조건 목록 만들기") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = item { MoreUi.rule = SmartRule() })
                     DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
                     if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
                     tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
-                    if (pane) DropdownMenuItem(text = { Text("설정") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = item { FeatureNav.open("settings") })
                 }
             }
         }
@@ -196,18 +184,8 @@ fun HomeScreen(
             action = { Button(onClick = onAdd) { Text("플레이리스트 추가") } }
         )
     }
-    if (pane) {
-        LazyColumn(Modifier.fillMaxSize().fadeUnderStatusBar(), contentPadding = pagePad(bottomInset)) {
-            item(key = "head") { Column { head(); Spacer(Modifier.height(10.dp)) } }
-            items(lists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
-            if (!vm.hasUserPlaylists) item(key = "none") { none() }
-            if (tag.isEmpty() && vm.autoLists.isNotEmpty()) {
-                item(key = "autoT") { Caption("자동으로 모은 목록") }
-                items(vm.autoLists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
-            }
-        }
-        return
-    }
+    // 태블릿: 좋아요와 저절로 모인 목록은 위에 작은 칸으로, 아래에는 내 커버만
+    val tiles = tablet && tag.isEmpty()
     // 폰: 큰 커버 두 줄. 커버를 누르면 열리고, 커버 위 유리 버튼을 누르면 바로 재생
     val drag = remember { GridDrag() }
     val card: @Composable (Playlist, Modifier) -> Unit = { p, m ->
@@ -222,7 +200,7 @@ fun HomeScreen(
     }
     val pad = pagePad(bottomInset)
     LazyVerticalGrid(
-        GridCells.Adaptive(150.dp),
+        GridCells.Adaptive(if (tablet) 172.dp else 150.dp),
         Modifier.fillMaxSize().fadeUnderStatusBar().onGloballyPositioned { drag.grid = it }.pointerInput(Unit) {
             // 길게 눌러 집은 뒤: 끌면 옮기기, 그대로 떼면 메뉴
             awaitEachGesture {
@@ -249,7 +227,8 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "head", span = full) { Column(bleed) { head() } }
-        gridItems(lists, key = { it.id }) { p ->
+        if (tiles) item(key = "tiles", span = full) { Box(bleed) { HomeTiles(vm, lists.filter { it.id == FAV_ID } + vm.autoLists, SIDE, onOpen, hold) } }
+        gridItems(if (tiles) lists.filter { it.id != FAV_ID } else lists, key = { it.id }) { p ->
             val held = drag.id == p.id
             card(
                 p, (if (held) Modifier.zIndex(1f) else Modifier.animateItem())
@@ -263,7 +242,7 @@ fun HomeScreen(
             )
         }
         if (!vm.hasUserPlaylists) item(key = "none", span = full) { none() }
-        if (tag.isEmpty() && vm.autoLists.isNotEmpty()) {
+        if (!tablet && tag.isEmpty() && vm.autoLists.isNotEmpty()) {
             item(key = "autoT", span = full) { Box(bleed) { Caption("자동으로 모은 목록") } }
             gridItems(vm.autoLists, key = { it.id }) { p -> card(p, Modifier.animateItem()) }
         }
@@ -318,7 +297,7 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
             if (p.tracks.isNotEmpty()) CompositionLocalProvider(LocalBackdrop provides drop) {
                 GlassSurface(
                     Modifier.align(Alignment.BottomEnd).padding(9.dp).size(46.dp), shape = CircleShape, inkOver = true,
-                    onClick = { if (mine) vm.togglePlay() else vm.playAllIn(p.id) }
+                    onClick = { if (mine) vm.togglePlay() else vm.playOrResume(p.id) }
                 ) { PlayPauseIcon(mine && vm.isPlaying, 25.dp) }
             }
         }
@@ -476,12 +455,29 @@ fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, fold: State<Float>, onUnfol
     }
 }
 
+/** 태블릿 위 가운데 탭 (글자 옆에 아이콘, 낮은 유리 막대) */
+@Composable
+fun TopTabs(selected: AppTab?, onTab: (AppTab) -> Unit, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val behind = LocalBackdrop.current
+    val liquid = LocalGlass.current && liquidSupported && behind != null && behind.usableIn(LocalView.current)
+    val clear = LocalGlassClear.current
+    val spec = remember(dark, clear) { GlassSpecs.bar(dark, clear) }
+    val glass = rememberBackdrop()
+    val pair = remember { GlassPair() }
+    val gel = rememberGel()
+    Box(modifier.width(300.dp).height(46.dp)) {
+        if (liquid) Box(Modifier.fillMaxSize().onSizeChanged { pair.a = Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) }.liquidPair(behind!!, pair, spec, dark, glass, gel))
+        LensTabs(selected, onTab, { 0f }, {}, if (liquid) glass else null, gel, inline = true)
+    }
+}
+
 /**
  * 탭 막대. 누르거나 끌면 선택 표시가 투명한 렌즈로 부풀어 미끄러지고, 지나가는 아이콘이 휘어 보여요.
  * 접히면 지금 탭 아이콘만 가운데 남고, 누르면 다시 펴져요. glass = Dock이 그린 유리 (없으면 납작한 판)
  */
 @Composable
-private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Float, onUnfold: () -> Unit, glass: LayerBackdrop?, gel: Gel) {
+private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Float, onUnfold: () -> Unit, glass: LayerBackdrop?, gel: Gel, inline: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < 0.5f
     val tick = rememberTick()
@@ -506,7 +502,7 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
     val folded by remember { derivedStateOf { foldNow() > 0.5f } }
     var full by remember { mutableIntStateOf(0) } // 펼쳤을 때의 폭
     Box(
-        Modifier.then(inkMod)
+        (if (inline) Modifier.fillMaxSize() else Modifier).then(inkMod)
             .onSizeChanged { if (foldNow() <= 0f) full = it.width }
             .then(if (glass == null) Modifier.glassShadow(CircleShape, 24.dp, 0.14f) else Modifier)
             .semantics { if (folded) { contentDescription = "탭 펼치기"; onClick { unfold(); true } } }
@@ -550,7 +546,7 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
                 }
             }
     ) {
-        val inner = 5.dp
+        val inner = if (inline) 4.dp else 5.dp
         // 선택 표시 + 아이콘: 렌즈가 유리와 함께 다시 굴절시켜요. 접히는 동안에도 펼친 폭 그대로 두고 옆으로 밀기만 해서 아이콘이 찌그러지지 않아요
         Box(Modifier.fillMaxSize().backdropSource(icons).clip(CircleShape).then(if (glass == null) Modifier.background(flat.copy(alpha = 0.96f)) else Modifier)) {
             Box(Modifier.fillMaxSize().layout { m, c ->
@@ -571,17 +567,19 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
                     tabs.forEach { t ->
                         val on = if (near >= 0) t.ordinal == near else t == selected
                         val mine = t.ordinal == home
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight()
+                        val m = Modifier.weight(1f).fillMaxHeight()
                                 .graphicsLayer { alpha = if (mine) 1f else (1f - foldNow() * 2.4f).coerceIn(0f, 1f) }
                                 .then(
                                     if (folded) Modifier.clearAndSetSemantics {} else Modifier.selectable(
                                         selected = t == selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                         indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(t) }
                                     )
-                                ),
-                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                                )
+                        if (inline) Row(m, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(t.icon, null, Modifier.size(18.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
+                            Spacer(Modifier.width(7.dp))
+                            Text(t.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f), maxLines = 1)
+                        } else Column(m, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(t.icon, null, Modifier.size(23.dp).graphicsLayer { translationY = foldNow().coerceIn(0f, 1f) * 8.dp.toPx() }, tint = if (on) ink else ink.copy(alpha = 0.72f))
                             Text(
                                 t.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f), maxLines = 1, softWrap = false,
@@ -612,21 +610,6 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
 }
 
 // ======================= 태블릿 =======================
-
-/** 태블릿에서 목록을 고르기 전 오른쪽: 지금 곡 커버 하나만 크게 */
-@Composable
-fun NowPane(vm: MainViewModel, bottomInset: Dp, onOpen: () -> Unit) {
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = bottomInset).padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (vm.currentIndex < 0) {
-            EmptyState(Icons.Default.MusicNote, "무엇을 들을까요?", "왼쪽에서 플레이리스트를 골라 보세요")
-            return@Column
-        }
-        HiResImage(vm.nowArt, null, Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpen))
-        Spacer(Modifier.height(28.dp))
-        Text(TitleClean.title(vm.nowTitle, vm.nowArtist), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(TitleClean.artist(vm.nowArtist), style = MaterialTheme.typography.bodyLarge, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
 
 val WIDE_BAR_HEIGHT = 84.dp
 
@@ -668,11 +651,11 @@ fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier
                     val ink = MaterialTheme.colorScheme.onSurface
                     Box(
                         Modifier.weight(1f).height(22.dp)
-                            .pointerInput(Unit) { detectTapGestures { o -> vm.seek((o.x / size.width * vm.durationMs).toLong()) } }
+                            .pointerInput(Unit) { detectTapGestures { o -> vm.userSeek((o.x / size.width * vm.durationMs).toLong()) } }
                             .pointerInput(Unit) {
                                 detectHorizontalDragGestures(
                                     onDragStart = { o -> drag = (o.x / size.width).coerceIn(0f, 1f) },
-                                    onDragEnd = { drag?.let { vm.seek((it * vm.durationMs).toLong()) }; drag = null },
+                                    onDragEnd = { drag?.let { vm.userSeek((it * vm.durationMs).toLong()) }; drag = null },
                                     onDragCancel = { drag = null }
                                 ) { ch, d -> ch.consume(); drag = ((drag ?: 0f) + d / size.width).coerceIn(0f, 1f) }
                             }

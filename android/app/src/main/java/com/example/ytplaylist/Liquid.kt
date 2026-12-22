@@ -385,27 +385,27 @@ data class GlassSpec(
 object GlassSpecs {
     /** 떠 있는 버튼·칩 */
     fun control(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 1.2.dp, soft = if (clear) 2.dp else 8.dp, bevel = 17.dp, bend = 22.dp,
-        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.07f else 0.18f) else (if (clear) 0.26f else 0.56f)),
+        blur = if (clear) 0.6.dp else 1.2.dp, soft = if (clear) 0.6.dp else 8.dp, bevel = 17.dp, bend = 22.dp,
+        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.03f else 0.18f) else (if (clear) 0.14f else 0.56f)),
         dispersion = 0.08f, saturation = 1.25f, adapt = if (dark) 0f else 0.25f,
         highlight = if (dark) 1.05f else 0.8f, shadow = 14.dp, shadowAlpha = 0.12f
     )
 
     /** 탭 막대·미니 플레이어: 뒤로 글자가 지나가도 읽혀야 하는 큰 판 */
     fun bar(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 4.dp, soft = if (clear) 11.dp else 17.dp, bevel = 24.dp, bend = 30.dp,
+        blur = if (clear) 1.5.dp else 4.dp, soft = if (clear) 4.5.dp else 17.dp, bevel = 24.dp, bend = 30.dp,
         // 막을 덮는 게 아니라 빛을 더해요. 글자가 안 읽힐 만큼 밝아지면 유리 대신 글자색이 바뀌어요 (rememberGlassInk)
-        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.09f else 0.22f) else (if (clear) 0.36f else 0.68f)),
+        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.045f else 0.22f) else (if (clear) 0.22f else 0.68f)),
         dispersion = 0.07f, saturation = 1.3f, adapt = if (dark) 0f else 0.30f,
         highlight = if (dark) 0.95f else 0.8f, shadow = 24.dp, shadowAlpha = 0.14f
     )
 
     /** 메뉴·시트·알림창: 글이 많은 판 */
     fun panel(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = 13.dp, soft = 8.dp, bevel = 26.dp, bend = 34.dp,
-        tint = if (dark) Color(0xFF303036).copy(alpha = if (clear) 0.44f else 0.82f)
-        else Color(0xFFFAFAFB).copy(alpha = if (clear) 0.50f else 0.86f),
-        dispersion = 0.07f, adapt = if (clear) 0.28f else 0.12f, saturation = 1.45f,
+        blur = if (clear) 9.dp else 15.dp, bevel = 26.dp, bend = 34.dp,
+        tint = if (dark) Color(0xFF2C2C32).copy(alpha = if (clear) 0.34f else 0.82f)
+        else Color(0xFFFAFAFB).copy(alpha = if (clear) 0.42f else 0.86f),
+        dispersion = 0.07f, adapt = if (clear) 0.36f else 0.12f, saturation = 1.45f,
         highlight = if (dark) 0.95f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.20f else 0.14f, lift = false
     )
 
@@ -687,7 +687,7 @@ fun Modifier.liquidGlass(
             val blurPx = spec.blur.toPx()
             val lw = w + pad * 2
             val lh = gh + pad * 2
-            val small = blurPx >= 3.dp.toPx()
+            val small = blurPx >= 1.4.dp.toPx()
             if (small) {
                 // 어차피 흐릴 그림이라 작게 그려 흐린 뒤 키워요. 유리마다 뒤 화면을 다시 그리는 값이 1/9로 줄어요
                 val k = if (blurPx >= 6.dp.toPx()) 1f / 3f else 0.5f

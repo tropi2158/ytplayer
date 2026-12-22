@@ -1322,6 +1322,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playAllIn(pid: String) = playIn(pid, 0)
 
+    /** 이 목록에서 마지막으로 듣던 곡과 위치. 처음이나 다름없으면 null */
+    fun spotOf(p: Playlist): Pair<Int, Long>? {
+        if (!listSpot || p.id == playingPid) return null
+        val v = prefs.getString("lp_${p.id}", null) ?: return null
+        val pos = v.substringBefore('|').toLongOrNull() ?: return null
+        val i = p.tracks.indexOfFirst { it.url == v.substringAfter('|') }
+        return if (i < 0 || (i == 0 && pos < 30_000L)) null else i to pos
+    }
+
+    /** 듣던 자리가 있으면 거기부터, 없으면 처음부터 */
+    fun playOrResume(pid: String) {
+        val p = playlists.firstOrNull { it.id == pid } ?: autoLists.firstOrNull { it.id == pid } ?: return
+        val (i, pos) = spotOf(p) ?: return playAllIn(pid)
+        playIn(pid, i)
+        seek(pos)
+        ask("'${p.tracks[i].shownTitle.take(16)}' 듣던 곳부터 이어요", "처음부터", {}) { playAllIn(pid) }
+    }
+    var listSpot by mutableStateOf(prefs.getBoolean("list_spot", true))
+        private set
+    fun updateListSpot(v: Boolean) { listSpot = v; putBool("list_spot", v) }
+    var artistGap by mutableStateOf(prefs.getBoolean("artist_gap", true))
+        private set
+    fun updateArtistGap(v: Boolean) { artistGap = v; putBool("artist_gap", v) }
+    var pipAuto by mutableStateOf(prefs.getBoolean("pip_auto", false))
+        private set
+    fun updatePipAuto(v: Boolean) { pipAuto = v; putBool("pip_auto", v) }
+
+    /** 반복하려고 정한 부분을, 앞으로는 듣지 않게 빼요 */
+    fun cutLoop() {
+        if (!AbLoop.active) return
+        val u = AbLoop.url
+        val before = SongPrefs.cuts[u]
+        SongPrefs.addCut(u, AbLoop.a, AbLoop.b)
+        AbLoop.clear()
+        toast("이제 이 부분은 건너뛰어요") { SongPrefs.setCuts(u, before) }
+    }
+    fun restoreCuts(u: String) {
+        val before = SongPrefs.cuts[u] ?: return
+        SongPrefs.setCuts(u, null)
+        toast("뺐던 부분을 다시 들어요") { SongPrefs.setCuts(u, before) }
+    }
+
     fun shuffleIn(pid: String) {
         if (selectedId != pid) select(pid)
         playShuffled()
