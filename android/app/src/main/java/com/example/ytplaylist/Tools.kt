@@ -82,8 +82,8 @@ private fun toolIcon(t: Tool) = when (t) {
 // ======================= 도구 모음 =======================
 
 @Composable
-fun ToolsPage(bottomInset: androidx.compose.ui.unit.Dp, onPick: (Tool) -> Unit) {
-    TabPage("도구", bottomInset) {
+fun ToolsPage(bottomInset: androidx.compose.ui.unit.Dp, onBack: () -> Unit, onPick: (Tool) -> Unit) {
+    TabPage("도구 모음", bottomInset, onBack) {
         // 듣기 / 기록 / 관리로 나눠 담아요
         listOf(
             "듣기" to listOf(Tool.FOCUS, Tool.STANDBY, Tool.COLORS, Tool.QUIZ),

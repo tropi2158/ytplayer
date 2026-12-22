@@ -49,33 +49,36 @@ adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; 
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 BAR=2203
+# 탭 가운데: 홈 160 · 찾기 412 · 보관함 667 · 설정 920
 shot 01-home 10
-tap 828 700; shot 02-list 4
+tap 790 365; shot 02-list 4
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 8
 [ "${1:-}" = perf ] && finish
-sleep 3
-hold 540 1700; for y in 1600 1500 1400 1300 1200 1100 1000; do move 540 $y; sleep 0.1; done; sleep 1; shot 04-folded 1; up 540 1000
-hold 540 1200; for y in 1300 1400 1500 1600; do move 540 $y; done; sleep 1; up 540 1600; shot 05-unfolded 2
+drag 540 1700 540 800 500; shot 04-list-scrolled 3
+drag 540 800 540 2000 200; sleep 2
+back 2; shot 05-home-mini 3
+drag 540 1600 540 600 500; shot 06-home-folded 3
 drag 540 700 540 2000 200; sleep 2
-tap 968 178; shot 06-list-menu 3
-tap 760 260; shot 07-pick 2
-drag 540 1700 540 1100 400; sleep 1
-tap 540 900; sleep 1; tap 540 1250; shot 08-picked 2
-back; hold 540 1000; sleep 1; up 540 1000; shot 09-track-sheet 3
-back 2; back 2
-shot 10-home-mini 2
-hold 160 $BAR; sleep 0.4; move 260 $BAR; sleep 0.3; move 350 $BAR; sleep 0.3; move 400 $BAR; shot 11-lens 1; move 160 $BAR; sleep 1; up 160 $BAR; sleep 2
-drag 540 1600 540 700 400; shot 12-home-folded 2
-drag 540 900 540 1900 300; sleep 1
-tap 400 2030; shot 13-player 5
-tap 968 206; shot 14-player-more 3
-back 2; back 2
-tap 352 $BAR; shot 15-stats 3
-tap 735 $BAR; sleep 2; tap 540 610; sleep 2
-drag 540 1700 540 1000 400; shot 16-settings 2
-tap 945 $BAR; shot 17-search 4
-back 2; back 1; tap 160 $BAR; sleep 2
-adb shell cmd uimode night no; shot 18-light-home 5
-tap 828 700; shot 19-light-list 4
+tap 412 $BAR; shot 07-search 4
+tap 667 $BAR; shot 08-library 4
+tap 920 $BAR; shot 09-settings 3
+tap 540 420; shot 10-settings-sub 3
+back 2; tap 160 $BAR; sleep 2
+tap 400 2030; shot 11-player 7
+drag 540 1700 540 700 500; shot 12-player-lyrics 3
+drag 540 700 540 2000 300; sleep 1; drag 540 700 540 2200 200; shot 13-player-closed 3
+adb shell cmd uimode night no; shot 14-light-home 5
+tap 790 365; shot 15-light-list 4
+back 2; adb shell cmd uimode night yes; sleep 3
+# ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
+t() { adb shell input tap $1 $2; }
+adb shell wm size 1600x1000; adb shell wm density 200; sleep 8
+shot 20-tab-home 4
+t 150 495; shot 21-tab-list 4
+t 150 211; shot 22-tab-library 4
+t 150 149; shot 23-tab-search 4
+t 150 86; sleep 2; t 480 900; shot 24-tab-player 6
+back 3
+adb shell wm size 1000x1600; sleep 8; shot 25-tab-portrait 4
 finish

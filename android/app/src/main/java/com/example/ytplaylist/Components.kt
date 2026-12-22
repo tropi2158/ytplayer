@@ -101,9 +101,9 @@ fun GlassChip(label: String, selected: Boolean = false, icon: ImageVector? = nul
 @Composable
 private fun TrackRowContent(
     t: Track, selected: Boolean, playing: Boolean, cached: Boolean, pinned: Boolean, favorite: Boolean,
-    isNew: Boolean = false, picked: Boolean? = null
+    isNew: Boolean = false, picked: Boolean? = null, onMore: (() -> Unit)? = null
 ) {
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.animation.AnimatedVisibility(picked != null) {
             Icon(
                 if (picked == true) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
@@ -129,7 +129,8 @@ private fun TrackRowContent(
         Column(Modifier.weight(1f)) {
             Text(
                 t.shownTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) AlbumAccent.color else MaterialTheme.colorScheme.onSurface
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isNew) {
@@ -173,11 +174,9 @@ private fun TrackRowContent(
                 Spacer(Modifier.width(6.dp))
             }
         }
-        Text(
-            fmtTime(t.durationSec * 1000),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (picked == null && onMore != null) IconButton(onClick = onMore) {
+            Icon(Icons.Default.MoreHoriz, "${t.shownTitle} 메뉴", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Spacer(Modifier.width(8.dp))
     }
 }
 
@@ -285,12 +284,12 @@ fun TrackRow(
         )
 
         if (selected) {
-            Box(dragModifier.clip(shape).background(subtle(0.08f)).then(click)) {
-                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew, picked)
+            Box(dragModifier.clip(shape).then(click)) {
+                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew, picked, onLongClick)
             }
         } else {
             Box(dragModifier.clip(shape).then(click)) {
-                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew, picked)
+                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew, picked, onLongClick)
             }
         }
     }

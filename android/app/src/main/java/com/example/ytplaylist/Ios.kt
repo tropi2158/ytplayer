@@ -657,8 +657,8 @@ fun ModalBottomSheet(
 
 enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("홈", Icons.Default.Home),
-    STATS("통계", Icons.Default.BarChart),
-    TOOLS("도구", Icons.Default.Apps),
+    SEARCH("찾기", Icons.Default.Search),
+    LIBRARY("보관함", Icons.Default.LibraryMusic),
     SETTINGS("설정", Icons.Default.Settings)
 }
 
@@ -678,13 +678,17 @@ fun Modifier.fadeUnderStatusBar(): Modifier {
 
 /** 큰 제목(34pt) 아래로 내용이 이어지는 탭 화면 */
 @Composable
-fun TabPage(title: String, bottomInset: androidx.compose.ui.unit.Dp, content: @Composable ColumnScope.() -> Unit) {
+fun TabPage(title: String, bottomInset: androidx.compose.ui.unit.Dp, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().fadeUnderStatusBar(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(rememberScrollState())
                 .statusBarsPadding().navigationBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = bottomInset + 24.dp)
         ) {
+            if (onBack != null) {
+                GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
+                Spacer(Modifier.height(10.dp))
+            }
             LargeTitle(title)
             Spacer(Modifier.height(14.dp))
             content()
@@ -695,7 +699,7 @@ fun TabPage(title: String, bottomInset: androidx.compose.ui.unit.Dp, content: @C
 @Composable
 fun LargeTitle(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, modifier, style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 41.sp),
+        text, modifier, style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp, lineHeight = 36.sp),
         fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
     )
 }
@@ -730,7 +734,7 @@ val TAB_BAR_HEIGHT = 62.dp
 val BAR_COMPACT_HEIGHT = 52.dp
 
 /**
- * 떠 있는 유리 탭 막대 + 따로 떨어진 동그란 검색 버튼.
+ * 떠 있는 유리 탭 막대.
  * - 막대를 누르거나 끌면 선택 표시가 투명한 렌즈로 부풀어, 지나가는 아이콘이 휘고 커져 보여요
  * - compact(0~1): 아래로 스크롤하면 지금 탭 하나만 남은 동그라미로 접혀요
  */
@@ -738,20 +742,15 @@ val BAR_COMPACT_HEIGHT = 52.dp
 fun IosTabBar(
     selected: AppTab,
     onSelect: (AppTab) -> Unit,
-    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Float = 0f,
     onExpand: () -> Unit = {}
 ) {
-    val tick = rememberTick()
     BoxWithConstraints(modifier.widthIn(max = 460.dp).fillMaxWidth()) {
         val c = compact.coerceIn(0f, 1f)
         val h = lerp(TAB_BAR_HEIGHT, BAR_COMPACT_HEIGHT, c)
-        val barW = lerp(maxWidth - h - 8.dp, h, compact.coerceIn(0f, 1.04f))
+        val barW = lerp(maxWidth, h, c)
         TabCapsule(selected, onSelect, Modifier.align(Alignment.BottomStart).width(barW).height(h), c, onExpand)
-        GlassSurface(Modifier.align(Alignment.BottomEnd).size(h), shape = CircleShape, strong = true, onClick = { tick(); onSearch() }) {
-            Icon(Icons.Default.Search, "유튜브에서 찾기", Modifier.size(26.dp).align(Alignment.Center))
-        }
     }
 }
 

@@ -18,6 +18,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,7 +57,8 @@ fun PlaylistScreen(
     onBack: () -> Unit,
     onTrackMenu: (Track, String, Int) -> Unit,
     onRename: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onAddSongs: () -> Unit = {}
 ) {
     BackHandler { onBack() }
     // 여러 곡 고르기 (null = 평소)
@@ -108,50 +110,58 @@ fun PlaylistScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 태블릿·가로 화면: 왼쪽에 커버·버튼 고정, 오른쪽에 곡 목록
             val twoPane = maxWidth >= 840.dp
-            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.55f).coerceIn(180.dp, 260.dp)
+            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.56f).coerceIn(180.dp, 260.dp)
+            // 커버 색이 위에서 번져요 (스크롤하면 목록과 함께 올라가며 옅어짐)
+            val cover = when {
+                pl.id == FAV_ID -> Color(0xFFC93A72)
+                !vm.useArtColor -> null
+                else -> rememberCoverColor(pl.tracks.firstOrNull()?.thumb)
+            }
+            val headGone by remember { derivedStateOf { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f) } }
             val headContent: @Composable () -> Unit = {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp)) {
                     PlaylistCover(
                         pl,
-                        Modifier.sharedEl("cover-${pl.id}", s, a).size(coverSize)
-                            .shadow(24.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black),
-                        16.dp
+                        Modifier.align(Alignment.CenterHorizontally).sharedEl("cover-${pl.id}", s, a).size(coverSize)
+                            .shadow(24.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black),
+                        14.dp
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text(
-                        name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp).sharedBox("title-${pl.id}", s, a)
-                    )
-                    Spacer(Modifier.height(4.dp))
+                    Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         buildString {
                             append(
                                 when {
+                                    isAutoId(pl.id) -> "자동으로 모은 목록"
                                     pl.id == FAV_ID -> "좋아요한 곡"
                                     pl.url.isBlank() -> "내가 만든 목록"
-                                    else -> "YouTube"
+                                    else -> "유튜브"
                                 }
                             )
                             append(" · ${pl.tracks.size}곡")
                             if (total > 0) append(" · ${totalLabel(total)}")
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted,
-                        modifier = Modifier.riseIn(a, 80)
+                        style = MaterialTheme.typography.bodyMedium, color = muted
                     )
-                    if (pl.tracks.isNotEmpty()) {
-                        Spacer(Modifier.height(18.dp))
-                        Row(
-                            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 8.dp).riseIn(a, 120, 2),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            PillButton(Icons.Default.PlayArrow, "재생", Modifier.weight(1f)) { vm.playAllIn(pl.id) }
-                            PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { vm.shuffleIn(pl.id) }
+                    // ----- 저장 · 곡 추가 ··· 셔플 · 재생 -----
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (pl.tracks.isNotEmpty()) IconButton(onClick = { if (downloading != null) vm.cancelOffline(pl.id) else vm.startOffline(pl.id) }, modifier = Modifier.offset(x = (-12).dp)) {
+                            val all = pl.tracks.all { it.url in vm.pinnedUrls }
+                            Icon(
+                                if (downloading != null) Icons.Default.Close else if (all) Icons.Default.DownloadForOffline else Icons.Default.Download,
+                                if (downloading != null) "오프라인 저장 멈추기" else if (all) "오프라인 저장됨" else "오프라인에 저장",
+                                Modifier.size(26.dp), tint = if (all) AlbumAccent.color else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (!isAutoId(pl.id)) IconButton(onClick = onAddSongs, modifier = Modifier.offset(x = (-12).dp)) { Icon(Icons.Default.Add, "곡 찾아서 추가", Modifier.size(27.dp)) }
+                        Spacer(Modifier.weight(1f))
+                        if (pl.tracks.isNotEmpty()) {
+                            val mine = vm.playingPid == pl.id
+                            IconButton(onClick = { if (mine) vm.toggleShuffle() else vm.shuffleIn(pl.id) }) {
+                                Icon(Icons.Default.Shuffle, "셔플", Modifier.size(26.dp), tint = if (mine && vm.shuffle) AlbumAccent.color else MaterialTheme.colorScheme.onSurface)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            BigPlay(mine && vm.isPlaying) { if (mine) vm.togglePlay() else vm.playAllIn(pl.id) }
                         }
                     }
                     if (downloading != null) {
@@ -193,11 +203,12 @@ fun PlaylistScreen(
                         state = pull, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter).padding(top = topPad)
                     )
                 },
-                modifier = Modifier.fillMaxSize().backdropSource(listDrop).fadeUnderStatusBar()
+                modifier = Modifier.fillMaxSize().backdropSource(listDrop)
             ) {
+            WashBackground(cover, Modifier.graphicsLayer { alpha = 1f - headGone; translationY = -size.height * 0.25f * headGone }, reach = 0.62f, strength = 0.95f)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
+                modifier = Modifier.fadeUnderStatusBar().fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topPad + (if (twoPane) 8.dp else 0.dp), bottom = botPad + 24.dp)
             ) {
                 item(key = "__head__") {
@@ -400,7 +411,24 @@ fun PlaylistScreen(
 }
 
 
-/** 유리 알약 버튼 (재생 / 셔플 / 현재 곡) */
+/** 큰 동그란 재생 버튼: 앨범 포인트 색으로 꽉 채워요 */
+@Composable
+fun BigPlay(playing: Boolean, onClick: () -> Unit) {
+    val tick = rememberTick()
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 650f), label = "bigPlay")
+    val c = AlbumAccent.color
+    Box(
+        Modifier.size(56.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(CircleShape).background(c)
+            .clickable(interactionSource = src, indication = null, onClickLabel = if (playing) "일시정지" else "재생") { tick(); onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(LocalContentColor provides if (c.luminance() > 0.35f) Color(0xFF121214) else Color.White) { PlayPauseIcon(playing, 30.dp) }
+    }
+}
+
+/** 유리 알약 버튼 (현재 곡) */
 @Composable
 fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     GlassSurface(modifier = modifier.heightIn(min = 50.dp), shape = CircleShape, onClick = onClick) {

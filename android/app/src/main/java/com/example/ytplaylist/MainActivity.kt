@@ -118,20 +118,25 @@ fun PlayerScreen(vm: MainViewModel) {
     var plMenuId by remember { mutableStateOf<String?>(null) }
     var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
-    var showSearch by remember { mutableStateOf(false) }
+    // 설정 안의 하위 화면: 통계 / 도구
+    var sub by rememberSaveable { mutableStateOf<String?>(null) }
     var showMix by remember { mutableStateOf(false) }
     var showFeatures by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf<Tool?>(null) }
     var standby by remember { mutableStateOf(false) }
     var tagId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(vm.openSearchRequest) { if (vm.openSearchRequest > 0) showSearch = true }
 
     val hasCurrent = vm.currentIndex >= 0
     // 화면 아래: 탭 막대 위에 미니 플레이어 (넓은 화면·가로에서는 나란히)
     val sideBySide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
+    // 태블릿: 왼쪽 고정 막대 + 아래 긴 재생 막대
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    val tablet = tabletUi
+    val slim = conf.screenWidthDp < 1000
+    val sideW = if (!tablet) 0.dp else if (slim) 92.dp else 276.dp
     val foldedSide = 20.dp + BAR_COMPACT_HEIGHT + 8.dp
     val barSpace = TAB_BAR_HEIGHT + 16.dp
-    val bottomInset = if (hasCurrent && !sideBySide) barSpace + 84.dp else if (hasCurrent) 92.dp else barSpace
+    val bottomInset = if (tablet) (if (hasCurrent) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else if (hasCurrent && !sideBySide) barSpace + 84.dp else if (hasCurrent) 92.dp else barSpace
     val open: (String) -> Unit = { id ->
         vm.select(id)
         openId = id
@@ -166,8 +171,9 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
     }
+    val tabletUi = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
     val fold by androidx.compose.animation.core.animateFloatAsState(
-        if (folded && vm.barCollapse && !sideBySide) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 300f), label = "fold"
+        if (folded && vm.barCollapse && !sideBySide && !tabletUi) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 300f), label = "fold"
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().backdropSource(sceneDrop)) {
@@ -191,6 +197,13 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
         val openPlayer: () -> Unit = { scope.launch { expand.animateTo(1f, panelSpring) } }
+        LaunchedEffect(vm.openSearchRequest) {
+            if (vm.openSearchRequest > 0) {
+                openId = null
+                tab = AppTab.SEARCH
+                expand.animateTo(0f, panelSpring)
+            }
+        }
         // 기능 사전에서 고른 기능 열기
         LaunchedEffect(FeatureNav.request) {
             val r = FeatureNav.request ?: return@LaunchedEffect
@@ -205,11 +218,11 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "queue" -> showQueue = true
                 r == "eq" -> showEq = true
                 r == "settings" -> goTab(AppTab.SETTINGS)
-                r == "stats" -> goTab(AppTab.STATS)
+                r == "stats" -> { goTab(AppTab.SETTINGS); sub = "stats" }
                 r == "mix" -> showMix = true
-                r == "tools" -> goTab(AppTab.TOOLS)
+                r == "tools" -> { goTab(AppTab.SETTINGS); sub = "tools" }
                 r == "standby" -> standby = true
-                r == "search" -> showSearch = true
+                r == "search" -> goTab(AppTab.SEARCH)
                 r == "add" -> showAdd = true
                 r == "features" -> showFeatures = true
                 r.startsWith("tool:") -> runCatching { Tool.valueOf(r.removePrefix("tool:")) }.getOrNull()?.let { tool = it }
@@ -223,12 +236,12 @@ fun PlayerScreen(vm: MainViewModel) {
         val screenBackdrop = rememberBackdrop()
         Box(Modifier.fillMaxSize().backdropSource(screenBackdrop)) {
         // 한 장의 배경 (화면이 바뀌어도 그대로, 곡이 바뀌면 색만 번짐)
-        Box(Modifier.fillMaxSize().backdropSource(bgBackdrop)) { GlassBackground(vm.bgColors, art = vm.nowArt) }
+        Box(Modifier.fillMaxSize().backdropSource(bgBackdrop)) { WashBackground(if (vm.useArtColor && openId == null && tab == AppTab.HOME) vm.artColor else null) }
         CompositionLocalProvider(LocalBackdrop provides bgBackdrop) {
 
         // ----- 화면: 홈 <-> 플레이리스트 -----
         Box(
-            Modifier.fillMaxSize().nestedScroll(foldScroll).graphicsLayer {
+            Modifier.fillMaxSize().padding(start = sideW).nestedScroll(foldScroll).graphicsLayer {
                 // 플레이어가 펼쳐질수록 뒤 화면이 살짝 작아지고 흐려져요
                 val e = expand.value
                 val sc = 1f - 0.06f * e
@@ -258,13 +271,13 @@ fun PlayerScreen(vm: MainViewModel) {
                     val pl = id?.let { pid -> vm.playlists.firstOrNull { it.id == pid } ?: vm.autoLists.firstOrNull { it.id == pid } }
                     if (pl == null) {
                         val screenScope = this@AnimatedContent
-                        androidx.activity.compose.BackHandler(enabled = tab != AppTab.HOME) { tab = AppTab.HOME }
+                        androidx.activity.compose.BackHandler(enabled = tab != AppTab.HOME) { if (tab == AppTab.SETTINGS && sub != null) sub = null else tab = AppTab.HOME }
                         // 탭끼리는 제자리에서 부드럽게 바뀌어요
                         AnimatedContent(
-                            targetState = tab,
+                            targetState = tab to (if (tab == AppTab.SETTINGS) sub else null),
                             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
                             label = "tab"
-                        ) { t ->
+                        ) { (t, inner) ->
                             when (t) {
                                 AppTab.HOME -> HomeScreen(
                                     vm = vm,
@@ -277,9 +290,13 @@ fun PlayerScreen(vm: MainViewModel) {
                                     onMix = { showMix = true },
                                     onTrackMenu = { tr -> menuTarget = MenuTarget(tr, SEARCH_PID, -1) }
                                 )
-                                AppTab.STATS -> StatsPage(vm, bottomInset)
-                                AppTab.TOOLS -> ToolsPage(bottomInset) { if (it == Tool.STANDBY) standby = true else tool = it }
-                                AppTab.SETTINGS -> SettingsPage(vm, bottomInset)
+                                AppTab.SEARCH -> SearchPage(vm, bottomInset) { tr, pid, i -> menuTarget = MenuTarget(tr, pid, i) }
+                                AppTab.LIBRARY -> LibraryPage(vm, this@SharedTransitionLayout, screenScope, bottomInset, open, { plMenuId = it }) { showAdd = true }
+                                AppTab.SETTINGS -> when (inner) {
+                                    "stats" -> StatsPage(vm, bottomInset) { sub = null }
+                                    "tools" -> ToolsPage(bottomInset, { sub = null }) { if (it == Tool.STANDBY) standby = true else tool = it }
+                                    else -> SettingsPage(vm, bottomInset)
+                                }
                             }
                         }
                         if (id != null) LaunchedEffect(id) { openId = null }
@@ -293,7 +310,8 @@ fun PlayerScreen(vm: MainViewModel) {
                             onBack = { openId = null },
                             onTrackMenu = { t, pid, i -> menuTarget = MenuTarget(t, pid, i) },
                             onRename = { renameId = pl.id },
-                            onDelete = { deleteId = pl.id }
+                            onDelete = { deleteId = pl.id },
+                            onAddSongs = { openId = null; tab = AppTab.SEARCH }
                         )
                     }
                 }
@@ -303,8 +321,16 @@ fun PlayerScreen(vm: MainViewModel) {
         }
         }
 
+        if (tablet) {
+            SideBar(
+                vm, tab, openId, slim, bottomInset,
+                onTab = { openId = null; if (it == AppTab.SETTINGS) sub = null; tab = it },
+                onOpen = open, onMenu = { plMenuId = it }, onAdd = { showAdd = true },
+                modifier = Modifier.width(sideW).graphicsLayer { alpha = 1f - 0.4f * expand.value }
+            )
+        }
         // ----- 탭 막대 (플레이어가 펼쳐지면 아래로 사라져요) -----
-        Box(
+        if (!tablet) Box(
             Modifier
                 .align(if (sideBySide && hasCurrent) Alignment.BottomEnd else Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -318,7 +344,7 @@ fun PlayerScreen(vm: MainViewModel) {
         ) {
             CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
                 IosTabBar(
-                    tab, onSelect = { openId = null; tab = it }, onSearch = { showSearch = true },
+                    tab, onSelect = { openId = null; if (it == AppTab.SETTINGS) sub = null; tab = it },
                     compact = fold, onExpand = { folded = false }
                 )
             }
@@ -335,10 +361,10 @@ fun PlayerScreen(vm: MainViewModel) {
                 Modifier
                     .navigationBarsPadding()
                     .padding(
-                        // 접히면 탭 동그라미와 검색 버튼 사이로 내려와요
+                        // 접히면 탭 동그라미 옆으로 내려와요
                         start = androidx.compose.ui.unit.lerp(12.dp, foldedSide, fold.coerceIn(0f, 1f)),
-                        end = if (sideBySide) 362.dp else androidx.compose.ui.unit.lerp(12.dp, foldedSide, fold.coerceIn(0f, 1f)),
-                        bottom = if (sideBySide) 8.dp else androidx.compose.ui.unit.lerp(barSpace, 8.dp, fold.coerceIn(0f, 1f))
+                        end = if (tablet) 12.dp else if (sideBySide) 362.dp else androidx.compose.ui.unit.lerp(12.dp, 20.dp, fold.coerceIn(0f, 1f)),
+                        bottom = if (tablet || sideBySide) 8.dp else androidx.compose.ui.unit.lerp(barSpace, 8.dp, fold.coerceIn(0f, 1f))
                     )
                     .graphicsLayer {
                         val e = expand.value
@@ -347,7 +373,8 @@ fun PlayerScreen(vm: MainViewModel) {
                     }
             ) {
                 CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
-                MiniPlayer(
+                if (tablet) WideBar(vm, onOpen = openPlayer, onQueue = { showQueue = true })
+                else MiniPlayer(
                     vm,
                     onOpen = openPlayer,
                     onVerticalDrag = { dy ->
@@ -435,7 +462,6 @@ fun PlayerScreen(vm: MainViewModel) {
             onTag = { tagId = pid }
         )
     }
-    if (showSearch) SearchSheet(vm, onDismiss = { showSearch = false }) { t, pid, i -> menuTarget = MenuTarget(t, pid, i) }
     if (showMix) MixDialog(vm) { showMix = false }
     // 메모 / 가수 페이지 / 커버 / 목록 공유
     ListUi.noteFor?.let { t -> NoteDialog(t) { ListUi.noteFor = null } }

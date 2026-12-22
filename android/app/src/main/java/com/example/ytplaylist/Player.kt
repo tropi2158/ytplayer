@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,10 +97,32 @@ fun PlayerOverlay(
     val cs = MaterialTheme.colorScheme
     BackHandler { onCollapse() }
 
+    // 스크롤이 맨 위에 닿은 채 더 내리면 그대로 화면이 접혀요
+    val pull = remember(heightPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            private fun by(dy: Float) = scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (expand.value >= 1f || available.y >= 0f) return Offset.Zero
+                by(available.y)
+                return Offset(0f, available.y)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                by(available.y)
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (expand.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                onSettle(available.y)
+                return available
+            }
+        }
+    }
     // 바깥 상자: 제스처 + 뒤 화면 어둡게 (움직이지 않음)
     Box(
         Modifier
             .fillMaxSize()
+            .nestedScroll(pull)
             .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * expand.value)) }
             .draggable(
                 orientation = Orientation.Vertical,
@@ -122,7 +145,7 @@ fun PlayerOverlay(
                 .background(cs.surface)
         ) {
             val panelBackdrop = rememberBackdrop()
-            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) }
+            Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { WashBackground(vm.bgColors.firstOrNull(), reach = 0.85f, strength = 1f) }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
             }
@@ -144,7 +167,13 @@ private fun PlayerPanel(
     var showSpeed by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     val longTick = rememberLongTick()
-    LaunchedEffect(showLyrics, vm.playingUrl) { if (showLyrics) vm.loadLyrics() }
+    LaunchedEffect(vm.playingUrl) {
+        // 곡을 빨리 넘길 때는 찾지 않아요
+        kotlinx.coroutines.delay(500)
+        vm.loadLyrics()
+    }
+    LaunchedEffect(showLyrics) { if (showLyrics) vm.loadLyrics() }
+    val hasLyrics = vm.lyrics is LyricsState.Synced || vm.lyrics is LyricsState.Plain
     val fav = vm.isFavorite(vm.playingUrl)
     val plName = vm.playlists.firstOrNull { it.id == vm.playingPid }
         ?.let { if (it.id == FAV_ID) "좋아요" else it.name }
@@ -166,6 +195,7 @@ private fun PlayerPanel(
     ) {
     // 태블릿 가로처럼 넓은 화면이면 왼쪽 아트 / 오른쪽 정보 두 칸
     val wide = maxWidth > maxHeight && maxWidth >= 700.dp
+    val tall = maxHeight >= 640.dp
     val artBlock: @Composable (Modifier) -> Unit = { m ->
         // ----- 앨범 아트 캐러셀 (좌우로 넘겨 곡 바꾸기) <-> 가사 -----
         AnimatedContent(
@@ -268,8 +298,10 @@ private fun PlayerPanel(
         }
 
         Spacer(Modifier.height(10.dp))
-        AudioVisualizer(vm, expand)
-        Spacer(Modifier.height(6.dp))
+        if (vm.showWave) {
+            AudioVisualizer(vm, expand)
+            Spacer(Modifier.height(6.dp))
+        }
 
         // ----- 아래 도구: 가사 / 타이머 / 대기열 (아이콘만) -----
         Row(
@@ -352,11 +384,21 @@ private fun PlayerPanel(
                     Column(Modifier.expandStagger(expand, 2)) { infoBlock() }
                     Spacer(Modifier.height(8.dp))
                     Column(Modifier.expandStagger(expand, 3)) { controlBlock() }
+                    if (tall && !showLyrics) {
+                        Spacer(Modifier.height(18.dp))
+                        LyricsCard(vm, { showLyrics = true })
+                    }
                 }
             }
-        } else {
+        } else BoxWithConstraints(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth()) {
+            // 첫 화면은 익숙한 재생 화면, 아래로 내리면 가사 카드 (있을 때는 위쪽이 살짝 보여요)
+            val card = hasLyrics && !showLyrics
+            val firstH = maxHeight - if (card) 54.dp else 0.dp
+            val scroll = rememberScrollState()
+            LaunchedEffect(card, vm.playingUrl) { if (!card) scroll.scrollTo(0) }
+            Column(Modifier.fillMaxSize().then(if (showLyrics) Modifier else Modifier.verticalScroll(scroll))) {
             Column(
-                Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth(),
+                Modifier.height(firstH).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Spacer(Modifier.height(12.dp))
@@ -373,6 +415,8 @@ private fun PlayerPanel(
                         Column(Modifier.expandStagger(expand, 3)) { controlBlock() }
                     }
                 }
+            }
+            if (card) LyricsCard(vm, { showLyrics = true }, Modifier.expandStagger(expand, 4).padding(bottom = 12.dp), lines = 7)
             }
         }
     }

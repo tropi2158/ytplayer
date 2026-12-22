@@ -467,6 +467,8 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // 앱의 모든 기능을 한곳에서 찾기 (기능 사전)
             InsetGroup(Modifier.padding(vertical = 4.dp)) {
+                InsetRow(Icons.Default.BarChart, "청취 통계", "많이 들은 곡과 시간", divider = true) { FeatureNav.open("stats") }
+                InsetRow(Icons.Default.Apps, "도구 모음", "집중 모드 · 스탠바이 · 결산 · PC와 맞추기", divider = true) { FeatureNav.open("tools") }
                 InsetRow(
                     Icons.Default.AutoAwesome, "모든 기능 둘러보기",
                     "어디에 뭐가 있는지 한눈에 · 기능 ${Features.all.size}개", divider = false
@@ -518,7 +520,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                 if (dynamicAvailable) {
                     SwitchRow("배경화면 색상 사용", "폰 배경화면에서 색을 가져와요 (다른 색 설정보다 우선)", vm.dynamicColor, vm::updateDynamic)
                 }
-                SwitchRow("리퀴드 글래스", "반투명 유리 질감과 앨범 아트 배경", vm.glass, vm::updateGlass)
+                SwitchRow("리퀴드 글래스", "떠 있는 버튼과 막대를 진짜 유리처럼 보여줘요", vm.glass, vm::updateGlass)
                 if (vm.glass) {
                     Segmented(listOf("투명", "색조"), if (vm.glassClear) 0 else 1, { tick(); vm.updateGlassClear(it == 0) })
                     Text(
@@ -527,6 +529,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
                     )
                     SwitchRow("기울이면 빛 움직이기", "폰을 기울이면 유리에 비친 빛이 따라 돌아요", vm.glassTilt, vm::updateGlassTilt)
                 }
+                SwitchRow("파형 비주얼라이저", "재생 화면에 소리 따라 움직이는 물결을 보여줘요", vm.showWave, vm::updateShowWave)
                 SwitchRow("스크롤하면 아래 막대 접기", "아래로 내리면 탭과 미니 플레이어가 한 줄로 모여요", vm.barCollapse, vm::updateBarCollapse)
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)

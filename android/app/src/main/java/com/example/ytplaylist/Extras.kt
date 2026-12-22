@@ -37,75 +37,6 @@ import java.util.Calendar
 
 // ======================= 유튜브 검색 =======================
 
-@Composable
-fun SearchSheet(vm: MainViewModel, onDismiss: () -> Unit, onTrackMenu: (Track, String, Int) -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var text by remember { mutableStateOf(vm.lastQuery) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
-    val go = {
-        keyboard?.hide()
-        vm.search(text)
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
-            Text("유튜브에서 찾기", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth()) {
-                TextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("곡 제목이나 가수 이름") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    trailingIcon = {
-                        if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(Icons.Default.Close, "지우기") }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { go() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            // 기능도 함께 찾기: "타이머", "가사 번역"처럼 적으면 앱 기능이 위에 떠요
-            val feats = remember(text) { Features.match(text, 3) }
-            feats.forEach { f -> FeatureRow(f, { onDismiss(); FeatureNav.open(f.open) }) }
-            when {
-                vm.searching -> SkeletonList(Modifier.weight(1f))
-                vm.searchError != null -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                    EmptyState(Icons.Default.CloudOff, "검색하지 못했어요", vm.searchError ?: "")
-                }
-                vm.searchResults.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                    EmptyState(Icons.Default.Search, "무엇을 들어볼까요?", "누르면 바로 재생, 길게 누르면 담기 메뉴가 나와요")
-                }
-                else -> {
-                    val results = vm.searchResults
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                        itemsIndexed(results, key = { i, t -> "$i${t.url}" }) { i, t ->
-                            val isCurrent = vm.playingPid == SEARCH_PID && t.url == vm.playingUrl
-                            TrackRow(
-                                t = t,
-                                selected = isCurrent,
-                                playing = isCurrent && vm.isPlaying,
-                                cached = false,
-                                pinned = false,
-                                favorite = vm.isFavorite(t.url),
-                                dimmed = false,
-                                onClick = { vm.playList(results, SEARCH_PID, i) },
-                                onLongClick = { onTrackMenu(t, SEARCH_PID, i) },
-                                onSwipeRight = { vm.playNext(t, SEARCH_PID) },
-                                onSwipeLeft = { vm.addToQueue(t, SEARCH_PID) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ======================= 청취 통계 =======================
 
 private fun minutesLabel(ms: Long): String {
@@ -162,7 +93,7 @@ private fun Bars(values: List<Long>, labels: List<String>, highlight: Int) {
 }
 
 @Composable
-fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
+fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBack: () -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val snap = remember(version) { vm.statsSnapshot() }
     val now = System.currentTimeMillis()
@@ -174,7 +105,7 @@ fun StatsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp) {
     val hourNow = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val peak = snap.hourly.withIndex().maxByOrNull { it.value }
 
-    TabPage("청취 통계", bottomInset) {
+    TabPage("청취 통계", bottomInset, onBack) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("오늘", minutesLabel(dayValues.last()), Modifier.weight(1f))

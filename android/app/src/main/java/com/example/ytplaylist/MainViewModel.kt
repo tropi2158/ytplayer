@@ -460,10 +460,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ================= 검색 =================
+    /** 최근 찾은 말 (찾기 탭에 칩으로) */
+    var recentQueries by mutableStateOf((prefs.getString("recent_q", "") ?: "").split("\n").filter { it.isNotBlank() })
+    fun clearQueries() { recentQueries = emptyList(); prefs.edit().remove("recent_q").apply() }
+    fun clearSearch() { searchResults = emptyList(); searchError = null; lastQuery = "" }
+
     fun search(q: String) {
         val query = q.trim()
         if (query.isEmpty()) return
         lastQuery = query
+        recentQueries = (listOf(query) + recentQueries.filterNot { it.equals(query, ignoreCase = true) }).take(10)
+        prefs.edit().putString("recent_q", recentQueries.joinToString("\n")).apply()
         searching = true
         searchError = null
         viewModelScope.launch {
@@ -1450,6 +1457,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var glassTilt by mutableStateOf(prefs.getBoolean("glass_tilt", true))
     /** 아래로 스크롤하면 탭 막대 접기 */
     var barCollapse by mutableStateOf(prefs.getBoolean("bar_collapse", true))
+    /** 재생 화면의 파형 비주얼라이저 (기본 꺼짐) */
+    var showWave by mutableStateOf(prefs.getBoolean("show_wave", false))
+    fun updateShowWave(v: Boolean) { showWave = v; putBool("show_wave", v) }
     fun updateGlassClear(v: Boolean) { glassClear = v; putBool("glass_clear", v) }
     fun updateGlassTilt(v: Boolean) { glassTilt = v; putBool("glass_tilt", v) }
     fun updateBarCollapse(v: Boolean) { barCollapse = v; putBool("bar_collapse", v) }
