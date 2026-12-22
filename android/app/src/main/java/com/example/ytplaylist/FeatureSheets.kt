@@ -27,71 +27,63 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import kotlinx.coroutines.launch
 
-/** 소리 효과: 키, 노래방, 8D, 리버브, 음량 고르게, 베이스 진동, 이퀄라이저 */
+/** 소리에 관한 건 모두 여기: 속도·키, 노래방·8D·울림, 이어폰, 이퀄라이저 */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun SoundFxSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
+fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val speeds = listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("소리 효과", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-
-            // 키(음정)
-            Text("키 (음정)", style = MaterialTheme.typography.titleSmall)
-            Text("속도는 그대로, 음 높이만 반음씩 바꿔요. 노래 연습할 때 좋아요", style = MaterialTheme.typography.bodySmall, color = muted)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = { vm.updatePitch(SoundFx.pitchSemis - 1) }, enabled = SoundFx.pitchSemis > -6) {
-                    Icon(Icons.Default.Remove, "내리기")
-                }
-                Text(
-                    when {
-                        SoundFx.pitchSemis == 0 -> "원래 키"
-                        SoundFx.pitchSemis > 0 -> "+${SoundFx.pitchSemis} 반음"
-                        else -> "${SoundFx.pitchSemis} 반음"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                FilledTonalIconButton(onClick = { vm.updatePitch(SoundFx.pitchSemis + 1) }, enabled = SoundFx.pitchSemis < 6) {
-                    Icon(Icons.Default.Add, "올리기")
-                }
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("소리", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (soundLabel(vm.speed).isNotEmpty()) TextButton(onClick = {
+                    vm.updatePitch(0); vm.updateSpeed(1f); SoundFx.updateReverb(0)
+                    if (SoundFx.karaoke) SoundFx.updateKaraoke(false)
+                    if (SoundFx.spin8d) SoundFx.update8d(false)
+                }) { Text("원래대로") }
             }
+            val at = speeds.indices.minBy { kotlin.math.abs(speeds[it] - vm.speed) }
+            StepRow("속도", if (vm.speed == 1f) "보통" else speedLabel(vm.speed), at > 0, at < speeds.lastIndex) { d -> vm.updateSpeed(speeds[at + d]) }
+            StepRow("키", if (SoundFx.pitchSemis == 0) "원래 키" else "%+d 반음".format(SoundFx.pitchSemis), SoundFx.pitchSemis > -6, SoundFx.pitchSemis < 6) { d -> vm.updatePitch(SoundFx.pitchSemis + d) }
 
             SwitchRow(
                 "노래방 모드",
-                if (SoundFx.karaoke && SoundFx.karaokeMono) "이 곡은 양쪽 소리가 똑같은 모노라 목소리만 빼기 어려워요. 전체를 조금 줄였어요"
-                else "목소리만 골라 줄이고 반주는 남겨요 (곡마다 효과가 달라요)",
+                if (SoundFx.karaoke && SoundFx.karaokeMono) "이 곡은 양쪽 소리가 똑같아서 목소리만 빼기 어려워요. 전체를 조금 줄였어요"
+                else "목소리는 줄이고 반주만 남겨요",
                 SoundFx.karaoke, SoundFx::updateKaraoke
             )
-            SwitchRow("8D 오디오", "소리가 머리 둘레를 빙 돌아요 (양쪽 이어폰 필수)", SoundFx.spin8d, SoundFx::update8d)
+            SwitchRow("8D 오디오", "소리가 머리 둘레를 빙 돌아요 (양쪽 이어폰)", SoundFx.spin8d, SoundFx::update8d)
             if (SoundFx.spin8d) Segmented(listOf("은은하게", "보통", "강하게"), SoundFx.spinLevel, { SoundFx.updateSpinLevel(it) })
-
-            Text("이어폰", style = MaterialTheme.typography.titleSmall)
-            SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "스피커로 듣는 것처럼 좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
-            SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요 (켜면 8D는 느껴지지 않아요)", SoundFx.monoMix, SoundFx::updateMonoMix)
-
-            Text("울림 (리버브)", style = MaterialTheme.typography.titleSmall)
+            Text("울림", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SoundFx.reverbNames.forEachIndexed { i, n ->
                     FilterChip(selected = SoundFx.reverb == i, onClick = { SoundFx.updateReverb(i) }, label = { Text(n) })
                 }
             }
-
-            SwitchRow("음량 고르게", "영상마다 다른 소리 크기를 비슷하게 맞춰요 (안드로이드 9 이상)", SoundFx.evenLoudness, SoundFx::updateEven)
+            Text("늘 켜 두기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
+            SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요", SoundFx.monoMix, SoundFx::updateMonoMix)
+            SwitchRow("음량 고르게", "영상마다 다른 소리 크기를 비슷하게 맞춰요", SoundFx.evenLoudness, SoundFx::updateEven)
             SwitchRow("베이스 진동", "베이스가 칠 때 폰이 살짝 진동해요", vm.bassHaptic, vm::updateBassHaptic)
-
-            OutlinedButton(onClick = { onDismiss(); onOpenEq() }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Equalizer, null)
-                Spacer(Modifier.width(8.dp))
-                Text("이퀄라이저 열기")
+            InsetGroup(Modifier.padding(top = 6.dp)) {
+                InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
             }
         }
+    }
+}
+
+/** 이름 · 지금 값 · 줄이기/늘리기 한 줄 */
+@Composable
+private fun StepRow(name: String, value: String, canDown: Boolean, canUp: Boolean, onStep: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        FilledTonalIconButton(onClick = { onStep(-1) }, enabled = canDown) { Icon(Icons.Default.Remove, "$name 내리기") }
+        Text(value, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(84.dp))
+        FilledTonalIconButton(onClick = { onStep(1) }, enabled = canUp) { Icon(Icons.Default.Add, "$name 올리기") }
     }
 }
 
@@ -195,6 +187,8 @@ object ListUi {
     var artist by mutableStateOf<String?>(null)
     var coverFor by mutableStateOf<String?>(null)
     var shareFor by mutableStateOf<String?>(null)
+    /** 이 목록의 이 곡부터 여러 곡 고르기 시작 */
+    var pickFrom by mutableStateOf<Pair<String, Int>?>(null)
 }
 
 @Composable

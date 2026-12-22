@@ -66,6 +66,7 @@ fun PlaylistScreen(
     var pickTarget by remember { mutableStateOf(false) }
     BackHandler(enabled = picks != null) { picks = null }
     LaunchedEffect(pl.tracks.size) { if (picks != null) picks = emptySet() }
+    LaunchedEffect(ListUi.pickFrom) { ListUi.pickFrom?.let { (id, i) -> if (id == pl.id) { picks = setOf(i); ListUi.pickFrom = null } } }
     val picked = picks?.sorted()?.mapNotNull { pl.tracks.getOrNull(it) }.orEmpty()
     if (pickTarget) PickTargetSheet(vm, pl.id, picked, onDismiss = { pickTarget = false }) { pickTarget = false; picks = null }
     var sort by remember { mutableIntStateOf(0) }
@@ -293,92 +294,38 @@ fun PlaylistScreen(
                     }
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (!isAutoId(pl.id)) DropdownMenuItem(
-                        text = { Text("곡 추가") },
-                        leadingIcon = { Icon(Icons.Default.Add, null) },
-                        onClick = { menuOpen = false; onAddSongs() }
+                    fun go(f: () -> Unit): () -> Unit = { menuOpen = false; f() }
+                    val auto = isAutoId(pl.id)
+                    // 자주 쓰는 건 맨 위에 크게
+                    QuickTiles(
+                        buildList {
+                            if (!auto) add(QuickTile(Icons.Default.Add, "곡 추가", onClick = go(onAddSongs)))
+                            else add(QuickTile(Icons.Default.LibraryAdd, "목록으로", onClick = go { vm.saveTracksAsPlaylist(pl.name, pl.tracks) }))
+                            if (pl.tracks.isNotEmpty()) {
+                                add(if (downloading != null) QuickTile(Icons.Default.Close, "멈추기", true, go { vm.cancelOffline(pl.id) }) else QuickTile(Icons.Default.Download, "저장", onClick = go { vm.startOffline(pl.id) }))
+                                if (!auto) add(QuickTile(Icons.Default.Share, "공유", onClick = go { ListUi.shareFor = pl.id }))
+                            }
+                        },
+                        Modifier.widthIn(min = 250.dp).padding(horizontal = 12.dp, vertical = 4.dp)
                     )
+                    @Composable
+                    fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: Color = Color.Unspecified, f: () -> Unit) =
+                        DropdownMenuItem(text = { Text(label, color = color) }, leadingIcon = { if (color == Color.Unspecified) Icon(icon, null) else Icon(icon, null, tint = color) }, onClick = go(f))
                     if (pl.tracks.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("정렬") },
-                            leadingIcon = { Icon(Icons.Default.Sort, null) },
-                            onClick = { menuOpen = false; sortOpen = true }
-                        )
+                        line(Icons.Default.Sort, if (sort == 0) "정렬" else "정렬 · ${SORTS[sort]}") { sortOpen = true }
+                        line(Icons.Default.CheckCircle, "여러 곡 고르기") { picks = emptySet() }
                     }
-                    if (pl.url.isNotBlank()) {
-                        DropdownMenuItem(
-                            text = { Text("새로고침") },
-                            leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                            onClick = { menuOpen = false; vm.refreshPlaylist(pl.id) }
-                        )
-                    }
-                    if (pl.tracks.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("여러 곡 고르기") },
-                            leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
-                            onClick = { menuOpen = false; picks = emptySet() }
-                        )
-                        if (downloading != null) {
-                            DropdownMenuItem(
-                                text = { Text("오프라인 저장 멈추기") },
-                                leadingIcon = { Icon(Icons.Default.Close, null) },
-                                onClick = { menuOpen = false; vm.cancelOffline(pl.id) }
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("오프라인에 저장") },
-                                leadingIcon = { Icon(Icons.Default.Download, null) },
-                                onClick = { menuOpen = false; vm.startOffline(pl.id) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("저장한 곡 지우기") },
-                                leadingIcon = { Icon(Icons.Default.DeleteSweep, null) },
-                                onClick = { menuOpen = false; vm.removeOffline(pl.id) }
-                            )
+                    if (pl.url.isNotBlank()) line(Icons.Default.Refresh, "새로고침") { vm.refreshPlaylist(pl.id) }
+                    if (vm.duplicateCount(pl.id) > 0) line(Icons.Default.CleaningServices, "중복 곡 정리") { vm.removeDuplicates(pl.id) }
+                    // 저장한 곡이 있을 때만
+                    if (downloading == null && pl.tracks.any { it.url in vm.pinnedUrls }) line(Icons.Default.DeleteSweep, "저장한 곡 지우기") { vm.removeOffline(pl.id) }
+                    if (!auto) {
+                        MenuGap()
+                        line(Icons.Default.Image, "커버 바꾸기") { ListUi.coverFor = pl.id }
+                        if (pl.id != FAV_ID) {
+                            line(Icons.Default.Edit, "이름 바꾸기", f = onRename)
+                            line(Icons.Default.Delete, "삭제", IosRed, onDelete)
                         }
-                    }
-                    if (vm.duplicateCount(pl.id) > 0) {
-                        DropdownMenuItem(
-                            text = { Text("중복 곡 정리") },
-                            leadingIcon = { Icon(Icons.Default.CleaningServices, null) },
-                            onClick = { menuOpen = false; vm.removeDuplicates(pl.id) }
-                        )
-                    }
-                    if (!isAutoId(pl.id)) {
-                        DropdownMenuItem(
-                            text = { Text("커버 바꾸기") },
-                            leadingIcon = { Icon(Icons.Default.Image, null) },
-                            onClick = { menuOpen = false; ListUi.coverFor = pl.id }
-                        )
-                        if (pl.tracks.isNotEmpty()) DropdownMenuItem(
-                            text = { Text("공유하기 (링크·QR)") },
-                            leadingIcon = { Icon(Icons.Default.QrCode2, null) },
-                            onClick = { menuOpen = false; ListUi.shareFor = pl.id }
-                        )
-                    }
-                    if (isAutoId(pl.id)) {
-                        DropdownMenuItem(
-                            text = { Text("내 플레이리스트로 저장") },
-                            leadingIcon = { Icon(Icons.Default.LibraryAdd, null) },
-                            onClick = { menuOpen = false; vm.saveTracksAsPlaylist(pl.name, pl.tracks) }
-                        )
-                    }
-                    if (pl.id != FAV_ID && !isAutoId(pl.id)) {
-                        DropdownMenuItem(
-                            text = { Text("맨 앞으로 옮기기") },
-                            leadingIcon = { Icon(Icons.Default.VerticalAlignTop, null) },
-                            onClick = { menuOpen = false; vm.movePlaylistToFront(pl.id) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("이름 바꾸기") },
-                            leadingIcon = { Icon(Icons.Default.Edit, null) },
-                            onClick = { menuOpen = false; onRename() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("삭제", color = IosRed) },
-                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = IosRed) },
-                            onClick = { menuOpen = false; onDelete() }
-                        )
                     }
                 }
             }
@@ -422,7 +369,7 @@ private fun PickBar(count: Int, all: Boolean, canRemove: Boolean, onAll: () -> U
 
 /** 고른 곡들을 담을 플레이리스트 고르기 */
 @Composable
-private fun PickTargetSheet(vm: MainViewModel, from: String, tracks: List<Track>, onDismiss: () -> Unit, onDone: () -> Unit) {
+fun PickTargetSheet(vm: MainViewModel, from: String, tracks: List<Track>, onDismiss: () -> Unit, onDone: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     if (naming) {
         NameDialog("새 플레이리스트", "", "만들고 담기", onDismiss = { naming = false; onDismiss() }) {
@@ -433,7 +380,7 @@ private fun PickTargetSheet(vm: MainViewModel, from: String, tracks: List<Track>
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("${tracks.size}곡을 어디에 담을까요?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+            Text(if (tracks.size == 1) "어디에 담을까요?" else "${tracks.size}곡을 어디에 담을까요?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
             @Composable
             fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
                 Row(

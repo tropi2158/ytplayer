@@ -99,12 +99,14 @@ fun PlayerScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) { while (true) { vm.refreshPosition(); delay(1000) } }
     LaunchedEffect(vm.selectedId, vm.playingUrl, vm.tracks.size) { vm.refreshCacheInfo() }
     LaunchedEffect(Unit) { while (true) { delay(8000); vm.refreshCacheInfo() } }
+    LaunchedEffect(vm.isPlaying) { while (vm.isPlaying) { delay(60_000); vm.checkNight() } }
 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.toasts.collect { n ->
             if (n.undo == null) snackbar.showSnackbar(n.text)
-            else if (snackbar.showSnackbar(n.text, "되돌리기", duration = androidx.compose.material3.SnackbarDuration.Long) == androidx.compose.material3.SnackbarResult.ActionPerformed) n.undo.invoke()
+            else if (snackbar.showSnackbar(n.text, n.action, duration = androidx.compose.material3.SnackbarDuration.Long) == androidx.compose.material3.SnackbarResult.ActionPerformed) n.undo.invoke()
+            else n.onIgnore?.invoke()
         }
     }
 
@@ -221,6 +223,8 @@ fun PlayerScreen(vm: MainViewModel) {
             }
             when {
                 r == "player" -> if (hasCurrent) openPlayer() else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
+                r.startsWith("player:") -> if (hasCurrent) { PlayerUi.ask = r.removePrefix("player:"); openPlayer() } else vm.toast("곡을 재생하면 재생 화면에서 쓸 수 있어요")
+                r.startsWith("settings:") -> { goTab(AppTab.SETTINGS); sub = null; SettingsUi.open = r.removePrefix("settings:") }
                 r == "queue" -> showQueue = true
                 r == "eq" -> showEq = true
                 r == "settings" -> goTab(AppTab.SETTINGS)
@@ -358,11 +362,6 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
 
-        CompositionLocalProvider(LocalBackdrop provides screenBackdrop) { SnackbarHost(
-            snackbar,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
-        ) { ToastPill(it) } }
-
         PlayerOverlay(
             vm = vm,
             expand = expand,
@@ -376,6 +375,16 @@ fun PlayerScreen(vm: MainViewModel) {
                 if (vm.playingUrl.isNotEmpty()) infoTrack = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
             }
         )
+
+        // 안내는 재생 화면보다 위에: 펼쳐져 있으면 위쪽, 아니면 아래 막대 바로 위
+        val inPlayer by remember { derivedStateOf { expand.value > 0.5f } }
+        CompositionLocalProvider(LocalBackdrop provides if (inPlayer) PlayerUi.backdrop else screenBackdrop) {
+            SnackbarHost(
+                snackbar,
+                if (inPlayer) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp)
+                else Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
+            ) { ToastPill(it) }
+        }
 
         LaunchedEffect(vm.artColors) { AlbumAccent.update(vm.artColors) }
 

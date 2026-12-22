@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** 재생 대기열 한 줄 (index = 플레이어 안의 실제 위치) */
-data class Notice(val text: String, val undo: (() -> Unit)? = null)
+data class Notice(val text: String, val undo: (() -> Unit)? = null, val action: String = "되돌리기", val onIgnore: (() -> Unit)? = null)
 
 data class QueueEntry(
     val index: Int,
@@ -89,6 +89,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val toasts = _toasts.asSharedFlow()
     /** undo 가 있으면 안내 옆에 '되돌리기'가 떠요 */
     fun toast(m: String, undo: (() -> Unit)? = null) { _toasts.tryEmit(Notice(m, undo)) }
+    /** 버튼 하나로 바로 해 주는 물음 (알아서 물어보기) */
+    fun ask(m: String, action: String, onIgnore: () -> Unit, run: () -> Unit) { _toasts.tryEmit(Notice(m, run, action, onIgnore)) }
+    var suggestOn by mutableStateOf(prefs.getBoolean("suggest", true))
+        private set
+    fun updateSuggest(v: Boolean) {
+        suggestOn = v; putBool("suggest", v)
+        // 다시 켜면 지나쳤던 물음도 처음부터
+        if (v) prefs.edit().apply { listOf("intro", "loop", "skip", "timer").forEach { remove("sg_no_$it") } }.apply()
+    }
+    /** 사용자가 재생 바를 옮겼을 때 */
+    fun userSeek(ms: Long) {
+        val from = livePosition()
+        seek(ms)
+        Suggest.seeked(this, prefs, playingUrl, from, ms)
+    }
+    fun checkNight() = Suggest.night(this, prefs)
+    fun timerUsed(minutes: Int) = Suggest.timerUsed(prefs, minutes)
 
     // ================= 재생 상태 =================
     var currentIndex by mutableIntStateOf(-1)
@@ -359,8 +376,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var haptics by mutableStateOf(prefs.getBoolean("haptics", true))
         private set
     var fontScale by mutableFloatStateOf(prefs.getFloat("font_scale", 1f))
-        private set
-    var oneHand by mutableStateOf(prefs.getBoolean("one_hand", false))
         private set
     var resumeEnabled by mutableStateOf(prefs.getBoolean("resume", true))
         private set
@@ -1364,7 +1379,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 곡이 바뀐 방향 (1 다음, -1 이전): 제목이 아트와 같은 방향으로 밀려 들어오게 */
     var navDir by mutableIntStateOf(1)
-    fun next() { navDir = 1; controller?.seekToNextMediaItem() }
+    fun next() {
+        navDir = 1
+        if (playingUrl.isNotEmpty()) Suggest.skipped(this, prefs, Track(playingUrl, nowTitle, nowArtist, nowArt, durationMs / 1000), livePosition())
+        controller?.seekToNextMediaItem()
+    }
     fun previous() { navDir = -1; controller?.seekToPreviousMediaItem() }
     fun seek(ms: Long) {
         controller?.seekTo(ms)
@@ -1400,13 +1419,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
-    fun queueRemove(index: Int) {
-        val c = controller ?: return
-        if (index !in 0 until c.mediaItemCount) return
+    /** 대기열에서 빼고, 되돌리는 방법을 돌려줘요 (대기열 시트가 바로 옆에 '되돌리기'를 보여줘요) */
+    fun queueRemove(index: Int): (() -> Unit)? {
+        val c = controller ?: return null
+        if (index !in 0 until c.mediaItemCount) return null
         val item = c.getMediaItemAt(index)
         c.removeMediaItem(index)
-        toast("대기열에서 뺐어요") { controller?.let { it.addMediaItem(index.coerceAtMost(it.mediaItemCount), item) } }
+        return { controller?.let { it.addMediaItem(index.coerceAtMost(it.mediaItemCount), item) } }
     }
+
+    /** 셔플 방식: 0 완전 무작위, 1 자주 듣는 곡 먼저, 2 비슷한 분위기끼리. 고르면 바로 새로 섞어요 */
+    val shuffleKind: Int get() = if (moodShuffle) 2 else if (smartShuffle) 1 else 0
+    fun shuffleAs(kind: Int) {
+        updateMoodShuffle(kind == 2)
+        updateSmartShuffle(kind == 1)
+        controller?.let { it.shuffleModeEnabled = false; it.shuffleModeEnabled = true }
+    }
+    fun repeatAs(mode: Int) { AbLoop.clear(); controller?.repeatMode = mode }
 
     fun queueMove(from: Int, to: Int) {
         val c = controller ?: return
@@ -1555,7 +1584,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateGlassTilt(v: Boolean) { glassTilt = v; putBool("glass_tilt", v) }
     fun updateArtColor(v: Boolean) { useArtColor = v; putBool("art_color", v) }
     fun updateHaptics(v: Boolean) { haptics = v; putBool("haptics", v) }
-    fun updateOneHand(v: Boolean) { oneHand = v; putBool("one_hand", v) }
     fun updateResume(v: Boolean) { resumeEnabled = v; putBool("resume", v) }
     fun updatePrefetch(v: Boolean) { prefetch = v; putBool("prefetch", v) }
     fun updatePrefetchWifi(v: Boolean) { prefetchWifi = v; putBool("prefetch_wifi", v) }

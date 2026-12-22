@@ -123,6 +123,7 @@ fun PlayerOverlay(
                 .background(cs.surface)
         ) {
             val panelBackdrop = rememberBackdrop()
+            DisposableEffect(panelBackdrop) { PlayerUi.backdrop = panelBackdrop; onDispose { PlayerUi.backdrop = null } }
             Box(Modifier.fillMaxSize().backdropSource(panelBackdrop)) { if (vm.useArtColor) GlassBackground(vm.bgColors, deep = true, art = vm.nowArt) else { PlainBackground(); CoverSpill(vm.nowArt) } }
             CompositionLocalProvider(LocalBackdrop provides panelBackdrop) {
                 PlayerPanel(vm, expand, onCollapse, onOpenQueue, onOpenEq, onFindArtist, onInfo)
@@ -142,9 +143,15 @@ private fun PlayerPanel(
     onInfo: () -> Unit = {}
 ) {
     var showSleep by remember { mutableStateOf(false) }
-    var showSpeed by remember { mutableStateOf(false) }
+    var showFx by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     val longTick = rememberLongTick()
+    LaunchedEffect(PlayerUi.ask) {
+        when (PlayerUi.ask) { "sound" -> showFx = true; "timer" -> showSleep = true; "lyrics" -> showLyrics = true; "more" -> more = true }
+        PlayerUi.ask = null
+    }
     LaunchedEffect(showLyrics, vm.playingUrl) { if (showLyrics) vm.loadLyrics() }
     val fav = vm.isFavorite(vm.playingUrl)
     val plName = vm.playlists.firstOrNull { it.id == vm.playingPid }
@@ -242,15 +249,34 @@ private fun PlayerPanel(
         val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
         val on = MaterialTheme.colorScheme.onSurface
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            PlainControl(48.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(23.dp), tint = if (vm.shuffle) on else dim) }
+            // 길게 누르면 어떻게 섞을지 고르기
+            Box {
+                var pick by remember { mutableStateOf(false) }
+                PlainControl(48.dp, vm::toggleShuffle, onLong = { pick = true }) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(23.dp), tint = if (vm.shuffle) on else dim) }
+                DropdownMenu(pick, { pick = false }) {
+                    listOf("완전 무작위", "자주 듣는 곡 먼저", "비슷한 분위기끼리").forEachIndexed { i, l ->
+                        DropdownMenuItem({ Text(l) }, { pick = false; vm.shuffleAs(i) }, trailingIcon = { if (vm.shuffle && vm.shuffleKind == i) Icon(Icons.Default.Check, null) })
+                    }
+                }
+            }
             PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
             GlassSurface(Modifier.size(84.dp).liveGlow(vm, 42.dp, thin = false) { expand.value > 0.4f }, shape = CircleShape, onClick = vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 46.dp)
                 if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }
             PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(40.dp), tint = on) }
-            PlainControl(48.dp, vm::cycleRepeat) {
-                Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(23.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+            Box {
+                var pick by remember { mutableStateOf(false) }
+                PlainControl(48.dp, vm::cycleRepeat, onLong = { pick = true }) {
+                    Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(23.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+                }
+                DropdownMenu(pick, { pick = false }) {
+                    listOf("반복 안 함" to Player.REPEAT_MODE_OFF, "전체 반복" to Player.REPEAT_MODE_ALL, "한 곡 반복" to Player.REPEAT_MODE_ONE).forEach { (l, m) ->
+                        DropdownMenuItem({ Text(l) }, { pick = false; vm.repeatAs(m) }, trailingIcon = { if (vm.repeatMode == m) Icon(Icons.Default.Check, null) })
+                    }
+                    MenuGap()
+                    DropdownMenuItem({ Text("지금부터 구간 반복") }, { pick = false; AbLoop.clear(); vm.abStep() })
+                }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -258,7 +284,7 @@ private fun PlayerPanel(
             AudioVisualizer(vm, expand)
             Spacer(Modifier.height(10.dp))
         }
-        // ----- 유리 막대: 가사 · 타이머 · 대기열 (이름이 보여서 바로 알아봐요) -----
+        // ----- 유리 막대: 가사 · 소리 · 타이머 · 대기열 (켜 둔 효과는 이름이 바로 보여요) -----
         val tool: @Composable RowScope.(androidx.compose.ui.graphics.vector.ImageVector, String, Boolean, () -> Unit) -> Unit = { icon, label, active, f ->
             Column(
                 Modifier.weight(1f).height(52.dp).clip(CircleShape).background(if (active) on.copy(alpha = 0.13f) else Color.Transparent).clickable { f() },
@@ -270,6 +296,8 @@ private fun PlayerPanel(
         }
         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(5.dp)) {
             tool(Icons.Default.Lyrics, "가사", showLyrics) { showLyrics = !showLyrics }
+            val snd = soundLabel(vm.speed)
+            tool(Icons.Default.GraphicEq, snd.ifEmpty { "소리" }, snd.isNotEmpty()) { showFx = true }
             tool(Icons.Default.Bedtime, if (!SleepTimer.active) "타이머" else SleepTimer.label, SleepTimer.active) { showSleep = true }
             tool(Icons.Default.QueueMusic, "대기열", false, onOpenQueue)
         }
@@ -277,16 +305,11 @@ private fun PlayerPanel(
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // ----- 상단: 접기 / 어디서 재생 중인지 / 더보기 -----
-        var more by remember { mutableStateOf(false) }
         LyricsUi.shareLine?.let { line -> LyricShareDialog(vm, line) { LyricsUi.shareLine = null } }
         LaunchedEffect(showLyrics) { if (!showLyrics) LyricsUi.full = false }
-        var showFx by remember { mutableStateOf(false) }
-        val ctxP = androidx.compose.ui.platform.LocalContext.current
-        var saveQueue by remember { mutableStateOf(false) }
-        if (showFx) SoundFxSheet(vm, { showFx = false }, onOpenEq)
-        if (saveQueue) NameDialog("대기열을 플레이리스트로", "대기열 " + java.text.SimpleDateFormat("M/d", java.util.Locale.KOREA).format(java.util.Date()), "저장", onDismiss = { saveQueue = false }) {
-            vm.saveQueueAsPlaylist(it)
-        }
+        val nowTrack = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
+        if (showFx) SoundSheet(vm, { showFx = false }, onOpenEq)
+        if (adding) PickTargetSheet(vm, "", listOf(nowTrack), onDismiss = { adding = false }) { adding = false }
         Row(Modifier.fillMaxWidth().expandStagger(expand, 0), verticalAlignment = Alignment.CenterVertically) {
             GlassIconButton(Icons.Default.KeyboardArrowDown, "접기", onCollapse, iconSize = 28.dp)
             Text(
@@ -300,22 +323,7 @@ private fun PlayerPanel(
             )
             Box {
                 GlassIconButton(Icons.Default.MoreHoriz, "더보기", { more = true })
-                if (more) PlayerMoreSheet(
-                    vm,
-                    onDismiss = { more = false },
-                    onInfo = onInfo,
-                    onSleep = { showSleep = true },
-                    onFx = { showFx = true },
-                    onSpeed = { showSpeed = true },
-                    onEq = onOpenEq,
-                    onArtist = onFindArtist,
-                    onSaveQueue = { saveQueue = true },
-                    onYoutube = {
-                        vm.handoffLink()?.let { l ->
-                            runCatching { ctxP.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(l)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }
-                    }
-                )
+                if (more) PlayerMoreSheet(vm, { more = false }, onInfo, onFindArtist, onAdd = { adding = true })
             }
         }
 
@@ -357,8 +365,7 @@ private fun PlayerPanel(
     }
     }
 
-    if (showSleep) SleepTimerDialog { showSleep = false }
-    if (showSpeed) SpeedDialog(vm) { showSpeed = false }
+    if (showSleep) SleepTimerDialog(vm) { showSleep = false }
 }
 
 /** 앨범 아트를 좌우로 넘겨 곡을 바꾸는 캐러셀. 옆 곡의 아트가 살짝 보여서 흐름이 이어져요 */
@@ -493,6 +500,8 @@ private fun SeekBar(vm: MainViewModel) {
     )
     val primary by androidx.compose.animation.animateColorAsState(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f), tween(600), label = "seekAccent")
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+    val shade = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+    val edge = MaterialTheme.colorScheme.onSurface
 
     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.BottomCenter) {
         if (thumb.value > 0.01f) {
@@ -522,7 +531,7 @@ private fun SeekBar(vm: MainViewModel) {
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { o ->
                     val f = (o.x / size.width).coerceIn(0f, 1f)
-                    vm.seek((f * vm.durationMs).toLong())
+                    vm.userSeek((f * vm.durationMs).toLong())
                 })
             }
             .pointerInput(Unit) {
@@ -533,7 +542,7 @@ private fun SeekBar(vm: MainViewModel) {
                         lastDrag = f
                     },
                     onDragEnd = {
-                        drag?.let { vm.seek((it * vm.durationMs).toLong()) }
+                        drag?.let { vm.userSeek((it * vm.durationMs).toLong()) }
                         drag = null
                     },
                     onDragCancel = { drag = null }
@@ -557,6 +566,16 @@ private fun SeekBar(vm: MainViewModel) {
                 clipPath(bar) {
                     drawRect(trackColor)
                     drawRect(primary, size = Size(size.width * f, size.height))
+                    // 구간 반복: 반복하는 부분 말고는 흐리게
+                    if (d > 0 && AbLoop.url == vm.playingUrl && AbLoop.a >= 0) {
+                        val x0 = size.width * AbLoop.a / d
+                        val x1 = if (AbLoop.b > 0) size.width * AbLoop.b / d else size.width
+                        drawRect(shade, size = Size(x0, size.height))
+                        if (AbLoop.b > 0) drawRect(shade, Offset(x1, 0f), Size(size.width - x1, size.height))
+                        val w = 2.dp.toPx()
+                        drawRect(edge, Offset(x0, 0f), Size(w, size.height))
+                        if (AbLoop.b > 0) drawRect(edge, Offset(x1 - w, 0f), Size(w, size.height))
+                    }
                 }
             }
     )
@@ -564,8 +583,14 @@ private fun SeekBar(vm: MainViewModel) {
         slow.value
         vm.livePosition()
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(fmtTime(shownPos), style = MaterialTheme.typography.bodySmall)
+        // 구간 반복 중일 때만: 다음에 할 일이 바로 여기에
+        if (AbLoop.url == vm.playingUrl && AbLoop.a >= 0) Text(
+            if (AbLoop.b < 0) "${fmtTime(AbLoop.a)}부터 · 여기까지 반복" else "${fmtTime(AbLoop.a)}~${fmtTime(AbLoop.b)} 반복 끄기",
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(CircleShape).background(subtle(0.12f)).clickable { vm.abStep() }.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
         Text("-" + fmtTime((vm.durationMs - shownPos).coerceAtLeast(0L)), style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -731,68 +756,13 @@ private fun SyncedLyrics(vm: MainViewModel, lines: List<LyricLine>, subs: List<S
 }
 
 /** 다음에 나올 곡 미리보기 (누르면 바로 넘어가요) */
-@Composable
-private fun UpNext(vm: MainViewModel) {
-    val q = vm.queue
-    val cp = q.indexOfFirst { it.index == vm.currentIndex }
-    val next = when {
-        vm.repeatMode == Player.REPEAT_MODE_ONE -> null
-        cp >= 0 && cp + 1 < q.size -> q[cp + 1]
-        vm.repeatMode == Player.REPEAT_MODE_ALL && q.isNotEmpty() -> q[0]
-        else -> null
-    }
-    GlassSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        strong = true,
-        onClick = if (next != null) vm::next else null,
-        pressScale = 0.98f
-    ) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AnimatedContent(
-                targetState = next,
-                transitionSpec = {
-                    (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 }) togetherWith
-                        (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 })
-                },
-                label = "upNext",
-                modifier = Modifier.weight(1f)
-            ) { e ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (e != null) {
-                        AsyncImage(
-                            model = e.art, contentDescription = null, contentScale = ThumbCrop,
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
-                        )
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Column {
-                        Text(
-                            if (vm.repeatMode == Player.REPEAT_MODE_ONE) "한 곡 반복 중" else "다음 곡",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            e?.title ?: if (vm.repeatMode == Player.REPEAT_MODE_ONE) vm.nowTitle else "대기열의 마지막 곡이에요",
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            if (next != null) Icon(Icons.Default.SkipNext, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-
 /** 판 없는 아이콘 버튼: 누르면 살짝 작아졌다 튕겨 돌아와요 */
 /**
  * 판 없는 재생 버튼. onHold 가 있으면 길게 누르는 동안 0.25초마다 불러요
  * (넘길 초: 처음엔 3초씩, 오래 누르면 10초씩)
  */
 @Composable
-private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, content: @Composable () -> Unit) {
+private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val tick = rememberTick()
     val longTick = rememberLongTick()
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -816,81 +786,11 @@ private fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit,
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = src, indication = null,
-                onLongClick = if (onHold == null) null else { { longTick(); holding = true } },
+                onLongClick = if (onLong != null) ({ longTick(); onLong() }) else if (onHold == null) null else { { longTick(); holding = true } },
                 onClick = { tick(); onClick() }
             ),
         contentAlignment = Alignment.Center
     ) { content() }
-}
-
-
-/**
- * 볼륨 바: 기기 음량(미디어)을 바로 조절해요.
- * 볼륨 버튼으로 바꿔도 따라 움직이고, 끄는 동안엔 바가 살짝 두꺼워져요.
- */
-@Composable
-private fun VolumeBar() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val am = remember { ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
-    val stream = android.media.AudioManager.STREAM_MUSIC
-    val max = remember { am.getStreamMaxVolume(stream).coerceAtLeast(1) }
-    var vol by remember { mutableFloatStateOf(am.getStreamVolume(stream) / max.toFloat()) }
-    var dragging by remember { mutableStateOf(false) }
-    val draggingNow by rememberUpdatedState(dragging)
-
-    DisposableEffect(Unit) {
-        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if (!draggingNow) vol = am.getStreamVolume(stream) / max.toFloat()
-            }
-        }
-        ctx.contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, obs)
-        onDispose { ctx.contentResolver.unregisterContentObserver(obs) }
-    }
-
-    fun apply(f: Float) {
-        vol = f.coerceIn(0f, 1f)
-        val steps = (vol * max).roundToInt().coerceIn(0, max)
-        if (steps != am.getStreamVolume(stream)) runCatching { am.setStreamVolume(stream, steps, 0) }
-    }
-
-    val thick by animateFloatAsState(if (dragging) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "volThick")
-    val shown by animateFloatAsState(vol, spring(dampingRatio = 0.9f, stiffness = 800f), label = "vol")
-    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
-
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.VolumeMute, "작게", Modifier.size(18.dp).clickable { apply(vol - 1f / max) }, tint = dim)
-        Spacer(Modifier.width(10.dp))
-        Box(
-            Modifier
-                .weight(1f)
-                .height(28.dp)
-                .pointerInput(Unit) {
-                    detectTapGestures { o -> apply(o.x / size.width) }
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { o -> dragging = true; apply(o.x / size.width) },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false }
-                    ) { change, _ ->
-                        change.consume()
-                        apply(change.position.x / size.width)
-                    }
-                }
-                .drawBehind {
-                    val h = (4.dp.toPx() + 4.dp.toPx() * thick)
-                    val cy = size.height / 2f
-                    val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
-                    drawRoundRect(track, topLeft = Offset(0f, cy - h / 2f), size = Size(size.width, h), cornerRadius = r)
-                    drawRoundRect(fill, topLeft = Offset(0f, cy - h / 2f), size = Size(size.width * shown, h), cornerRadius = r)
-                }
-        )
-        Spacer(Modifier.width(10.dp))
-        Icon(Icons.Default.VolumeUp, "크게", Modifier.size(18.dp).clickable { apply(vol + 1f / max) }, tint = dim)
-    }
 }
 
 
@@ -959,93 +859,45 @@ private fun AudioVisualizer(vm: MainViewModel, expand: Animatable<Float, Animati
 }
 
 
-/** 재생 화면 '⋯': 곡 / 소리 / 저장·공유 묶음으로 나눈 시트 */
+/** 재생 화면 '⋯': 자주 쓰는 네 가지는 위에 크게, 나머지는 줄로. 소리·타이머는 재생 화면 아래 막대에 있어요 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerMoreSheet(
-    vm: MainViewModel,
-    onDismiss: () -> Unit,
-    onInfo: () -> Unit,
-    onFx: () -> Unit,
-    onSpeed: () -> Unit,
-    onEq: () -> Unit,
-    onArtist: () -> Unit,
-    onSaveQueue: () -> Unit,
-    onYoutube: () -> Unit,
-    onSleep: () -> Unit
-) {
+private fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onArtist: () -> Unit, onAdd: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val st = SongPrefs.startMs[vm.playingUrl]
-    val ab = when {
-        AbLoop.url != vm.playingUrl || AbLoop.a < 0 -> "구간 반복"
-        AbLoop.b < 0 -> "B 지점 찍기"
-        else -> "구간 반복 끄기"
-    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val t = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
+    val st = SongPrefs.startMs[t.url]
+    val looping = AbLoop.url == t.url && AbLoop.a >= 0
     fun go(f: () -> Unit): () -> Unit = { onDismiss(); f() }
+    fun send(i: android.content.Intent) { runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
-            // 지금 곡 머리
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
                 AsyncImage(model = vm.nowArt, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(TitleClean.title(vm.nowTitle, vm.nowArtist), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(TitleClean.artist(vm.nowArtist), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(t.shownTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.shownArtist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
-            MoreGroup("곡") {
-                MoreTile(Icons.Default.Info, "곡 정보", go(onInfo))
-                MoreTile(Icons.Default.PersonSearch, "가수 페이지", go(onArtist))
-                MoreTile(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(vm.playingUrl)) "메모 보기" else "메모", go {
-                    ListUi.noteFor = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
-                })
-                MoreTile(Icons.Default.Movie, if (MoreUi.video) "커버로 보기" else "뮤직비디오 보기", go { MoreUi.video = !MoreUi.video })
-                MoreTile(Icons.Default.OndemandVideo, "유튜브에서 보기", go(onYoutube))
-            }
-            MoreGroup("소리") {
-                MoreTile(Icons.Default.GraphicEq, "소리 효과", go(onFx))
-                MoreTile(Icons.Default.Speed, "속도 ${speedLabel(vm.speed)}", go(onSpeed))
-                MoreTile(Icons.Default.Loop, ab, go { vm.abStep() })
-                MoreTile(Icons.Default.Equalizer, "이퀄라이저", go(onEq))
-                MoreTile(
-                    Icons.Default.Bedtime,
-                    if (!SleepTimer.active) "수면 타이머" else "타이머 ${SleepTimer.label}", go(onSleep)
+            QuickTiles(
+                listOf(
+                    QuickTile(Icons.Default.PlaylistAdd, "담기", onClick = go(onAdd)),
+                    QuickTile(Icons.Default.Radio, "라디오", onClick = go { vm.startRadio(t) }),
+                    QuickTile(Icons.Default.Movie, if (MoreUi.video) "커버 보기" else "뮤비 보기", MoreUi.video, go { MoreUi.video = !MoreUi.video }),
+                    QuickTile(Icons.Default.Share, "공유", onClick = go {
+                        vm.handoffLink()?.let { l -> send(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, l), "링크 공유")) }
+                    })
                 )
-            }
-            MoreGroup("저장·공유") {
-                MoreTile(Icons.Default.FirstPage, if (st != null) "시작 지점 지우기" else "여기부터 시작", go { if (st != null) vm.clearStart() else vm.setStartHere() })
-                MoreTile(Icons.Default.PlaylistAdd, "대기열 저장", go(onSaveQueue))
-                MoreTile(Icons.Default.Radio, "이 곡 라디오", go {
-                    vm.startRadio(Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000))
-                })
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                MoreTile(Icons.Default.Share, "링크 공유", go {
-                    vm.handoffLink()?.let { l ->
-                        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, l)
-                        runCatching { ctx.startActivity(android.content.Intent.createChooser(i, "링크 공유").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }
-                })
-            }
+            )
+            Spacer(Modifier.height(8.dp))
+            SheetRow(Icons.Default.PersonSearch, "가수 페이지", onClick = go(onArtist))
+            SheetRow(Icons.Default.Loop, if (looping) "구간 반복 끄기" else "지금부터 구간 반복", onClick = go { if (looping) AbLoop.clear() else vm.abStep() })
+            SheetRow(Icons.Default.FirstPage, if (st != null) "늘 ${fmtTime(st)}부터 시작 · 지우기" else "이 곡은 늘 여기부터 시작", onClick = go { if (st != null) vm.clearStart() else vm.setStartHere() })
+            SheetRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 보기" else "메모 남기기", onClick = go { ListUi.noteFor = t })
+            SheetRow(Icons.Default.Info, "곡 정보", onClick = go(onInfo))
+            SheetRow(Icons.Default.OndemandVideo, "유튜브에서 보기", onClick = go { vm.handoffLink()?.let { l -> send(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(l))) } })
+            SheetRow(Icons.Default.Block, "이 곡 다시 안 듣기", onClick = go { vm.block(t, true) })
         }
-    }
-}
-
-@Composable
-private fun MoreGroup(title: String, content: @Composable RowScope.() -> Unit) {
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 2.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
-}
-
-@Composable
-private fun RowScope.MoreTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    val tick = rememberTick()
-    Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(subtle(0.06f))
-            .clickable { tick(); onClick() }.padding(vertical = 14.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

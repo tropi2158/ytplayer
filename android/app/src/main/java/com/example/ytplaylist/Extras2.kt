@@ -20,14 +20,14 @@ object AbLoop {
         return when {
             url != currentUrl || a < 0 -> {
                 url = currentUrl; a = pos; b = -1L
-                "A 지점을 정했어요. 끝낼 곳에서 한 번 더 누르세요"
+                "여기부터 반복해요. 끝낼 곳에서 '여기까지'를 누르세요"
             }
             b < 0 -> {
                 if (pos <= a + 1000) {
-                    "B 지점은 A보다 1초 이상 뒤여야 해요"
+                    "조금 더 뒤에서 눌러 주세요"
                 } else {
                     b = pos
-                    "A-B 구간을 반복해요"
+                    "이 부분만 반복해요"
                 }
             }
             else -> {
@@ -36,6 +36,9 @@ object AbLoop {
             }
         }
     }
+
+    /** 시작과 끝을 한 번에 */
+    fun set(u: String, from: Long, to: Long) { url = u; a = from; b = to }
 
     fun clear() {
         url = ""; a = -1L; b = -1L

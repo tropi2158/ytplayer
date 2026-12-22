@@ -166,22 +166,22 @@ fun PlaylistMenuSheet(
                     Text("${p.tracks.size}곡", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            HorizontalDivider()
+            Spacer(Modifier.height(6.dp))
+            if (p.tracks.isNotEmpty()) QuickTiles(
+                listOf(
+                    QuickTile(Icons.Default.PlayArrow, "재생") { vm.playAllIn(p.id); onDismiss() },
+                    QuickTile(Icons.Default.Shuffle, "셔플") { vm.shuffleIn(p.id); onDismiss() },
+                    QuickTile(if (downloading) Icons.Default.Close else Icons.Default.Download, if (downloading) "멈추기" else "저장", downloading) { if (downloading) vm.cancelOffline(p.id) else vm.startOffline(p.id); onDismiss() },
+                    QuickTile(Icons.Default.Share, "공유") { ListUi.shareFor = p.id; onDismiss() }
+                )
+            )
+            Spacer(Modifier.height(8.dp))
             SheetRow(Icons.Default.PlaylistPlay, "열기") { onOpen(); onDismiss() }
-            if (p.tracks.isNotEmpty()) {
-                SheetRow(Icons.Default.PlayArrow, "바로 재생") { vm.playAllIn(p.id); onDismiss() }
-                SheetRow(Icons.Default.Shuffle, "셔플 재생") { vm.shuffleIn(p.id); onDismiss() }
-            }
-            if (p.id != FAV_ID) SheetRow(Icons.Default.VerticalAlignTop, "맨 앞으로 옮기기") { vm.movePlaylistToFront(p.id); onDismiss() }
-            SheetRow(Icons.Default.Image, "커버 바꾸기") { ListUi.coverFor = p.id; onDismiss() }
-            if (p.tracks.isNotEmpty()) SheetRow(Icons.Default.QrCode2, "공유하기 (링크·QR)") { ListUi.shareFor = p.id; onDismiss() }
             if (p.url.isNotBlank()) SheetRow(Icons.Default.Refresh, "새로고침") { vm.refreshPlaylist(p.id); onDismiss() }
             val dup = remember(p.tracks) { vm.duplicateCount(p.id) }
             if (dup > 0) SheetRow(Icons.Default.CleaningServices, "중복 곡 정리 (${dup}곡)") { vm.removeDuplicates(p.id); onDismiss() }
-            if (p.tracks.isNotEmpty()) {
-                if (downloading) SheetRow(Icons.Default.Close, "오프라인 저장 멈추기") { vm.cancelOffline(p.id); onDismiss() }
-                else SheetRow(Icons.Default.Download, "오프라인에 저장") { vm.startOffline(p.id); onDismiss() }
-            }
+            if (p.id != FAV_ID) SheetRow(Icons.Default.VerticalAlignTop, "맨 앞으로 옮기기") { vm.movePlaylistToFront(p.id); onDismiss() }
+            SheetRow(Icons.Default.Image, "커버 바꾸기") { ListUi.coverFor = p.id; onDismiss() }
             if (p.id != FAV_ID) {
                 SheetRow(Icons.Default.Label, if (p.tag.isBlank()) "태그 정하기" else "태그 바꾸기 (#${p.tag})") { onTag(); onDismiss() }
                 SheetRow(Icons.Default.Edit, "이름 바꾸기") { onRename(); onDismiss() }

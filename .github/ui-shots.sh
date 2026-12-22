@@ -52,26 +52,24 @@ BAR=2234
 # 아래 탭: 홈 208 · 찾기 540 · 설정 871 / 그 위 재생 막대 2030
 shot 01-home 10
 tap 790 540; shot 02-list 4
-hold 208 $BAR; sleep 0.4; move 300 $BAR; sleep 0.3; move 390 $BAR; shot 02b-lens 1; move 208 $BAR; sleep 0.5; up 208 $BAR; sleep 2; tap 790 540; sleep 3
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 9
 [ "${1:-}" = perf ] && finish
-drag 540 1500 540 1150 700; shot 04-list-cover-under 4
-tap 981 195; shot 04d-menu 3; adb shell input keyevent 4; sleep 2
-tap 115 $BAR; sleep 2; shot 04b-unfolded 1
-# 접히는 도중(유리가 이어지는 모습): 애니메이션을 늦춰서 찍어요
-adb shell settings put global animator_duration_scale 30; sleep 1; drag 540 1500 540 1150 700; for i in 1 2 3 4; do adb exec-out screencap -p > shots/04c-fold-$i.png; done
-adb shell settings put global animator_duration_scale 1; sleep 12; tap 115 $BAR; sleep 2
+tap 981 195; shot 04-list-menu 7; back 3
+tap 988 1325; shot 04b-track-menu 7; back 3
 tap 208 $BAR; shot 05-home-mini 4
-drag 540 1500 540 1000 600; shot 06-home-scrolled 4
-tap 115 $BAR; sleep 2
-tap 540 $BAR; shot 07-search 5
+hold 300 700; sleep 1.2; up 300 700; shot 05b-list-hold 6; back 3
+drag 540 1500 540 1000 600; shot 06-home-scrolled 4; tap 115 $BAR; sleep 2
 tap 871 $BAR; shot 08-settings 4
-tap 400 2030; shot 09-player 7
-drag 540 800 540 2000 900; shot 10-player-closed 4; adb logcat -d -s PlaylistPanel:D > shots/panel.txt
-tap 208 $BAR; sleep 2
-adb shell cmd uimode night no; shot 11-light-home 6
-tap 400 2030; shot 12-light-player 5
+tap 540 400; sleep 3; adb shell input text EQ; shot 08b-settings-find 5; back 3
+tap 400 2030; shot 09-player 9
+tap 418 2106; shot 09b-sound 7; back 4
+tap 970 195; shot 09c-more 7; back 4
+drag 967 1857 967 1858 1200; shot 09d-repeat 6; back 4
+tap 662 2106; shot 09e-timer 6; back 4
+tap 907 2106; shot 09f-queue 7
+drag 975 1190 975 1520 2500; shot 09g-queue-moved 5; back 4
+adb shell cmd uimode night no; shot 12-light-player 6
 back 3; adb shell cmd uimode night yes; sleep 3
 # ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
 t() { adb shell input tap $1 $2; }

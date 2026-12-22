@@ -2,6 +2,11 @@
 
 package com.example.ytplaylist
 
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,59 +60,87 @@ fun speedLabel(v: Float): String =
     if (v == v.roundToInt().toFloat()) "${v.roundToInt()}.0x" else "${v}x"
 
 @Composable
-fun SleepTimerDialog(onDismiss: () -> Unit) {
+fun SleepTimerDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    val tick = rememberTick()
+    fun go(f: () -> Unit) { tick(); f(); onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("수면 타이머") },
         text = {
-            Column {
-                if (SleepTimer.active) {
-                    Text(
-                        if (SleepTimer.endOfTrack) "현재 곡이 끝나면 멈춰요"
-                        else if (SleepTimer.songsLeft > 0) "지금 곡까지 ${SleepTimer.songsLeft}곡 듣고 멈춰요"
-                        else "${fmtTime(SleepTimer.remainingMs)} 뒤에 서서히 멈춰요",
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
-                listOf(15, 30, 45, 60, 90).forEach { m ->
-                    TextButton(onClick = { SleepTimer.startMinutes(m); onDismiss() }) { Text("${m}분 뒤") }
-                }
-                TextButton(onClick = { SleepTimer.startEndOfTrack(); onDismiss() }) { Text("현재 곡이 끝나면") }
-                Row { listOf(3, 5, 10).forEach { n -> TextButton(onClick = { SleepTimer.startSongs(n); onDismiss() }) { Text("${n}곡 듣고") } } }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    when {
+                        SleepTimer.endOfTrack -> "지금 곡이 끝나면 멈춰요"
+                        SleepTimer.songsLeft > 0 -> "지금 곡까지 ${SleepTimer.songsLeft}곡 듣고 멈춰요"
+                        SleepTimer.active -> "${fmtTime(SleepTimer.remainingMs)} 뒤에 서서히 멈춰요"
+                        else -> "언제 멈출까요?"
+                    }
+                )
+                @Composable
+                fun line(vararg c: Pair<String, () -> Unit>) = QuickTextRow(c.toList())
+                line(*listOf(15, 30, 45).map { m -> "${m}분" to { go { SleepTimer.startMinutes(m); vm.timerUsed(m) } } }.toTypedArray())
+                line(*listOf(60, 90, 120).map { m -> "${m / 60}시간${if (m % 60 != 0) " 반" else ""}" to { go { SleepTimer.startMinutes(m); vm.timerUsed(m) } } }.toTypedArray())
+                line("이 곡까지" to { go { SleepTimer.startEndOfTrack() } }, "3곡" to { go { SleepTimer.startSongs(3) } }, "5곡" to { go { SleepTimer.startSongs(5) } })
             }
         },
-        confirmButton = {
-            if (SleepTimer.active) TextButton(onClick = { SleepTimer.cancel(); onDismiss() }) { Text("타이머 끄기") }
-        },
+        confirmButton = { if (SleepTimer.active) TextButton(onClick = { go { SleepTimer.cancel() } }) { Text("타이머 끄기") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } }
     )
 }
 
+/** 같은 폭으로 나란히 놓은 글자 버튼 한 줄 */
 @Composable
-fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("재생 속도") },
-        text = {
-            Column {
-                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .clickable { vm.updateSpeed(s); onDismiss() }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (s == 1f) "보통 (1.0x)" else speedLabel(s), modifier = Modifier.weight(1f))
-                        if (vm.speed == s) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("닫기") } }
-    )
+private fun QuickTextRow(items: List<Pair<String, () -> Unit>>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { (l, f) ->
+            Text(
+                l, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(subtle(0.10f)).clickable(onClick = f).padding(vertical = 13.dp)
+            )
+        }
+    }
 }
 
 // ======================= 대기열 =======================
+
+/** 대기열 순서를 끌어서 바꾸는 동안의 상태 */
+private class QueueDrag(val list: androidx.compose.foundation.lazy.LazyListState) {
+    var order by mutableStateOf<List<QueueEntry>?>(null)
+    var held by mutableStateOf<Int?>(null)
+    var dy by mutableFloatStateOf(0f)
+
+    private fun info(k: Any) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == k }
+
+    fun begin(rows: List<QueueEntry>, key: Int) { order = rows; held = key; dy = 0f }
+
+    /** 손가락 밑으로 온 곡과 자리를 바꿔요 */
+    fun settle() {
+        val k = held ?: return
+        val rows = order ?: return
+        val me = info(k) ?: return
+        val mid = me.offset + dy + me.size / 2f
+        val from = rows.indexOfFirst { it.index == k }
+        val t = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int && it.key != k && mid > it.offset && mid < it.offset + it.size } ?: return
+        val to = rows.indexOfFirst { it.index == t.key }
+        // 방금 바꾼 자리가 화면에 아직 안 그려졌으면 다음에
+        if (from < 0 || to < 0 || (t.index > me.index) != (to > from)) return
+        order = rows.toMutableList().apply { add(to, removeAt(from)) }
+        dy += me.offset - (if (to > from) t.offset + t.size - me.size else t.offset)
+    }
+
+    /** 화면 위아래 끝에 닿으면 목록이 따라 움직일 속도 */
+    fun edge(): Float {
+        val me = held?.let { info(it) } ?: return 0f
+        val top = me.offset + dy
+        val v = list.layoutInfo
+        return when {
+            top < v.viewportStartOffset + me.size * 0.3f -> -14f
+            top + me.size > v.viewportEndOffset - me.size * 0.3f -> 14f
+            else -> 0f
+        }
+    }
+}
 
 @Composable
 fun QueueSheet(vm: MainViewModel, onDismiss: () -> Unit) {
@@ -118,14 +151,42 @@ fun QueueSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val next = if (curPos >= 0) q.drop(curPos + 1) else q
     val past = if (curPos > 0) q.take(curPos) else emptyList()
     var showPast by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    // 방금 뺀 곡: 시트 안에서 바로 되돌리기
+    var removed by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    LaunchedEffect(removed) { if (removed != null) { kotlinx.coroutines.delay(5000); removed = null } }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val drag = remember(list) { QueueDrag(list) }
+    LaunchedEffect(q) { if (drag.held == null) drag.order = null }
+    LaunchedEffect(drag.held) {
+        while (drag.held != null) {
+            val e = drag.edge()
+            if (e != 0f) { drag.dy += list.scrollBy(e); drag.settle() }
+            androidx.compose.runtime.withFrameNanos { }
+        }
+    }
+    val rows = drag.order ?: next
+    val latest by rememberUpdatedState(next)
+    val drop: (QueueEntry) -> Unit = { e -> vm.queueRemove(e.index)?.let { undo -> removed = TitleClean.title(e.title, e.artist) to undo } }
 
+    if (saving) NameDialog("대기열을 플레이리스트로", "대기열 " + java.text.SimpleDateFormat("M/d", java.util.Locale.KOREA).format(java.util.Date()), "저장", onDismiss = { saving = false }) {
+        vm.saveQueueAsPlaylist(it); saving = false; onDismiss()
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 640.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-            if (q.isEmpty()) {
-                item { EmptyState(Icons.Default.QueueMusic, "대기열이 비어 있어요", "곡을 재생하면 다음 곡이 여기에 쌓여요") }
+        if (q.isEmpty()) {
+            EmptyState(Icons.Default.QueueMusic, "대기열이 비어 있어요", "곡을 재생하면 다음 곡이 여기에 쌓여요")
+            return@ModalBottomSheet
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val r = removed
+            Column(Modifier.weight(1f)) {
+                Text(if (r == null) "대기열" else "'${r.first}' 뺐어요", style = if (r == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge, fontWeight = if (r == null) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (r != null) TextButton(onClick = { r.second(); removed = null }) { Text("되돌리기") }
+            else TextButton(onClick = { saving = true }) { Text("목록으로 저장") }
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 640.dp), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp)) {
             if (cur != null) {
-                item(key = "nowh") { QueueHeader("지금 재생 중") }
                 item(key = "now") {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(subtle(0.06f)).padding(10.dp),
@@ -141,18 +202,37 @@ fun QueueSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     }
                 }
             }
-            if (next.isNotEmpty()) {
+            if (rows.isNotEmpty()) {
                 item(key = "nexth") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { QueueHeader("다음 곡") }
                         Text(
-                            if (vm.shuffle) "셔플 순서 · ${next.size}곡" else "${next.size}곡",
+                            if (vm.shuffle) "셔플 순서 · ${rows.size}곡" else "${rows.size}곡",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)
                         )
                     }
                 }
-                items(next, key = { it.index }) { e -> QueueRow(vm, e, q.size, Modifier.animateItem()) }
+                items(rows, key = { it.index }) { e ->
+                    val held = drag.held == e.index
+                    QueueRow(
+                        vm, e, { drop(e) },
+                        (if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.dy; scaleX = 1.02f; scaleY = 1.02f } else Modifier.animateItem()),
+                        // 손잡이를 잡고 끌면 순서가 바뀌어요 (셔플 중엔 섞인 순서라 옮길 수 없어요)
+                        if (vm.shuffle) null else Modifier.pointerInput(e.index) {
+                            detectVerticalDragGestures(
+                                onDragStart = { drag.begin(latest, e.index) },
+                                onDragEnd = {
+                                    val to = drag.order?.indexOfFirst { it.index == e.index } ?: -1
+                                    val target = latest.getOrNull(to)?.index
+                                    drag.held = null; drag.dy = 0f
+                                    if (target != null && target != e.index) vm.queueMove(e.index, target) else drag.order = null
+                                },
+                                onDragCancel = { drag.held = null; drag.order = null; drag.dy = 0f }
+                            ) { ch, d -> ch.consume(); drag.dy += d; drag.settle() }
+                        }
+                    )
+                }
             }
             if (past.isNotEmpty()) {
                 item(key = "pasth") {
@@ -164,7 +244,7 @@ fun QueueSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                         Icon(if (showPast) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (showPast) items(past, key = { it.index }) { e -> QueueRow(vm, e, q.size, Modifier.animateItem().graphicsLayer { alpha = 0.6f }) }
+                if (showPast) items(past, key = { "p${it.index}" }) { e -> QueueRow(vm, e, { drop(e) }, Modifier.animateItem().graphicsLayer { alpha = 0.6f }, null) }
             }
         }
     }
@@ -176,7 +256,7 @@ private fun QueueHeader(text: String) {
 }
 
 @Composable
-private fun QueueRow(vm: MainViewModel, e: QueueEntry, total: Int, modifier: Modifier) {
+private fun QueueRow(vm: MainViewModel, e: QueueEntry, onRemove: () -> Unit, modifier: Modifier, handle: Modifier?) {
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { vm.queuePlay(e.index) }.padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -187,16 +267,11 @@ private fun QueueRow(vm: MainViewModel, e: QueueEntry, total: Int, modifier: Mod
             Text(TitleClean.title(e.title, e.artist), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(TitleClean.artist(e.artist), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!vm.shuffle) {
-            IconButton(onClick = { vm.queueMove(e.index, e.index - 1) }, enabled = e.index > 0, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.KeyboardArrowUp, "위로", Modifier.size(20.dp))
-            }
-            IconButton(onClick = { vm.queueMove(e.index, e.index + 1) }, enabled = e.index < total - 1, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.KeyboardArrowDown, "아래로", Modifier.size(20.dp))
-            }
+        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Default.Close, "빼기", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = { vm.queueRemove(e.index) }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Default.Close, "빼기", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (handle != null) Box(handle.size(44.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.DragHandle, "끌어서 순서 바꾸기", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -251,27 +326,26 @@ fun TrackMenuSheet(
                     Text(t.shownArtist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            HorizontalDivider()
+            Spacer(Modifier.height(6.dp))
             if (!pickTarget) {
-                MenuRow(Icons.Default.SkipNext, "다음에 재생") { vm.playNext(t, pid); onDismiss() }
-                MenuRow(Icons.Default.QueueMusic, "대기열에 추가") { vm.addToQueue(t, pid); onDismiss() }
-                MenuRow(
-                    if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    if (fav) "좋아요 취소" else "좋아요"
-                ) { vm.toggleFavorite(t); onDismiss() }
-                MenuRow(Icons.Default.PlaylistAdd, "플레이리스트에 추가") { pickTarget = true }
-                if (t.artist.isNotBlank()) {
-                    MenuRow(Icons.Default.PersonSearch, "가수 페이지") { ListUi.artist = t.artist; onDismiss() }
-                }
-                MenuRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 고치기" else "메모 남기기") { ListUi.noteFor = t; onDismiss() }
+                QuickTiles(
+                    listOf(
+                        QuickTile(Icons.Default.SkipNext, "다음에") { vm.playNext(t, pid); onDismiss() },
+                        QuickTile(Icons.Default.QueueMusic, "맨 뒤에") { vm.addToQueue(t, pid); onDismiss() },
+                        QuickTile(Icons.Default.PlaylistAdd, "담기") { pickTarget = true },
+                        QuickTile(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "좋아요", fav) { vm.toggleFavorite(t); onDismiss() }
+                    )
+                )
+                Spacer(Modifier.height(8.dp))
+                MenuRow(Icons.Default.Radio, "이 곡으로 라디오 시작") { vm.startRadio(t); onDismiss() }
+                if (t.artist.isNotBlank()) MenuRow(Icons.Default.PersonSearch, "가수 페이지") { ListUi.artist = t.artist; onDismiss() }
                 MenuRow(Icons.Default.LibraryMusic, "다른 버전 찾기 (커버·라이브·원곡)") {
                     vm.search(TitleClean.title(t.title, t.artist))
                     vm.requestSearchSheet()
                     onDismiss()
                 }
-                MenuRow(Icons.Default.Radio, "이 곡으로 라디오 시작") { vm.startRadio(t); onDismiss() }
-                val off = Blocked.has(t.url)
-                MenuRow(Icons.Default.Block, if (off) "다시 듣기 (막기 풀기)" else "이 곡 다시 안 듣기") { vm.block(t, !off); onDismiss() }
+                if (owner != null && index >= 0) MenuRow(Icons.Default.CheckCircle, "이 곡부터 여러 곡 고르기") { ListUi.pickFrom = pid to index; onDismiss() }
+                MenuRow(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(t.url)) "메모 고치기" else "메모 남기기") { ListUi.noteFor = t; onDismiss() }
                 MenuRow(Icons.Default.Info, "곡 정보") { onInfo(t); onDismiss() }
                 MenuRow(Icons.Default.OpenInNew, "유튜브에서 열기") {
                     runCatching { uri.openUri(t.url) }
@@ -282,6 +356,9 @@ fun TrackMenuSheet(
                     runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
                     onDismiss()
                 }
+                MenuGap()
+                val off = Blocked.has(t.url)
+                MenuRow(Icons.Default.Block, if (off) "다시 듣기 (막기 풀기)" else "이 곡 다시 안 듣기") { vm.block(t, !off); onDismiss() }
                 if (canRemove) {
                     MenuRow(Icons.Default.RemoveCircleOutline, "이 목록에서 빼기") {
                         if (pid == FAV_ID) vm.toggleFavorite(t) else vm.removeFromPlaylist(pid, index)
@@ -412,6 +489,7 @@ private fun SectionTitle(text: String) {
 }
 
 /** 접고 펼 수 있는 설정 묶음 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsGroup(
     title: String,
@@ -421,10 +499,19 @@ private fun SettingsGroup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     var open by rememberSaveable { mutableStateOf(initiallyOpen) }
+    // 검색이나 기능 안내에서 이 묶음을 골랐으면 펼치고 그 자리로
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(SettingsUi.open) {
+        if (SettingsUi.open != title) return@LaunchedEffect
+        open = true
+        kotlinx.coroutines.delay(380)
+        bring.bringIntoView()
+        SettingsUi.open = null
+    }
     val rot by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "grpArrow")
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        Modifier.fillMaxWidth().bringIntoViewRequester(bring).padding(vertical = 4.dp)
             .clip(RoundedCornerShape(26.dp))
             .background(subtle(0.08f))
     ) {
@@ -470,7 +557,21 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
 
     TabPage("설정", bottomInset, onBack) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // 앱의 모든 기능을 한곳에서 찾기 (기능 사전)
+            // 무엇을 바꾸고 싶은지 쓰면 그 자리로 데려가요
+            var find by remember { mutableStateOf("") }
+            TextField(
+                value = find, onValueChange = { find = it },
+                placeholder = { Text("설정과 기능 찾기") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (find.isNotEmpty()) IconButton(onClick = { find = "" }) { Icon(Icons.Default.Close, "지우기") } },
+                singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            )
+            if (find.trim().length >= 2) {
+                val hits = Features.match(find, 8)
+                val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+                if (hits.isEmpty()) Text("찾는 게 없어요. 다른 말로 적어 보세요", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+                hits.forEach { f -> FeatureRow(f, { kb?.hide(); find = ""; FeatureNav.open(f.open) }) }
+                return@Column
+            }
             InsetGroup(Modifier.padding(vertical = 4.dp)) {
                 InsetRow(Icons.Default.BarChart, "청취 통계", "많이 들은 곡과 시간", divider = true) { FeatureNav.open("stats") }
                 InsetRow(Icons.Default.Apps, "도구 모음", "집중 모드 · 스탠바이 · 결산 · PC와 맞추기", divider = true) { FeatureNav.open("tools") }
@@ -540,7 +641,6 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 Text("글자 크기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val scales = listOf(0.9f, 1f, 1.15f, 1.3f)
                 Segmented(listOf("작게", "보통", "크게", "아주 크게"), scales.indexOf(vm.fontScale), { tick(); vm.updateFontScale(scales[it]) })
-                SwitchRow("한 손 모드", "플레이리스트 선택과 재생 버튼을 화면 아래쪽으로 내려요", vm.oneHand, vm::updateOneHand)
                 SwitchRow("진동 반응", "버튼을 누르거나 밀 때 가볍게 진동해요", vm.haptics, vm::updateHaptics)
                 SwitchRow(
                     "충전 중 스탠바이 화면",
@@ -561,6 +661,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     vm.longResume, vm::updateLongResume
                 )
                 SwitchRow("조용한 구간 건너뛰기", "곡 앞뒤의 빈 시간을 넘겨서 끊김 없이 이어져요", vm.skipSilence, vm::updateSkipSilence)
+                SwitchRow("알아서 물어보기", "앞부분을 자꾸 넘기거나 같은 곳을 되돌려 들으면, 필요한 기능을 한 번 물어봐요", vm.suggestOn, vm::updateSuggest)
                 SwitchRow("귀 쉬기 알림", "이어폰으로 한 시간을 이어 들으면 잠깐 쉬라고 알려줘요", vm.earBreak, vm::updateEarBreak)
                 Text("크로스페이드 (곡 전환 페이드)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
                 Text(
@@ -644,7 +745,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "오프라인 저장 ${mb(vm.pinnedBytes)} 사용 중 · 플레이리스트 메뉴(⋮)의 '오프라인에 저장'으로 받은 곡은 자동으로 지워지지 않아요",
+                    "오프라인 저장 ${mb(vm.pinnedBytes)} 사용 중 · 플레이리스트 ⋯ 메뉴의 '저장'으로 받은 곡은 자동으로 지워지지 않아요",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
