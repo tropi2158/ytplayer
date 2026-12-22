@@ -52,6 +52,7 @@ BAR=2234
 # 아래 탭: 홈 208 · 찾기 540 · 설정 871 / 그 위 재생 막대 2030
 shot 01-home 10
 tap 790 540; shot 02-list 4
+hold 208 $BAR; sleep 0.4; move 300 $BAR; sleep 0.3; move 390 $BAR; shot 02b-lens 1; move 208 $BAR; sleep 0.5; up 208 $BAR; sleep 2; tap 790 540; sleep 3
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 9
 [ "${1:-}" = perf ] && finish

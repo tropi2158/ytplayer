@@ -86,7 +86,9 @@ import kotlin.math.tanh
  * 1) 뒤 화면을 Backdrop 으로 기록해 두고 (backdropSource / 다른 창은 rememberSceneSnapshot)
  * 2) 유리 조각은 자기 뒤쪽만 가져와 흐린 다음
  * 3) AGSL 셰이더로 '볼록한 유리'를 계산해요
- *    - 굴절: 가장자리 단면(스쿼클)의 기울기에 스넬의 법칙(굴절률 1.5)을 적용
+ *    - 굴절: 물방울 단면처럼 안쪽은 평평하고 가장자리로 갈수록 급히 휘어요
+ *    - 흐림: 안쪽만 부드럽고 가장자리는 또렷해요 (전체를 뿌옇게 하면 휘는 게 안 보여요)
+ *    - 테두리: 흰 선이 아니라 바깥 풍경이 비치고, 빛 쪽과 맞은편에만 빛이 맺혀요
  *    - 색 번짐: 굴절이 있는 가장자리에서만 빨강·파랑이 갈라짐
  *    - 적응: 뒤가 밝으면 유리가 스스로 짙어져 글자가 읽힘
  *    - 빛: 폰을 기울이면 반사광이 돌고, 누른 자리에서 빛이 번짐
@@ -229,6 +231,7 @@ uniform float uRefH;
 uniform float uRefAmt;
 uniform float uDisp;
 uniform float uZoom;
+uniform float uSoft;
 uniform float4 uTint;
 uniform float uDark;
 uniform float uAdapt;
@@ -243,13 +246,34 @@ float sdRR(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
 }
-
 float3 pick(float2 c) {
     float4 v = float4(content.eval(c));
     return v.a > 0.001 ? v.rgb / v.a : float3(0.0);
 }
-
 float lumaOf(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+// 안쪽은 부드럽게, 가장자리는 또렷하게: 흐림 크기를 자리마다 바꿔요
+float3 soft(float2 c, float r) {
+    if (r < 0.6) return pick(c);
+    float3 s = pick(c);
+    s += 0.951 * pick(c + r * float2(0.177, 0.000));
+    s += 0.861 * pick(c + r * float2(-0.226, 0.207));
+    s += 0.779 * pick(c + r * float2(0.035, -0.394));
+    s += 0.705 * pick(c + r * float2(0.285, 0.371));
+    s += 0.638 * pick(c + r * float2(-0.522, -0.092));
+    s += 0.577 * pick(c + r * float2(0.495, -0.315));
+    s += 0.522 * pick(c + r * float2(-0.165, 0.616));
+    s += 0.472 * pick(c + r * float2(-0.316, -0.608));
+    s += 0.427 * pick(c + r * float2(0.685, 0.250));
+    s += 0.387 * pick(c + r * float2(-0.712, 0.294));
+    s += 0.350 * pick(c + r * float2(0.343, -0.734));
+    s += 0.317 * pick(c + r * float2(0.254, 0.809));
+    s += 0.287 * pick(c + r * float2(-0.765, -0.443));
+    s += 0.259 * pick(c + r * float2(0.897, -0.197));
+    s += 0.235 * pick(c + r * float2(-0.547, 0.779));
+    s += 0.212 * pick(c + r * float2(-0.127, -0.976));
+    return s / 8.978;
+}
 
 half4 main(float2 fc) {
     float2 hs = uSize * 0.5;
@@ -262,63 +286,52 @@ half4 main(float2 fc) {
     float2 base = uPad + hs + p / uZoom;
     float u = 1.0 - clamp(-sd / refH, 0.0, 1.0);
 
-    // 휘지 않는 안쪽은 색만 입히고 끝 (대부분의 픽셀이 여기예요)
-    if (u <= 0.0 && uTouch.z <= 0.0) {
-        float3 c = pick(base);
-        float l = lumaOf(c);
-        float k = mix(1.0 - smoothstep(0.2, 0.6, l), smoothstep(0.35, 0.85, l), uDark);
-        float3 s0 = mix(float3(l), c, uSat);
-        float3 s1 = mix(s0, uTint.rgb, clamp(uTint.a + uAdapt * k, 0.0, 0.92));
-        // 유리는 뒤를 절대 어둡게 하지 않아요: 원래 밝기보다 어두워질 자리는 원래 색 그대로
-        c = mix(s1, max(max(s1, s0), c), uLift);
-        return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
-    }
-
     // 가장 가까운 모서리 쪽을 가리키는 방향
     float2 q0 = abs(p) - hs + float2(r);
     float2 n = max(q0.x, q0.y) > 0.0 ? normalize(max(q0, float2(0.0)) + float2(0.00001))
         : (q0.x > q0.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
     n *= float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 
-    // 볼록한 유리 단면(스쿼클)의 기울기 → 스넬의 법칙으로 꺾이는 정도 (가장자리 1, 안쪽 0)
-    float u4 = u * u * u * u;
-    float e = sqrt(max(1.0 - u4, 0.004));
-    float slope = u * u * u / (e * sqrt(e));
-    float st = slope / sqrt(1.0 + slope * slope) / 1.5;
-    float tt = st / sqrt(1.0 - st * st);
-    float bend = (slope - tt) / (1.0 + slope * tt) / 1.118;
+    // 물방울 단면: 안쪽은 평평하고 가장자리로 갈수록 급히 말려요. 굴절은 그 기울기만큼 (가장자리 1, 안쪽 0)
+    float bend = 1.0 - sqrt(max(1.0 - u * u, 0.0));
 
-    // 볼록 렌즈: 가장자리에서는 안쪽 풍경이 눌려 담겨요. 가운데는 uZoom 배로 확대
+    // 가장자리에서는 안쪽 풍경이 뒤집히듯 눌려 담겨요
     float2 d = -n * bend * uRefAmt;
-    float3 col;
-    if (bend > 0.01 && uDisp > 0.0) {
-        col = float3(
-            pick(base + d * (1.0 + uDisp)).r,
-            pick(base + d).g,
-            pick(base + d * (1.0 - uDisp)).b);
-    } else {
-        col = pick(base + d);
+    float sr = uSoft * (1.0 - 0.8 * smoothstep(0.35, 0.95, u));
+    float3 col = soft(base + d, sr);
+    if (bend > 0.05 && uDisp > 0.0) {
+        // 색 번짐: 가장자리에서만, 갈라진 차이만 더해서 값싸게
+        float3 mid = pick(base + d);
+        float k = smoothstep(0.30, 0.85, bend);
+        col.r += k * (pick(base + d * (1.0 + uDisp)).r - mid.r);
+        col.b += k * (pick(base + d * (1.0 - uDisp)).b - mid.b);
+        col = max(col, float3(0.0));
     }
+    // 아주 끝은 유리 바깥 풍경을 거울처럼 비춰요 → 테두리가 흰 선이 아니라 주변 색으로 물들어요
+    float fres = u * u * u * u * u;
+    float3 env = pick(base + n * (2.0 + refH * 0.45 * (1.0 - u) + refH * 0.25));
+    col = mix(col, max(col, env), 0.75 * fres);
 
-    // 뒤가 밝은(라이트에서는 어두운) 곳일수록 스스로 짙어져 글자가 읽히게. 이미 읽은 색만 써서 공짜예요
     float bg = lumaOf(col);
     float need = mix(1.0 - smoothstep(0.2, 0.6, bg), smoothstep(0.35, 0.85, bg), uDark);
     float ta = clamp(uTint.a + uAdapt * need, 0.0, 0.92);
-
     float3 raw = col;
-    float3 sat = mix(float3(lumaOf(col)), col, uSat);
+    float3 sat = mix(float3(bg), col, uSat);
     col = mix(sat, uTint.rgb, ta);
     col = mix(col, max(max(col, sat), raw), uLift);
 
-    // 빛: 빛 쪽 모서리와 정반대 모서리가 밝고, 안쪽으로 은은하게 번져요
+    // 빛: 빛 쪽 모서리에 날카롭게 맺히고, 맞은편은 유리를 통과한 빛이 안쪽에 넓게 고여요
     float face = dot(n, uLight);
     float lit = max(face, 0.0);
     float back = max(-face, 0.0);
-    float rim = 1.0 - smoothstep(0.0, uRim, -sd);
-    float spec = lit * lit + 0.7 * back * back * back;
-    col += uHl * rim * (0.20 + 0.80 * spec);
-    float depth = u4;
-    col += uHl * (0.26 * lit * lit + 0.10 * back * back) * depth;
+    float rim = smoothstep(uRim, 0.0, -sd);
+    float spec = pow(lit, 3.0) + 0.55 * pow(back, 5.0);
+    float room = 1.0 - 0.45 * bg;                       // 이미 밝은 곳에서는 덜
+    col += uHl * rim * (0.05 + 1.05 * spec);
+    col += uHl * room * (0.30 * lit * lit * pow(u, 3.0) + 0.22 * back * back * pow(u, 2.2));
+    // 위에서 떨어지는 은은한 빛 (평평한 회색 판처럼 보이지 않게)
+    float up = clamp(0.5 - 0.5 * dot(p / max(hs.y, 1.0), -uLight), 0.0, 1.0);
+    col += uHl * room * 0.055 * (1.0 - up);
 
     // 누른 자리에서 번지는 빛
     float2 q = fc - uPad - uTouch.xy;
@@ -337,6 +350,7 @@ val liquidSupported: Boolean by lazy {
 
 /** 유리의 성질 */
 data class GlassSpec(
+    /** 셰이더에 넣기 전 전체 흐림 */
     val blur: Dp,
     /** 휘어지는 가장자리의 폭 */
     val bevel: Dp,
@@ -351,26 +365,27 @@ data class GlassSpec(
     val shadow: Dp = 18.dp,
     val shadowAlpha: Float = 0.22f,
     /** 참이면 뒤 풍경보다 절대 어두워지지 않아요 (글이 많은 판만 거짓) */
-    val lift: Boolean = true
+    val lift: Boolean = true,
+    /** 안쪽만 부드럽게 하는 흐림 (가장자리로 갈수록 또렷) */
+    val soft: Dp = 0.dp
 )
 
 object GlassSpecs {
     /** 떠 있는 버튼·칩 */
     fun control(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = if (clear) 2.dp else 8.dp, bevel = 14.dp, bend = 20.dp,
-        tint = if (dark) Color.White.copy(alpha = if (clear) 0.12f else 0.22f)
-        else Color.White.copy(alpha = if (clear) 0.34f else 0.62f),
-        adapt = if (dark) 0f else 0.30f,
-        highlight = if (dark) 0.95f else 0.9f, shadow = 14.dp, shadowAlpha = if (dark) 0.10f else 0.10f
+        blur = 0.7.dp, soft = if (clear) 2.dp else 8.dp, bevel = 17.dp, bend = 22.dp,
+        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.07f else 0.18f) else (if (clear) 0.26f else 0.56f)),
+        dispersion = 0.08f, saturation = 1.25f, adapt = if (dark) 0f else 0.25f,
+        highlight = if (dark) 1.05f else 0.8f, shadow = 14.dp, shadowAlpha = 0.12f
     )
 
     /** 탭 막대·미니 플레이어: 뒤로 글자가 지나가도 읽혀야 하는 큰 판 */
     fun bar(dark: Boolean, clear: Boolean) = GlassSpec(
-        blur = if (clear) 7.dp else 16.dp, bevel = 20.dp, bend = 28.dp,
+        blur = 1.3.dp, soft = if (clear) 9.dp else 16.dp, bevel = 24.dp, bend = 30.dp,
         // 막을 덮는 게 아니라 빛을 더해요. 글자가 안 읽힐 만큼 밝아지면 유리 대신 글자색이 바뀌어요 (rememberGlassInk)
-        tint = if (dark) Color.White.copy(alpha = if (clear) 0.14f else 0.26f)
-        else Color(0xFFFAFAFC).copy(alpha = if (clear) 0.50f else 0.76f),
-        adapt = if (dark) 0f else 0.36f, highlight = 0.9f, shadow = 24.dp, shadowAlpha = if (dark) 0.14f else 0.12f
+        tint = Color.White.copy(alpha = if (dark) (if (clear) 0.09f else 0.22f) else (if (clear) 0.36f else 0.68f)),
+        dispersion = 0.07f, saturation = 1.3f, adapt = if (dark) 0f else 0.30f,
+        highlight = if (dark) 0.95f else 0.8f, shadow = 24.dp, shadowAlpha = 0.14f
     )
 
     /** 메뉴·시트·알림창: 글이 많은 판 */
@@ -384,8 +399,8 @@ object GlassSpecs {
 
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
     fun lens(dark: Boolean) = GlassSpec(
-        blur = 0.dp, bevel = 12.dp, bend = 16.dp, tint = Color.White.copy(alpha = if (dark) 0.04f else 0.10f),
-        dispersion = 0.22f, adapt = 0f, saturation = 1.15f, highlight = 0.7f, zoom = 1f, shadow = 12.dp, shadowAlpha = 0.24f
+        blur = 0.dp, bevel = 16.dp, bend = 22.dp, tint = Color.White.copy(alpha = if (dark) 0.05f else 0.10f),
+        dispersion = 0.12f, adapt = 0f, saturation = 1.15f, highlight = 0.9f, zoom = 1.06f, shadow = 12.dp, shadowAlpha = 0.20f
     )
 }
 
@@ -403,7 +418,7 @@ private class LiquidFx {
     ): androidx.compose.ui.graphics.RenderEffect {
         val v = now
         v[0] = w; v[1] = h; v[2] = pad; v[3] = radius
-        v[4] = s.bevel.value * px; v[5] = s.bend.value * px; v[6] = s.dispersion; v[7] = s.zoom
+        v[4] = s.bevel.value * px; v[5] = minOf(s.bend.value * px, minOf(w, h) * 0.5f); v[6] = s.dispersion; v[7] = s.zoom
         v[8] = tint.red; v[9] = tint.green; v[10] = tint.blue; v[11] = tint.alpha
         v[12] = if (dark) 1f else 0f; v[13] = s.adapt; v[14] = s.saturation; v[15] = s.highlight
         v[16] = 1.6f * px; v[17] = light.x; v[18] = light.y
@@ -418,6 +433,7 @@ private class LiquidFx {
         shader.setFloatUniform("uRefAmt", v[5])
         shader.setFloatUniform("uDisp", v[6])
         shader.setFloatUniform("uZoom", v[7])
+        shader.setFloatUniform("uSoft", s.soft.value * px)
         shader.setFloatUniform("uTint", v[8], v[9], v[10], v[11])
         shader.setFloatUniform("uDark", v[12])
         shader.setFloatUniform("uAdapt", v[13])
@@ -576,7 +592,8 @@ fun Modifier.liquidGlass(
             val at = pos.value + box.topLeft
             val v = visible().coerceIn(0f, 1f)
             if (w < 2f || h < 2f || v <= 0.01f) return@drawBehind
-            val pad = ceil(spec.blur.toPx() * 1.6f + 2f)
+            // 바깥 풍경도 테두리에 비치니 조금 넓게 떠 와요
+            val pad = ceil(maxOf(spec.blur.toPx() * 1.6f + 2f, spec.bevel.toPx() * 0.3f + spec.soft.toPx() * 0.25f + 4f))
             val outline = shape.createOutline(size, layoutDirection, this)
             val radius = when (outline) {
                 is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x

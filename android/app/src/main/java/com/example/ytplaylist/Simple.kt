@@ -23,6 +23,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -408,16 +417,86 @@ val DOCK_HEIGHT = 60.dp
 /** 폰 아래: 지금 곡 유리 막대 + 그 밑에 늘 보이는 탭 세 개 (엄지로 한 번에) */
 @Composable
 fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, player: (@Composable () -> Unit)?) {
-    val tick = rememberTick()
     Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (player != null) player()
-        GlassSurface(Modifier.fillMaxWidth().height(DOCK_HEIGHT), shape = CircleShape, strong = true) {
-            Row(Modifier.fillMaxSize().padding(5.dp)) {
-                AppTab.entries.forEach { t ->
-                    val on = t == selected
-                    val ink = MaterialTheme.colorScheme.onSurface
+        LensTabs(selected, onTab)
+    }
+}
+
+/** 탭 막대. 누르거나 끌면 선택 표시가 투명한 렌즈로 부풀어 미끄러지고, 지나가는 아이콘이 휘어 보여요 */
+@Composable
+private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.background.luminance() < 0.5f
+    val tick = rememberTick()
+    val scope = rememberCoroutineScope()
+    val tabs = AppTab.entries
+    val behind = LocalBackdrop.current
+    val liquid = LocalGlass.current && liquidSupported && behind != null && behind.usableIn(LocalView.current)
+    val spec = GlassSpecs.bar(dark, LocalGlassClear.current)
+    val lensSpec = remember(dark) { GlassSpecs.lens(dark) }
+    val home = (selected ?: AppTab.HOME).ordinal
+    val at = remember { Animatable(home.toFloat()) }
+    var touching by remember { mutableStateOf(false) }
+    val lens = animateFloatAsState(if (touching) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 380f), label = "tabLens")
+    LaunchedEffect(home, touching) { if (!touching) at.animateTo(home.toFloat(), spring(dampingRatio = 0.7f, stiffness = 360f)) }
+    val near by remember { derivedStateOf { if (touching) at.value.roundToInt().coerceIn(0, tabs.size - 1) else -1 } }
+    val pick by rememberUpdatedState(onTab)
+    val bar = rememberBackdrop()
+    val under = remember(behind, bar) { if (behind == null) bar else StackBackdrop(listOf(behind, bar)) }
+    val (inkMod, flip) = rememberGlassInk(liquid && dark)
+    val ink by animateColorAsState(if (flip) Color(0xFF141416) else cs.onSurface, tween(260), label = "dockInk")
+    val flat = sheetColor()
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(DOCK_HEIGHT).then(inkMod)
+            .graphicsLayer { val g = 1f + 0.018f * lens.value; scaleX = g; scaleY = g }
+            .glassShadow(CircleShape, spec.shadow, spec.shadowAlpha)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    down.consume()
+                    fun slot(x: Float) = (x / size.width * tabs.size - 0.5f).coerceIn(-0.10f, tabs.size - 0.90f)
+                    var goal = slot(down.position.x)
+                    touching = true
+                    tick()
+                    scope.launch { at.animateTo(goal, spring(dampingRatio = 0.72f, stiffness = 520f)) }
+                    var last = goal.roundToInt()
+                    while (true) {
+                        val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        ch.consume()
+                        if (!ch.pressed) break
+                        goal = slot(ch.position.x)
+                        if (goal.roundToInt() != last) { last = goal.roundToInt(); tick() }
+                        scope.launch { at.animateTo(goal, spring(dampingRatio = 0.85f, stiffness = 1400f)) }
+                    }
+                    pick(tabs[goal.roundToInt().coerceIn(0, tabs.size - 1)])
+                    // 톡 누른 것도 렌즈가 미끄러지는 게 보이도록 조금 더 유리로
+                    scope.launch { delay(190); touching = false }
+                }
+            }
+    ) {
+        val inner = 5.dp
+        val w = (maxWidth - inner * 2) / tabs.size
+        // 막대 한 장 (유리 + 선택 표시 + 아이콘): 렌즈가 이걸 다시 굴절시켜요
+        Box(Modifier.fillMaxSize().backdropSource(bar)) {
+            Box(
+                Modifier.fillMaxSize().then(
+                    if (liquid) Modifier.liquidGlass(behind, CircleShape, spec, dark) else Modifier.clip(CircleShape).background(flat.copy(alpha = 0.96f))
+                )
+            )
+            Box(Modifier.fillMaxSize().padding(inner).drawBehind {
+                val cw = size.width / tabs.size
+                val a = if (liquid) (1f - lens.value * 0.85f).coerceIn(0f, 1f) else 1f
+                drawRoundRect(ink.copy(alpha = 0.13f * a), Offset(at.value * cw, 0f), Size(cw, size.height), CornerRadius(size.height / 2f))
+            })
+            Row(Modifier.fillMaxSize().padding(inner)) {
+                tabs.forEach { t ->
+                    val on = if (near >= 0) t.ordinal == near else t == selected
                     Column(
-                        Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) ink.copy(alpha = 0.13f) else Color.Transparent).clickable { tick(); onTab(t) },
+                        Modifier.weight(1f).fillMaxHeight().selectable(
+                            selected = t == selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(t) }
+                        ),
                         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(t.icon, null, Modifier.size(23.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
@@ -426,6 +505,19 @@ fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, player: (@Composable () -> 
                 }
             }
         }
+        if (liquid) Box(
+            Modifier
+                .offset { IntOffset((inner.toPx() + at.value * w.toPx()).roundToInt(), inner.roundToPx()) }
+                .width(w).height(maxHeight - inner * 2)
+                .graphicsLayer {
+                    val l = lens.value
+                    val v = (abs(at.velocity) * 0.022f).coerceAtMost(0.22f)
+                    scaleX = (1f + 0.12f * l) * (1f + v)
+                    scaleY = (1f + 0.26f * l) * (1f - v * 0.55f)
+                }
+                .glassShadow(CircleShape, 10.dp, 0.18f) { lens.value }
+                .liquidGlass(under, CircleShape, lensSpec, dark, visible = { lens.value })
+        )
     }
 }
 
