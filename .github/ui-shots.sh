@@ -25,6 +25,8 @@ shot 00-onboarding 6
 for _ in 1 2 3 4; do tap 540 2177; sleep 1; done
 BAR=2203
 shot 01-home 3
+# 여기서 이미 꺼졌으면 로그만 남기고 바로 끝내요
+if ! adb shell pidof $PKG >/dev/null; then adb logcat -d -b crash > shots/crash.txt; adb logcat -d | grep -E "ActivityManager|DEBUG|libc|AndroidRuntime|HWUI|OpenGLRenderer|skia" | tail -300 > shots/system.txt; exit 1; fi
 tap 968 178; shot 02-home-menu
 adb shell input keyevent BACK; sleep 1
 tap 352 $BAR; shot 03-stats
@@ -67,7 +69,9 @@ tap 160 2203; sleep 1
 adb shell cmd uimode night no; shot 10-light-home 3
 tap 828 750; shot 28-light-list 3; adb shell input keyevent BACK; sleep 1
 tap 735 $BAR; shot 11-light-settings
-# 앱이 죽었으면 실패로 알려요
+# 앱이 죽었으면 실패로 알려요 (셰이더처럼 네이티브에서 죽은 것도)
+adb logcat -d -b crash > shots/crash-native.txt
+adb logcat -d | grep -E "ActivityManager.*$PKG|ytplaylist.*(died|crash)|Choreographer.*Skipped|Davey" | tail -200 > shots/system.txt
 adb logcat -d -s AndroidRuntime:E > shots/crash.txt
 if grep -q "FATAL EXCEPTION" shots/crash.txt; then cat shots/crash.txt; exit 1; fi
 adb logcat -d -s ActivityManager:E | grep -A3 "ANR in $PKG" > shots/anr.txt && { cat shots/anr.txt; exit 1; }
