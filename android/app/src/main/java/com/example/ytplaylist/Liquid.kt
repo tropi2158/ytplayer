@@ -124,6 +124,7 @@ fun rememberBackdrop(): LayerBackdrop {
 fun Modifier.backdropSource(b: LayerBackdrop): Modifier = this
     .onGloballyPositioned { b.origin = it.positionOnScreen() }
     .drawWithContent {
+        if (LAB and 8 != 0 && b === GlassScene.root) { drawContent(); return@drawWithContent }
         b.layer.record { this@drawWithContent.drawContent() }
         drawLayer(b.layer)
     }
@@ -389,7 +390,7 @@ private class LiquidFx {
         v[12] = if (dark) 1f else 0f; v[13] = s.adapt; v[14] = s.saturation; v[15] = s.highlight
         v[16] = 1.3f * px; v[17] = light.x; v[18] = light.y
         v[19] = touch.x; v[20] = touch.y; v[21] = glow; v[22] = glowR.coerceAtLeast(1f)
-        v[23] = s.blur.value * px
+        v[23] = if (LAB and 4 != 0) 0f else s.blur.value * px
         effect?.let { if (v.contentEquals(last)) return it }
         v.copyInto(last)
         shader.setFloatUniform("uSize", v[0], v[1])
@@ -479,7 +480,7 @@ fun Modifier.gelShape(gel: Gel, grow: Dp = 7.dp): Modifier = graphicsLayer {
 /** 유리 판이 바닥에 떨구는 부드러운 그림자 (유리 안쪽은 어차피 덮여요) */
 fun Modifier.glassShadow(shape: Shape, radius: Dp, alpha: Float, visible: () -> Float = { 1f }): Modifier = drawBehind {
     val v = visible().coerceIn(0f, 1f)
-    if (v <= 0.01f || size.width < 1f || radius.value <= 0f) return@drawBehind
+    if (v <= 0.01f || size.width < 1f || radius.value <= 0f || LAB and 1 != 0) return@drawBehind
     val outline = shape.createOutline(size, layoutDirection, this)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.Black.copy(alpha = alpha * v).toArgb()
@@ -558,7 +559,7 @@ fun Modifier.liquidGlass(
             val gh = if (uneven) h + radius * 2f else h
             inner?.origin = at - Offset(pad, pad)
             layer.record(IntSize(ceil(w + pad * 2).toInt(), ceil(gh + pad * 2).toInt())) {
-                translate(pad, pad) { drawBackdrop(backdrop!!, at) }
+                if (LAB and 16 == 0) translate(pad, pad) { drawBackdrop(backdrop!!, at) }
             }
             val p = gel?.press?.value?.coerceIn(0f, 1.2f) ?: 0f
             val t = tint()
@@ -572,7 +573,7 @@ fun Modifier.liquidGlass(
                 drawOutline(outline, t.copy(alpha = maxOf(t.alpha, 0.9f) * v))
                 return@drawBehind
             }
-            layer.renderEffect = eff
+            if (LAB and 2 == 0) layer.renderEffect = eff
             layer.alpha = v
             if (uneven) {
                 clipPath(Path().apply { addOutline(outline) }) { translate(-pad, -pad) { drawLayer(layer) } }
@@ -586,3 +587,5 @@ internal fun DrawScope.drawBackdrop(b: Backdrop, at: Offset) {
         translate(o.x, o.y) { part.paint(this) }
     }
 }
+
+val LAB: Int by lazy { runCatching { Runtime.getRuntime().exec("getprop debug.glasslab").inputStream.bufferedReader().readText().trim().toInt() }.getOrDefault(0) }
