@@ -131,7 +131,7 @@ fun PlayerScreen(vm: MainViewModel) {
     val sideBySide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
     // 태블릿: 왼쪽 고정 막대 + 아래 긴 재생 막대
     val conf = androidx.compose.ui.platform.LocalConfiguration.current
-    val tablet = tabletUi
+    val tablet = conf.smallestScreenWidthDp >= 600
     val slim = conf.screenWidthDp < 1000
     val sideW = if (!tablet) 0.dp else if (slim) 92.dp else 276.dp
     val foldedSide = 20.dp + BAR_COMPACT_HEIGHT + 8.dp
@@ -171,9 +171,8 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
     }
-    val tabletUi = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
     val fold by androidx.compose.animation.core.animateFloatAsState(
-        if (folded && vm.barCollapse && !sideBySide && !tabletUi) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 300f), label = "fold"
+        if (folded && vm.barCollapse && !sideBySide && !tablet) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 300f), label = "fold"
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().backdropSource(sceneDrop)) {
