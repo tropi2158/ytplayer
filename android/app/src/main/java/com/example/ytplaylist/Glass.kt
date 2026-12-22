@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -286,8 +286,8 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
         ) { url ->
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val req = remember(url) {
-                // 일부러 작게 받아서 크게 늘리면 자연스럽게 흐려지고 가벼워요
-                coil.request.ImageRequest.Builder(ctx).data(url).size(120).build()
+                // 작게 받아 한 번만 흐려 두고 크게 늘려요. 매 프레임 화면 전체를 흐리지 않아서 훨씬 가벼워요
+                coil.request.ImageRequest.Builder(ctx).data(url).size(120).allowHardware(false).transformations(SoftBlur).build()
             }
             AsyncImage(
                 model = req,
@@ -298,7 +298,6 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                 ),
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(48.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
                     .graphicsLayer {
                         // 유튜브 썸네일의 검은 띠가 안 보이게 넉넉히 확대 + 천천히 떠다니기
                         val ph = phase.value
@@ -393,11 +392,56 @@ private fun rememberDrift(): State<Float> {
     val v = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         while (true) {
+            // 폰 설정에서 애니메이션을 껐으면 배경도 멈춰 있어요
+            if ((coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f) {
+                delay(1000)
+                continue
+            }
             withFrameMillis { v.floatValue = (it % 9_000L) / 9_000f * (2.0 * PI).toFloat() }
             delay(42)
         }
     }
     return v
+}
+
+
+/** 작은 그림을 상자 흐림 3번으로 부드럽게 (가우시안과 거의 같아요). 곡마다 한 번만 계산해서 캐시돼요 */
+private object SoftBlur : coil.transform.Transformation {
+    override val cacheKey = "softblur-3x3"
+
+    override suspend fun transform(input: android.graphics.Bitmap, size: coil.size.Size): android.graphics.Bitmap {
+        val w = input.width
+        val h = input.height
+        var a = IntArray(w * h)
+        input.getPixels(a, 0, w, 0, 0, w, h)
+        var b = IntArray(w * h)
+        val r = 3
+        repeat(3) {
+            line(a, b, w, h, 1, w, r)   // 가로
+            line(b, a, h, w, w, 1, r)   // 세로
+        }
+        return android.graphics.Bitmap.createBitmap(a, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    /** n개짜리 줄을 m줄 (step = 줄 안 간격, jump = 줄 사이 간격), 가장자리는 끝 색을 이어 붙여요 */
+    private fun line(src: IntArray, dst: IntArray, n: Int, m: Int, step: Int, jump: Int, r: Int) {
+        val d = r * 2 + 1
+        for (j in 0 until m) {
+            val o = j * jump
+            for (i in 0 until n) {
+                var cr = 0
+                var cg = 0
+                var cb = 0
+                for (k in -r..r) {
+                    val c = src[o + (i + k).coerceIn(0, n - 1) * step]
+                    cr += (c shr 16) and 255
+                    cg += (c shr 8) and 255
+                    cb += c and 255
+                }
+                dst[o + i * step] = (255 shl 24) or ((cr / d) shl 16) or ((cg / d) shl 8) or (cb / d)
+            }
+        }
+    }
 }
 
 
