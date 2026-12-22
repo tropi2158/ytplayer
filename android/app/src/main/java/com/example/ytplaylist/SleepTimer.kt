@@ -23,7 +23,26 @@ object SleepTimer {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    val active: Boolean get() = remainingMs > 0L || endOfTrack
+    /** 앞으로 들을 곡 수 (지금 곡 포함, 0이면 안 씀) */
+    var songsLeft by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    val active: Boolean get() = remainingMs > 0L || endOfTrack || songsLeft > 0
+
+    /** 버튼에 보여줄 짧은 글 */
+    val label: String get() = when { endOfTrack -> "곡 끝"; songsLeft > 0 -> "${songsLeft}곡"; else -> fmtTime(remainingMs) }
+
+    /** n곡 듣고 멈추기 */
+    fun startSongs(n: Int) {
+        cancel()
+        if (n <= 1) startEndOfTrack() else songsLeft = n
+    }
+
+    /** 재생 서비스가 곡이 저절로 넘어갈 때마다 불러요 */
+    fun onSongDone() {
+        if (songsLeft <= 0) return
+        if (--songsLeft <= 1) startEndOfTrack()
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -71,6 +90,7 @@ object SleepTimer {
             PlayerHolder.player?.volume = 1f
         }
         remainingMs = 0L
+        songsLeft = 0
         clearEndOfTrack()
     }
 

@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 32 / "5.2"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 33 / "5.3"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -33,7 +33,7 @@
 - **iOS 27 키트 부품**: `Ios.kt` — `Switch`·`Slider`·`TextButton`·`AlertDialog`·`DropdownMenu`·`ModalBottomSheet` 등을 material3와 **같은 이름**으로 다시 만든 것. `material3.*`로 가져오면 이 부품이 쓰이고, 이름을 콕 집어 import하면 Material 모양이 나와요. 탭 화면은 `TabPage`, 묶음은 `InsetGroup`/`InsetRow`, 고르기는 `Segmented` (PC도 같은 이름의 `Ios.kt`, 묶음은 `InsetSection`)
 - **디자인**: `Liquid.kt`(리퀴드 글래스 엔진: `Backdrop`/`StackBackdrop`, AGSL 셰이더, `GlassSpecs`, `Modifier.liquidGlass`, 다른 창용 `rememberSceneSnapshot`, 젤리 손맛 `Gel`, 기울기 빛), `Glass.kt`(`GlassSurface`, 앨범 아트 배경 `ArtBackground`, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 운전 모드, 뮤직비디오 `VideoPane`, 작년 오늘), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)
-- **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`, `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`
+- **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`(소리 효과 스위치·처리기), `SoundDsp.kt`(노래방 목소리 빼기·8D·편안한 이어폰 계산, `gradle testDebugUnitTest`로 확인), `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`
 
 ## 디자인 원칙 (사용자가 여러 번 조정해서 정해진 것)
 

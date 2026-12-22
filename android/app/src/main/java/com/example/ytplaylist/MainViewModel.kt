@@ -231,6 +231,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return r.pick(all, statsSnapshot().tracks.associateBy { it.url }, favUrls, System.currentTimeMillis()).size
     }
 
+    // ================= 듣기 편하게 =================
+    /** 다시 안 듣기: 목록에는 남지만 저절로 나오거나 '다음'을 누를 때 건너뛰어요 */
+    fun block(t: Track, on: Boolean) {
+        Blocked.set(prefs, t, on)
+        toast(if (on) "이제 이 곡은 건너뛰어요" else "다시 들을 수 있어요") { Blocked.set(prefs, t, !on) }
+        if (on && playingUrl == t.url) next()
+    }
+
+    var skipSilence by mutableStateOf(prefs.getBoolean("skip_silence", false))
+        private set
+    fun updateSkipSilence(v: Boolean) { skipSilence = v; putBool("skip_silence", v); PlayerHolder.player?.skipSilenceEnabled = v }
+    var earBreak by mutableStateOf(prefs.getBoolean("ear_break", false))
+        private set
+    fun updateEarBreak(v: Boolean) { earBreak = v; putBool("ear_break", v) }
+
     // ================= 신곡 알림 =================
     var releaseAlert by mutableStateOf(prefs.getBoolean("release_alert", true))
         private set

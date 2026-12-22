@@ -1,0 +1,198 @@
+package com.example.ytplaylist
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * 목소리 빼기 (노래방).
+ * 왼쪽-오른쪽을 단순히 빼면 이어폰에서 목소리 울림이 그대로 남아요. 그래서 소리를 주파수로 나눠
+ * '양쪽에 똑같이 들어 있는 성분(가운데 목소리)'만 골라 빼고, 저음과 양옆 악기는 스테레오 그대로 둬요.
+ * 결과는 [SIZE]-[HOP] 샘플만큼(약 35ms) 늦게 나와요. 안드로이드에 기대지 않는 순수 계산이라 단위 테스트로 확인해요.
+ */
+class VocalRemover(private val rate: Int) {
+    companion object { const val SIZE = 2048; const val HOP = 512 }
+
+    private val win = FloatArray(SIZE) { sqrt(0.5 - 0.5 * cos(2.0 * PI * it / SIZE)).toFloat() }
+    private val cosT = FloatArray(SIZE / 2) { cos(2.0 * PI * it / SIZE).toFloat() }
+    private val sinT = FloatArray(SIZE / 2) { -sin(2.0 * PI * it / SIZE).toFloat() }
+    private val inL = FloatArray(SIZE); private val inR = FloatArray(SIZE)
+    private val outL = FloatArray(SIZE); private val outR = FloatArray(SIZE)
+    private val re = FloatArray(SIZE); private val im = FloatArray(SIZE)
+    private var fill = 0
+    private var sideRatio = 0.1f
+
+    /** 목소리가 있는 대역(약 150Hz~10kHz)에서만 1에 가까워요 */
+    private val band = FloatArray(SIZE / 2 + 1) {
+        val hz = it.toFloat() * rate / SIZE
+        (((hz - 110f) / 90f).coerceIn(0f, 1f)) * (1f - ((hz - 9000f) / 4000f).coerceIn(0f, 1f) * 0.8f)
+    }
+
+    /** 원본이 모노라 목소리만 가려낼 수 없는 곡 */
+    val monoSource: Boolean get() = sideRatio < 0.0015f
+
+    fun reset() {
+        inL.fill(0f); inR.fill(0f); outL.fill(0f); outR.fill(0f); fill = 0; sideRatio = 0.1f
+    }
+
+    /** 한 샘플 넣고 한 샘플 꺼내기. 결과는 [outA], [outB] */
+    var outA = 0f; private set
+    var outB = 0f; private set
+
+    fun step(l: Float, r: Float) {
+        inL[SIZE - HOP + fill] = l
+        inR[SIZE - HOP + fill] = r
+        outA = outL[fill]; outB = outR[fill]
+        if (++fill == HOP) { fill = 0; frame() }
+    }
+
+    private fun frame() {
+        for (i in 0 until SIZE) { re[i] = inL[i] * win[i]; im[i] = inR[i] * win[i] }
+        fft(re, im, false)
+        // 왼쪽을 실수, 오른쪽을 허수에 넣어 한 번에 변환했어요 → 둘로 나눠 처리하고 다시 합쳐요
+        var sumE = 1e-9f; var difE = 0f
+        for (k in 0..SIZE / 2) {
+            val j = (SIZE - k) and (SIZE - 1)
+            val lr = (re[k] + re[j]) * 0.5f; val li = (im[k] - im[j]) * 0.5f
+            val rr = (im[k] + im[j]) * 0.5f; val ri = (re[j] - re[k]) * 0.5f
+            val sr = lr + rr; val si = li + ri
+            val dr = lr - rr; val di = li - ri
+            val s2 = sr * sr + si * si; val d2 = dr * dr + di * di
+            sumE += s2; difE += d2
+            // 가운데 성분: (L-aS)와 (R-aS)가 서로 겹치지 않게 되는 a
+            val a = if (s2 > 1e-9f) max(0f, 0.5f * (1f - sqrt(d2 / s2))) else 0f
+            val b = band[k]
+            var nlr: Float; var nli: Float; var nrr: Float; var nri: Float
+            if (monoSource) {
+                // 모노 곡: 목소리 대역 전체를 조금 줄이는 게 최선
+                val g = 1f - 0.65f * b
+                nlr = lr * g; nli = li * g; nrr = rr * g; nri = ri * g
+            } else {
+                // 거의 가운데인 성분은 남은 것까지 더 눌러서 목소리 울림도 줄여요
+                val near = ((a * 2f - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                val g = 1f - 0.85f * near * b
+                nlr = (lr - a * sr * b) * g; nli = (li - a * si * b) * g
+                nrr = (rr - a * sr * b) * g; nri = (ri - a * si * b) * g
+            }
+            re[k] = nlr - nri; im[k] = nli + nrr
+            if (j != k) { re[j] = nlr + nri; im[j] = nrr - nli }
+        }
+        sideRatio += (difE / sumE - sideRatio) * 0.02f
+        fft(re, im, true)
+        System.arraycopy(outL, HOP, outL, 0, SIZE - HOP); System.arraycopy(outR, HOP, outR, 0, SIZE - HOP)
+        for (i in SIZE - HOP until SIZE) { outL[i] = 0f; outR[i] = 0f }
+        for (i in 0 until SIZE) { outL[i] += re[i] * win[i] * 0.5f; outR[i] += im[i] * win[i] * 0.5f }
+        System.arraycopy(inL, HOP, inL, 0, SIZE - HOP); System.arraycopy(inR, HOP, inR, 0, SIZE - HOP)
+    }
+
+    private fun fft(x: FloatArray, y: FloatArray, inverse: Boolean) {
+        val n = SIZE
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) { val a = x[i]; x[i] = x[j]; x[j] = a; val b = y[i]; y[i] = y[j]; y[j] = b }
+        }
+        var len = 2
+        while (len <= n) {
+            val half = len / 2; val st = n / len
+            var i = 0
+            while (i < n) {
+                var t = 0
+                for (k in i until i + half) {
+                    val c = cosT[t]; val s = if (inverse) -sinT[t] else sinT[t]
+                    val xr = x[k + half] * c - y[k + half] * s
+                    val xi = x[k + half] * s + y[k + half] * c
+                    x[k + half] = x[k] - xr; y[k + half] = y[k] - xi
+                    x[k] += xr; y[k] += xi
+                    t += st
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        if (inverse) { val g = 1f / n; for (i in 0 until n) { x[i] *= g; y[i] *= g } }
+    }
+}
+
+/**
+ * 8D: 소리가 머리 둘레를 한 바퀴씩 돌아요.
+ * 좌우 크기만 바꾸면 약하게 들려서, 먼 쪽 귀에는 늦게(최대 0.7ms)·작게·먹먹하게 들리게 하고 뒤로 갈 때는 고음을 줄여요.
+ * 저음은 가운데에 남겨 둬서 어지럽지 않아요.
+ */
+class Spin8D(private val rate: Int) {
+    private val buf = FloatArray(8192)
+    private var w = 0
+    private var phase = 0.0
+    private var low = 0f; private var lpL = 0f; private var lpR = 0f; private var bk = 0f
+    private val kLow = k(140f); private val kFar = k(1500f); private val kBack = k(3200f)
+    private fun k(hz: Float) = (1.0 - Math.exp(-2.0 * PI * hz / rate)).toFloat()
+
+    var outA = 0f; private set
+    var outB = 0f; private set
+
+    fun reset() { buf.fill(0f); w = 0; phase = 0.0; low = 0f; lpL = 0f; lpR = 0f; bk = 0f }
+
+    private fun at(delay: Float): Float {
+        val i = delay.toInt(); val f = delay - i
+        val m = buf.size - 1
+        return buf[(w - i) and m] * (1f - f) + buf[(w - i - 1) and m] * f
+    }
+
+    /** level: 0 은은하게, 1 보통, 2 강하게 */
+    fun step(l: Float, r: Float, level: Int) {
+        val depth = when (level) { 0 -> 0.55f; 1 -> 0.80f; else -> 0.96f }
+        val turn = when (level) { 0 -> 12.0; 1 -> 9.0; else -> 7.0 }
+        val mid = (l + r) * 0.5f
+        low += (mid - low) * kLow
+        w = (w + 1) and (buf.size - 1)
+        buf[w] = mid - low
+        phase += 2.0 * PI / (turn * rate); if (phase > 2.0 * PI) phase -= 2.0 * PI
+        val s = sin(phase).toFloat()          // -1 왼쪽 ~ 1 오른쪽
+        val back = max(0f, -cos(phase).toFloat())
+        val far = 0.0007f * rate * depth
+        var a = at(1f + far * max(0f, s))     // 왼쪽 귀
+        var b = at(1f + far * max(0f, -s))    // 오른쪽 귀
+        lpL += (a - lpL) * kFar; lpR += (b - lpR) * kFar
+        val sl = max(0f, s) * depth; val sr = max(0f, -s) * depth
+        a += (lpL - a) * sl; b += (lpR - b) * sr            // 머리에 가려진 쪽은 먹먹하게
+        a *= (1f - 0.88f * sl) * (1f + 0.30f * sr); b *= (1f - 0.88f * sr) * (1f + 0.30f * sl)
+        // 뒤로 갈수록 고음이 줄고 살짝 멀어져요
+        val avg = (a + b) * 0.5f
+        bk += (avg - bk) * kBack
+        val hush = 0.6f * back * depth
+        a += (bk - avg) * hush; b += (bk - avg) * hush
+        val dist = 1f - 0.18f * back * depth
+        // 방 울림 한 번: 반대쪽에서 아주 작게
+        val wall = at(0.019f * rate) * 0.16f * depth
+        val keep = 1f - depth                                // 원래 스테레오를 조금 남겨요
+        outA = low * 1.05f + (a * dist + wall * max(0f, s)) * 1.12f + (l - mid) * (0.12f + 0.4f * keep)
+        outB = low * 1.05f + (b * dist + wall * max(0f, -s)) * 1.12f + (r - mid) * (0.12f + 0.4f * keep)
+    }
+}
+
+/** 편안한 이어폰: 스피커로 들을 때처럼 반대쪽 소리를 조금 섞어서, 한쪽 귀에만 꽂히는 소리의 피로를 줄여요 */
+class Crossfeed(rate: Int) {
+    private val d = max(1, (0.0003f * rate).toInt())
+    private val bl = FloatArray(64); private val br = FloatArray(64)
+    private var w = 0
+    private var fl = 0f; private var fr = 0f
+    private val k = (1.0 - Math.exp(-2.0 * PI * 700.0 / rate)).toFloat()
+    var outA = 0f; private set
+    var outB = 0f; private set
+
+    fun reset() { bl.fill(0f); br.fill(0f); fl = 0f; fr = 0f; w = 0 }
+
+    fun step(l: Float, r: Float) {
+        bl[w] = l; br[w] = r
+        val i = (w - min(d, 63)) and 63
+        fl += (bl[i] - fl) * k; fr += (br[i] - fr) * k
+        w = (w + 1) and 63
+        outA = l * 0.80f + fr * 0.34f
+        outB = r * 0.80f + fl * 0.34f
+    }
+}

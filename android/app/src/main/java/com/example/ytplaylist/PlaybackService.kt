@@ -112,6 +112,9 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private var exo: ExoPlayer? = null
     private var errorStreak = 0
+    /** '다음'을 누르면 나올 곡의 자리 */
+    private var comingIndex = -1
+    private var blockedRun = 0
     private val resolver by lazy { YtResolver { prefs.getBoolean("low_quality", false) && isMetered() } }
     /** 주소를 새로 뽑아 한 번 더 시도한 곡 (같은 곡을 계속 재시도하지 않게) */
     private var retriedId: String? = null
@@ -443,6 +446,15 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // 다시 안 듣기로 한 곡: 저절로 넘어왔거나 '다음'으로 왔을 때만 건너뛰어요 (직접 고르면 재생)
+                val byNext = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && player.currentMediaItemIndex == comingIndex)
+                comingIndex = player.nextMediaItemIndex
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) SleepTimer.onSongDone()
+                if (byNext && mediaItem != null && Blocked.has(urlOf(mediaItem.mediaId)) && player.hasNextMediaItem() && blockedRun < player.mediaItemCount) {
+                    blockedRun++
+                    handler.post { player.seekToNextMediaItem() }
+                } else blockedRun = 0
                 updateFavButton()
                 maybeExtendQueue(atEnd = false)
                 // 방금 곡: 일찍 넘겼으면 '건너뜀', 끝까지 갔으면 '다 들음' + 소리 세기 기록
@@ -514,6 +526,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
+        player.skipSilenceEnabled = prefs.getBoolean("skip_silence", false)
         AudioFx.attach(applicationContext, player.audioSessionId)
         SoundFx.attach(player.audioSessionId)
         handler.post(extraTick)
@@ -730,6 +743,8 @@ class PlaybackService : MediaLibraryService() {
                 LongPositions.put(prefs, u, if (pos > 30_000L && dur - pos > 60_000L) pos else 0L)
             }
         }
+
+        if (dt > 0 && prefs.getBoolean("ear_break", false)) EarBreak.tick(this, now, dt)
 
         // 2) 청취 통계 (30초 이상 들으면 1회로 셈)
         val item = p.currentMediaItem

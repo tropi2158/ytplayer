@@ -270,7 +270,7 @@ private fun PlayerPanel(
         }
         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(5.dp)) {
             tool(Icons.Default.Lyrics, "가사", showLyrics) { showLyrics = !showLyrics }
-            tool(Icons.Default.Bedtime, if (!SleepTimer.active) "타이머" else if (SleepTimer.endOfTrack) "곡 끝" else fmtTime(SleepTimer.remainingMs), SleepTimer.active) { showSleep = true }
+            tool(Icons.Default.Bedtime, if (!SleepTimer.active) "타이머" else SleepTimer.label, SleepTimer.active) { showSleep = true }
             tool(Icons.Default.QueueMusic, "대기열", false, onOpenQueue)
         }
         Spacer(Modifier.height(12.dp))
@@ -1009,7 +1009,7 @@ private fun PlayerMoreSheet(
                 MoreTile(Icons.Default.Equalizer, "이퀄라이저", go(onEq))
                 MoreTile(
                     Icons.Default.Bedtime,
-                    if (!SleepTimer.active) "수면 타이머" else if (SleepTimer.endOfTrack) "타이머 · 곡 끝" else "타이머 ${fmtTime(SleepTimer.remainingMs)}", go(onSleep)
+                    if (!SleepTimer.active) "수면 타이머" else "타이머 ${SleepTimer.label}", go(onSleep)
                 )
             }
             MoreGroup("저장·공유") {

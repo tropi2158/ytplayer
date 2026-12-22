@@ -433,6 +433,7 @@ fun PlayerScreen(vm: MainViewModel) {
             delay(5000L)
         }
     }
+    if (MoreUi.blocked) BlockedSheet(vm) { MoreUi.blocked = false }
     MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }
     if (tool == Tool.DRIVE) androidx.compose.ui.window.Dialog(
         onDismissRequest = { tool = null },

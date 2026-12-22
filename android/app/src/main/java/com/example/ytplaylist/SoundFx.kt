@@ -15,16 +15,12 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.sin
 
 /**
  * 소리 효과 모음.
  * - 키(음정): 속도는 그대로, 반음 단위로
- * - 노래방: 가운데 모인 목소리를 줄임 (재생기 안의 처리기)
- * - 8D: 소리가 머리 주위를 천천히 도는 느낌 (재생기 안의 처리기)
+ * - 노래방·8D·편안한 이어폰·한쪽 이어폰: 재생기 안의 처리기 (계산은 SoundDsp.kt)
  * - 리버브: 방/홀 울림 (안드로이드 효과)
  * - 음량 고르게: 압축기 + 리미터로 곡마다 다른 크기를 비슷하게 (안드로이드 9 이상)
  */
@@ -36,6 +32,18 @@ object SoundFx {
         private set
     var spin8d by mutableStateOf(false)
         private set
+    /** 8D 세기: 0 은은하게, 1 보통, 2 강하게 */
+    var spinLevel by mutableIntStateOf(2)
+        private set
+    /** 편안한 이어폰 (크로스피드) */
+    var crossfeed by mutableStateOf(false)
+        private set
+    /** 한쪽 이어폰: 양쪽 소리를 합쳐서 한쪽만 껴도 다 들리게 */
+    var monoMix by mutableStateOf(false)
+        private set
+    /** 노래방 모드인데 원본이 모노라 목소리를 가려내기 어려운 곡 */
+    var karaokeMono by mutableStateOf(false)
+        internal set
     var reverb by mutableIntStateOf(0)
         private set
     var evenLoudness by mutableStateOf(false)
@@ -62,6 +70,9 @@ object SoundFx {
         pitchSemis = p.getInt("fx_pitch", 0)
         karaoke = p.getBoolean("fx_karaoke", false)
         spin8d = p.getBoolean("fx_8d", false)
+        spinLevel = p.getInt("fx_8d_level", 2)
+        crossfeed = p.getBoolean("fx_cross", false)
+        monoMix = p.getBoolean("fx_mono", false)
         reverb = p.getInt("fx_reverb", 0)
         evenLoudness = p.getBoolean("fx_even", false)
     }
@@ -69,6 +80,9 @@ object SoundFx {
     fun updatePitch(semis: Int) { pitchSemis = semis.coerceIn(-6, 6); prefs?.edit()?.putInt("fx_pitch", pitchSemis)?.apply() }
     fun updateKaraoke(v: Boolean) { karaoke = v; prefs?.edit()?.putBoolean("fx_karaoke", v)?.apply() }
     fun update8d(v: Boolean) { spin8d = v; prefs?.edit()?.putBoolean("fx_8d", v)?.apply() }
+    fun updateSpinLevel(v: Int) { spinLevel = v.coerceIn(0, 2); prefs?.edit()?.putInt("fx_8d_level", spinLevel)?.apply() }
+    fun updateCrossfeed(v: Boolean) { crossfeed = v; prefs?.edit()?.putBoolean("fx_cross", v)?.apply() }
+    fun updateMonoMix(v: Boolean) { monoMix = v; prefs?.edit()?.putBoolean("fx_mono", v)?.apply() }
     fun updateReverb(i: Int) { reverb = i.coerceIn(0, reverbPresets.size - 1); prefs?.edit()?.putInt("fx_reverb", reverb)?.apply(); applyEffects() }
     fun updateEven(v: Boolean) { evenLoudness = v; prefs?.edit()?.putBoolean("fx_even", v)?.apply(); applyEffects() }
 
@@ -118,19 +132,27 @@ object SoundFx {
         return DynamicsProcessing(0, session, cfg)
     }
 
-    // ================= 재생기 안의 처리기 (노래방, 8D) =================
+    // ================= 재생기 안의 처리기 =================
 
-    /** 16비트 스테레오에서만 동작, 효과가 꺼져 있으면 그대로 통과 */
+    /** 16비트 스테레오에서만 동작, 효과가 모두 꺼져 있으면 그대로 통과 */
     class Processor : BaseAudioProcessor() {
-        private var rate = 44100
-        private var frames = 0L
+        private var vocal: VocalRemover? = null
+        private var spinner: Spin8D? = null
+        private var cross: Crossfeed? = null
+        private var kOn = false
+        private var sOn = false
+        private var cOn = false
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
             if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
                 return AudioProcessor.AudioFormat.NOT_SET
             }
-            rate = inputAudioFormat.sampleRate
             return inputAudioFormat
+        }
+
+        override fun onFlush() {
+            val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100
+            vocal = VocalRemover(rate); spinner = Spin8D(rate); cross = Crossfeed(rate)
         }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -138,40 +160,37 @@ object SoundFx {
             if (size == 0) return
             val out = replaceOutputBuffer(size)
             val inb = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
-            val k = karaoke
-            val spin = spin8d
-            if (!k && !spin) {
+            val v = vocal; val sp = spinner; val cf = cross
+            val k = karaoke && v != null
+            val spin = spin8d && sp != null
+            val cr = crossfeed && !spin && cf != null // 8D와 같이 쓰면 효과가 서로 지워져요
+            val mono = monoMix
+            // 켜는 순간 예전 소리가 섞여 나오지 않게 비우고 시작
+            if (k && !kOn) v!!.reset()
+            if (spin && !sOn) sp!!.reset()
+            if (cr && !cOn) cf!!.reset()
+            kOn = k; sOn = spin; cOn = cr
+            if (!k && !spin && !cr && !mono) {
                 out.put(inb)
             } else {
+                val lv = spinLevel
                 while (inb.remaining() >= 4) {
                     var l = inb.short.toFloat()
                     var r = inb.short.toFloat()
-                    if (k) {
-                        // 가운데(목소리)를 빼고 양옆 소리만 남겨요
-                        val side = (l - r) * 0.9f
-                        l = side
-                        r = -side
-                    }
-                    if (spin) {
-                        // 8초에 한 바퀴, 왼쪽 ↔ 오른쪽으로 부드럽게 옮겨가요
-                        val t = frames.toDouble() / rate
-                        val pan = sin(2.0 * PI * t / 8.0)
-                        val a = (pan + 1.0) * PI / 4.0
-                        val mid = (l + r) * 0.5f
-                        val gl = cos(a).toFloat() * 1.3f
-                        val gr = sin(a).toFloat() * 1.3f
-                        l = mid * gl * 0.75f + l * 0.25f
-                        r = mid * gr * 0.75f + r * 0.25f
-                    }
-                    frames++
+                    if (k) { v!!.step(l, r); l = v.outA * 1.25f; r = v.outB * 1.25f }
+                    if (spin) { sp!!.step(l, r, lv); l = sp.outA; r = sp.outB }
+                    if (cr) { cf!!.step(l, r); l = cf.outA; r = cf.outB }
+                    if (mono) { val m = (l + r) * 0.5f; l = m; r = m }
                     out.putShort(l.coerceIn(-32768f, 32767f).toInt().toShort())
                     out.putShort(r.coerceIn(-32768f, 32767f).toInt().toShort())
                 }
             }
+            val dull = k && v!!.monoSource
+            if (dull != karaokeMono) karaokeMono = dull
             inputBuffer.position(inputBuffer.limit())
             out.flip()
         }
 
-        override fun onReset() { frames = 0L }
+        override fun onReset() { vocal = null; spinner = null; cross = null }
     }
 }

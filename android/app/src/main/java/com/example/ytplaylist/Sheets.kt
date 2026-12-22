@@ -64,6 +64,7 @@ fun SleepTimerDialog(onDismiss: () -> Unit) {
                 if (SleepTimer.active) {
                     Text(
                         if (SleepTimer.endOfTrack) "현재 곡이 끝나면 멈춰요"
+                        else if (SleepTimer.songsLeft > 0) "지금 곡까지 ${SleepTimer.songsLeft}곡 듣고 멈춰요"
                         else "${fmtTime(SleepTimer.remainingMs)} 뒤에 서서히 멈춰요",
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -73,6 +74,7 @@ fun SleepTimerDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = { SleepTimer.startMinutes(m); onDismiss() }) { Text("${m}분 뒤") }
                 }
                 TextButton(onClick = { SleepTimer.startEndOfTrack(); onDismiss() }) { Text("현재 곡이 끝나면") }
+                Row { listOf(3, 5, 10).forEach { n -> TextButton(onClick = { SleepTimer.startSongs(n); onDismiss() }) { Text("${n}곡 듣고") } } }
             }
         },
         confirmButton = {
@@ -268,6 +270,8 @@ fun TrackMenuSheet(
                     onDismiss()
                 }
                 MenuRow(Icons.Default.Radio, "이 곡으로 라디오 시작") { vm.startRadio(t); onDismiss() }
+                val off = Blocked.has(t.url)
+                MenuRow(Icons.Default.Block, if (off) "다시 듣기 (막기 풀기)" else "이 곡 다시 안 듣기") { vm.block(t, !off); onDismiss() }
                 MenuRow(Icons.Default.Info, "곡 정보") { onInfo(t); onDismiss() }
                 MenuRow(Icons.Default.OpenInNew, "유튜브에서 열기") {
                     runCatching { uri.openUri(t.url) }
@@ -554,6 +558,8 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     "10분이 넘는 믹스·라이브 영상은 들은 위치를 기억했다가 다음에 이어서 재생해요",
                     vm.longResume, vm::updateLongResume
                 )
+                SwitchRow("조용한 구간 건너뛰기", "곡 앞뒤의 빈 시간을 넘겨서 끊김 없이 이어져요", vm.skipSilence, vm::updateSkipSilence)
+                SwitchRow("귀 쉬기 알림", "이어폰으로 한 시간을 이어 들으면 잠깐 쉬라고 알려줘요", vm.earBreak, vm::updateEarBreak)
                 Text("크로스페이드 (곡 전환 페이드)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
                 Text(
                     "곡 끝에서 소리가 서서히 작아지고, 다음 곡은 서서히 커지며 부드럽게 이어져요",
@@ -579,6 +585,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 )
             }
             SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 분위기 섞기 · 새 곡 확인", initiallyOpen = false) {
+                if (Blocked.songs.isNotEmpty()) InsetRow(Icons.Default.Block, "다시 안 듣는 곡 ${Blocked.songs.size}", "눌러서 다시 듣기로 바꿔요", divider = false) { MoreUi.blocked = true }
                 SwitchRow("신곡 알림", "자주 듣는 가수가 새 노래를 올리면 알려줘요 (하루 두 번 확인)", vm.releaseAlert, vm::updateReleaseAlert)
                 SwitchRow(
                     "건너뛴 곡 기억",

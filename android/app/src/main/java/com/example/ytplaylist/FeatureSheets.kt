@@ -63,8 +63,18 @@ fun SoundFxSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit)
                 }
             }
 
-            SwitchRow("노래방 모드", "가운데에 모인 목소리를 줄여서 반주만 남겨요 (곡마다 효과가 달라요)", SoundFx.karaoke, SoundFx::updateKaraoke)
-            SwitchRow("8D 오디오", "소리가 머리 주위를 천천히 도는 느낌 (이어폰 추천)", SoundFx.spin8d, SoundFx::update8d)
+            SwitchRow(
+                "노래방 모드",
+                if (SoundFx.karaoke && SoundFx.karaokeMono) "이 곡은 양쪽 소리가 똑같은 모노라 목소리만 빼기 어려워요. 전체를 조금 줄였어요"
+                else "목소리만 골라 줄이고 반주는 남겨요 (곡마다 효과가 달라요)",
+                SoundFx.karaoke, SoundFx::updateKaraoke
+            )
+            SwitchRow("8D 오디오", "소리가 머리 둘레를 빙 돌아요 (양쪽 이어폰 필수)", SoundFx.spin8d, SoundFx::update8d)
+            if (SoundFx.spin8d) Segmented(listOf("은은하게", "보통", "강하게"), SoundFx.spinLevel, { SoundFx.updateSpinLevel(it) })
+
+            Text("이어폰", style = MaterialTheme.typography.titleSmall)
+            SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "스피커로 듣는 것처럼 좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
+            SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요 (켜면 8D는 느껴지지 않아요)", SoundFx.monoMix, SoundFx::updateMonoMix)
 
             Text("울림 (리버브)", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

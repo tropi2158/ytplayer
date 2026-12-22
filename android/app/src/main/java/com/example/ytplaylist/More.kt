@@ -62,6 +62,8 @@ object MoreUi {
     var rule by mutableStateOf<SmartRule?>(null)
     /** 재생 화면의 커버 자리에 뮤직비디오 보이기 */
     var video by mutableStateOf(false)
+    /** 다시 안 듣는 곡 목록 창 */
+    var blocked by mutableStateOf(false)
 }
 
 // ======================= 조건 목록 =======================
@@ -305,6 +307,68 @@ fun VideoPane(vm: MainViewModel, modifier: Modifier) {
         Box(Modifier.size(w, w / ratio).clip(RoundedCornerShape(18.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(factory = { TextureView(it).also { t -> player.setVideoTextureView(t) } }, modifier = Modifier.fillMaxSize())
             if (!ready) CircularProgressIndicator()
+        }
+    }
+}
+
+// ======================= 다시 안 듣기 =======================
+
+object Blocked {
+    var songs by mutableStateOf<List<Track>>(emptyList())
+        private set
+    @Volatile private var urls: Set<String> = emptySet()
+
+    fun load(p: SharedPreferences) {
+        songs = runCatching { Store.parseTracks(JSONArray(p.getString("blocked", "[]"))) }.getOrDefault(emptyList())
+        urls = songs.map { it.url }.toSet()
+    }
+
+    fun has(url: String) = url in urls
+
+    fun set(p: SharedPreferences, t: Track, on: Boolean) {
+        songs = songs.filterNot { it.url == t.url }.let { if (on) listOf(t) + it else it }
+        urls = songs.map { it.url }.toSet()
+        p.edit().putString("blocked", JSONArray().apply { songs.forEach { put(Store.trackToJson(it)) } }.toString()).apply()
+    }
+}
+
+@Composable
+fun BlockedSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("다시 안 듣는 곡", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+            if (Blocked.songs.isEmpty()) EmptyState(Icons.Default.Block, "막아 둔 곡이 없어요", "곡의 ⋯에서 '이 곡 다시 안 듣기'를 누르면 여기에 모여요")
+            Blocked.songs.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.shownTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.shownArtist, style = MaterialTheme.typography.bodySmall, color = subtle(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { vm.block(t, false) }) { Text("다시 듣기") }
+                }
+            }
+        }
+    }
+}
+
+/** 이어폰으로 오래 들었을 때 쉬라고 알려주기 */
+object EarBreak {
+    private var ms = 0L
+    private var lastAt = 0L
+
+    /** 재생 중 0.1초마다. 10분 넘게 쉬면 처음부터 다시 세요 */
+    fun tick(ctx: Context, now: Long, dt: Long) {
+        if (now - lastAt > 10 * 60_000L) ms = 0L
+        lastAt = now
+        if (AudioFx.device == "스피커") return
+        ms += dt
+        if (ms < 60 * 60_000L) return
+        ms = 0L
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel("ear", "귀 쉬기 알림", NotificationManager.IMPORTANCE_DEFAULT))
+        runCatching {
+            nm.notify(4102, NotificationCompat.Builder(ctx, "ear").setSmallIcon(R.drawable.ic_w_play).setContentTitle("한 시간째 듣고 있어요").setContentText("이어폰을 잠깐 빼고 귀를 쉬게 해 주세요").setAutoCancel(true).build())
         }
     }
 }
