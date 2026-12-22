@@ -724,13 +724,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 자주 들은 가수마다 믹스 하나씩 (여섯 개까지) */
     private suspend fun loadMixes() {
+        val lib = playlists.flatMap { it.tracks }.distinctBy { it.url }
         homeMixes = withContext(Dispatchers.IO) {
-            Stats.snapshot(prefs).tracks.filter { videoIdOf(it.url) != null && it.artist.isNotBlank() }.groupBy { TitleClean.artist(it.artist) }
-                .entries.sortedByDescending { e -> e.value.sumOf { it.ms } }.take(6).map { (n, l) ->
-                    val top = l.maxBy { it.ms }
-                    Ytm.Item(Ytm.Kind.LIST, "mix:${videoIdOf(top.url)}:${n.replace(":", " ")}", "$n 믹스", "비슷한 노래까지", top.thumb)
-                }
+            val heard = Stats.snapshot(prefs).tracks.filter { videoIdOf(it.url) != null && it.artist.isNotBlank() }.groupBy { TitleClean.artist(it.artist) }
+                .entries.sortedByDescending { e -> e.value.sumOf { it.ms } }.map { (n, l) -> l.maxBy { it.ms }.let { Triple(n, it.url, it.thumb) } }
+            // 들은 기록이 적으면 내 목록에 많은 가수로 채워요
+            val mine = lib.filter { videoIdOf(it.url) != null && it.shownArtist.isNotBlank() }.groupBy { it.shownArtist }
+                .entries.sortedByDescending { it.value.size }.take(12).map { (n, l) -> Triple(n, l.first().url, l.first().thumb) }
+            (heard + mine).filter { it.first.isNotBlank() }.distinctBy { it.first.lowercase() }.take(6).map { (n, url, pic) ->
+                Ytm.Item(Ytm.Kind.LIST, "mix:${videoIdOf(url)}:${n.replace(":", " ")}", "$n 믹스", "비슷한 노래까지", pic)
+            }
         }
+        // 처음에는 최근에 들은 가수로 채워 두고, 앨범이나 가수를 틀면 그게 앞에 와요
+        if (again.isEmpty()) again = recent.map { it.track }.filter { it.shownArtist.isNotBlank() }.distinctBy { it.shownArtist.lowercase() }.take(8)
+            .map { Ytm.Item(Ytm.Kind.ARTIST, "artist:${it.shownArtist}", it.shownArtist, "", it.thumb) }
     }
 
     /** 최근에 틀었던 앨범·가수·목록 */
@@ -743,11 +750,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("again", Ytm.Item.save(again)).apply()
     }
 
-    var genres by mutableStateOf<List<Pair<String, List<Ytm.Genre>>>>(emptyList())
+    /** 한 번 받으면 저장해 둬서 다음부터는 바로 떠요 */
+    var genres by mutableStateOf(readGenres())
         private set
+    var genreWhy by mutableStateOf<String?>(null)
+        private set
+    private var genreBusy = false
+
+    private fun readGenres(): List<Pair<String, List<Ytm.Genre>>> = runCatching {
+        val a = org.json.JSONArray(prefs.getString("genres", "[]"))
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> o.getString("t") to o.getJSONArray("l").let { l -> (0 until l.length()).map { k -> l.getJSONArray(k).let { Ytm.Genre(it.getString(0), it.getString(1)) } } } } }
+    }.getOrDefault(emptyList())
+
     fun loadGenres() {
-        if (genres.isNotEmpty() || !online) return
-        viewModelScope.launch { genres = runCatching { withContext(Dispatchers.IO) { Ytm.genres() } }.getOrDefault(emptyList()) }
+        if (genres.isNotEmpty() || genreBusy) return
+        genreBusy = true
+        genreWhy = null
+        viewModelScope.launch {
+            try {
+                val g = withContext(Dispatchers.IO) { Ytm.genres() }
+                if (g.isEmpty()) genreWhy = "받은 내용이 비어 있어요" else {
+                    genres = g
+                    val a = org.json.JSONArray()
+                    g.forEach { (t, l) -> a.put(org.json.JSONObject().put("t", t).put("l", org.json.JSONArray().apply { l.forEach { put(org.json.JSONArray().put(it.name).put(it.params)) } })) }
+                    prefs.edit().putString("genres", a.toString()).apply()
+                }
+            } catch (e: Exception) { genreWhy = if (!online) "인터넷에 연결되어 있지 않아요" else e.message ?: "잠시 뒤에 다시 해 주세요" }
+            genreBusy = false
+        }
     }
 
     /** 앨범을 내 목록으로 담고 바로 오프라인 저장 */

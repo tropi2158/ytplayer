@@ -144,12 +144,12 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
             Spacer(Modifier.height(14.dp))
         }
         item(key = "quick") { HomeTiles(vm, quick, EDGE, onOpen, hold) }
+        if (vm.again.isNotEmpty()) item(key = "again") { ShelfHead("다시 듣기"); CoverShelf(vm, vm.again, onOpen, onTrackMenu) }
+        if (vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
         if (vm.homeSongs.isNotEmpty()) item(key = "me") {
             ShelfHead(if (vm.homeMine) "나를 위한 곡" else "지금 듣기 좋은 노래") { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", 0) }
             SongShelf(vm, vm.homeSongs, false, onTrackMenu) { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", it) }
         }
-        if (vm.again.isNotEmpty()) item(key = "again") { ShelfHead("다시 듣기"); CoverShelf(vm, vm.again, onOpen, onTrackMenu) }
-        if (vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
         // 구독 중인 가수. 아직 없으면 어디서 하는지 알려줘요
         item(key = "following") {
             ShelfHead("구독 중인 가수")

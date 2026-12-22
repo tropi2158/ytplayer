@@ -421,13 +421,6 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
             }
             return@LazyColumn
         }
-        if (vm.recentQueries.isNotEmpty()) {
-            item(key = "rqT") { Caption("최근 찾은 말") }
-            items(vm.recentQueries.take(5), key = { "q$it" }) { q ->
-                Text(q, style = MaterialTheme.typography.titleMedium, modifier = Modifier.animateItem().fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 12.dp))
-            }
-            item(key = "rqC") { Text("모두 지우기", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.clickable { vm.clearQueries() }.padding(horizontal = SIDE, vertical = 12.dp)) }
-        }
         // 장르·분위기: 색 없이 글자 칸만
         vm.genres.forEachIndexed { n, (head, list) ->
             item(key = "g$n") {
@@ -449,6 +442,19 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
                     }
                 }
             }
+        }
+        if (vm.genres.isEmpty()) item(key = "gWait") {
+            ShelfHead("장르·분위기")
+            val why = vm.genreWhy
+            if (why == null) Text("불러오고 있어요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
+            else EmptyState(Icons.Default.CloudOff, "장르를 불러오지 못했어요", why, action = { Button(onClick = { vm.loadGenres() }) { Text("다시 불러오기") } })
+        }
+        if (vm.recentQueries.isNotEmpty()) {
+            item(key = "rqT") { Caption("최근 찾은 말") }
+            items(vm.recentQueries.take(5), key = { "q$it" }) { q ->
+                Text(q, style = MaterialTheme.typography.titleMedium, modifier = Modifier.animateItem().fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 12.dp))
+            }
+            item(key = "rqC") { Text("모두 지우기", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.clickable { vm.clearQueries() }.padding(horizontal = SIDE, vertical = 12.dp)) }
         }
         if (vm.recs.isNotEmpty()) {
             item(key = "recT") { Caption("듣던 곡과 비슷한 곡") }
