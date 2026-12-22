@@ -101,7 +101,7 @@ object Lyrics {
     fun fetch(url: String, title: String, uploader: String, durSec: Long): LyricsState {
         cache[url]?.let { return it }
         recall(url)?.let { cache[url] = it; return it }
-        if (DataGuard.savedOnly) return LyricsState.NotFound
+        if (DataGuard.savedOnly && (DataGuard.noNet || !DataGuard.allowed(url))) return LyricsState.NotFound
         val (artist, name) = clean(title, uploader)
         val queries = buildList {
             if (artist.isNotBlank()) add("https://lrclib.net/api/search?track_name=${enc(name)}&artist_name=${enc(artist)}")

@@ -205,7 +205,7 @@ object Chapters {
         cache[id]?.let { return it }
         val f = dir?.let { java.io.File(it, id) }
         if (f?.exists() == true) return f.readText().lines().mapNotNull { l -> l.substringBefore('\t').toLongOrNull()?.let { Chapter(it, l.substringAfter('\t')) } }.also { cache[id] = it }
-        if (DataGuard.savedOnly) return emptyList()
+        if (DataGuard.savedOnly && (DataGuard.noNet || !DataGuard.allowed(url))) return emptyList()
         val about = Ytm.about(id)
         val l = parse(about.first).ifEmpty { about.second }.let { if (it.size >= 3) it else emptyList() }
         cache[id] = l
@@ -280,7 +280,7 @@ object Spoken {
             lists.firstOrNull { l -> l.tracks.any { it.title.contains(q, true) } }?.let { l -> return Triple(l.id, l.tracks, l.tracks.indexOfFirst { it.title.contains(q, true) }) }
             return lists.firstOrNull { it.shownName().contains(q, true) }?.let { Triple(it.id, it.tracks, 0) }
         }
-        if (DataGuard.savedOnly || by.size >= 5) return local()
+        if (DataGuard.noNet || DataGuard.saving && by.isNotEmpty() || by.size >= 5) return local()
         return runCatching {
             val artist = Ytm.search(q, Ytm.Find.ARTIST).firstOrNull()?.takeIf { a -> SongMatch.names(a.title).any { it == q.lowercase().filter(Char::isLetterOrDigit) } }
             val l = if (artist != null) Ytm.page(artist.id).tracks else Ytm.search(q, Ytm.Find.SONG).firstNotNullOfOrNull { it.track }?.let { listOf(it) + Ytm.radio(videoIdOf(it.url)!!) }.orEmpty()

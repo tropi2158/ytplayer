@@ -17,7 +17,7 @@ object SponsorBlock {
         cache[videoId]?.let { return it }
         // 저장한 곡은 데이터 없이도 건너뛸 수 있게 남겨 둔 것부터
         store?.getString(videoId, null)?.let { v -> return SongPrefs.parseCuts(v).also { cache[videoId] = it } }
-        if (DataGuard.savedOnly) return emptyList()
+        if (DataGuard.savedOnly && (DataGuard.noNet || !DataGuard.allowed(videoId))) return emptyList()
         val cats = URLEncoder.encode("[\"music_offtopic\"]", "UTF-8")
         val body = Net.get("https://sponsor.ajay.app/api/skipSegments?videoID=$videoId&categories=$cats")
         if (body != null) store?.let { p -> if (p.all.size > 3000) p.edit().clear().apply() }

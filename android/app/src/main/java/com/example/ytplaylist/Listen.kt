@@ -131,7 +131,7 @@ fun CoverItem(vm: MainViewModel, x: Ytm.Item, modifier: Modifier, onOpen: (Strin
 /** 홈: 플레이리스트가 없어도 바로 들을 수 있는 화면 */
 @Composable
 fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onTrackMenu: (Track) -> Unit, onSettings: () -> Unit) {
-    LaunchedEffect(vm.online, DataGuard.savedOnlyUi) { vm.refreshAutoLists(); vm.loadHome() }
+    LaunchedEffect(vm.online, DataGuard.savedOnlyUi) { vm.refreshAutoLists(); if (DataGuard.savedOnlyUi) vm.loadSaved(); vm.loadHome() }
     val hold: (String) -> Unit = { id -> if (isAutoId(id)) onOpen(id) else onPlaylistMenu(id) }
     // 자주 가는 곳: 좋아요 · 최근 들은 곡 · 내 목록 몇 개
     val quick = vm.playlists.filter { it.id == FAV_ID } + vm.autoLists.filter { it.id == AUTO_RECENT } + vm.playlists.filter { it.id != FAV_ID }.take(5)
@@ -143,10 +143,20 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
                 Spacer(Modifier.width(10.dp))
                 GlassIconButton(Icons.Default.Settings, "설정", onSettings, iconSize = 21.dp)
             }
-            if (DataGuard.metered && DataGuard.enabled && !DataGuard.offline) Text("데이터라서 저장된 곡만 재생해요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = EDGE))
+            DataLine(Modifier.padding(horizontal = EDGE).padding(top = 10.dp))
             Spacer(Modifier.height(14.dp))
         }
         item(key = "quick") { HomeTiles(vm, quick, EDGE, onOpen, hold) }
+        // 데이터·오프라인: 바로 들을 수 있는 곡부터
+        if (DataGuard.savedOnlyUi && vm.savedReady) item(key = "saved") {
+            if (vm.savedSongs.isEmpty()) {
+                ShelfHead("저장된 곡")
+                Text("아직 없어요. 플레이리스트 ⋯ → 오프라인 저장을 해 두면 여기서 데이터 없이 들어요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = EDGE))
+            } else {
+                ShelfHead("저장된 곡 ${vm.savedSongs.size}") { vm.playList(vm.savedSongs, SEARCH_PID, 0) }
+                SongShelf(vm, vm.savedSongs.take(80), false, onTrackMenu) { vm.playList(vm.savedSongs, SEARCH_PID, it) }
+            }
+        }
         if (vm.again.isNotEmpty()) item(key = "again") { ShelfHead("다시 듣기"); CoverShelf(vm, vm.again, onOpen, onTrackMenu) }
         if (vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
         // 장르를 아직 안 골랐으면 한 줄로만
@@ -191,7 +201,7 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
         if (vm.homeSongs.isEmpty() && vm.homeChart.isEmpty()) item(key = "wait") {
             when {
                 vm.homeBusy -> SkeletonList(Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 10.dp, vertical = 24.dp))
-                DataGuard.metered && DataGuard.enabled && !DataGuard.offline -> EmptyState(Icons.Default.WifiOff, "추천은 와이파이에서 새로 받아요", "데이터에서는 보관함에 저장한 곡을 들을 수 있어요")
+                DataGuard.savedOnlyUi -> {} // 위의 저장된 곡으로 충분해요
                 !vm.online -> EmptyState(Icons.Default.WifiOff, "오프라인이에요", "보관함에서 저장한 곡을 들을 수 있어요")
                 else -> EmptyState(Icons.Default.Refresh, "추천을 불러오지 못했어요", vm.homeWhy.ifBlank { "잠시 뒤에 다시 해 주세요" }, action = { Button(onClick = { vm.loadHome(true) }) { Text("다시 불러오기") } })
             }
@@ -202,6 +212,7 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
 /** 가수 · 앨범 · 유튜브 뮤직 목록 화면 */
 @Composable
 fun RemoteScreen(vm: MainViewModel, id: String, bottomInset: Dp, onBack: () -> Unit, onOpen: (String) -> Unit, onTrackMenu: (Track) -> Unit) {
+    DataGuard.Browse()
     LaunchedEffect(id) { vm.loadPage(id) }
     val p = vm.pages[id]
     val err = vm.pageErrors[id]
@@ -320,4 +331,17 @@ private fun PageTitle(p: Ytm.Page, center: Boolean, onOpen: (String) -> Unit) {
     }
     val n = if (p.tracks.isNotEmpty()) "${p.tracks.size}곡" else ""
     Text(listOf(p.sub, n).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f), textAlign = al, modifier = Modifier.padding(top = 3.dp))
+}
+
+/** 데이터일 때 한 줄: 지금 어떻게 듣고 있는지와 바꾸는 단추 */
+@Composable
+fun DataLine(modifier: Modifier = Modifier) {
+    if (!DataGuard.onData) return
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(subtle(0.08f)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(if (DataGuard.pass) "데이터로 듣는 중" else "데이터를 아끼는 중", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(if (DataGuard.pass) "와이파이에 연결되면 저절로 꺼져요" else "누른 곡은 바로 틀고, 이어지는 곡은 저장된 곡으로", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
+        }
+        TextButton(onClick = { DataGuard.usePass(!DataGuard.pass) }) { Text(if (DataGuard.pass) "다시 아끼기" else "데이터로 다 쓰기") }
+    }
 }

@@ -92,6 +92,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toast(m: String, undo: (() -> Unit)? = null) { _toasts.tryEmit(Notice(m, undo)) }
     /** 버튼 하나로 바로 해 주는 물음 (알아서 물어보기) */
     fun ask(m: String, action: String, onIgnore: () -> Unit, run: () -> Unit) { _toasts.tryEmit(Notice(m, run, action, onIgnore)) }
+    /** 직접 눌렀지만 데이터를 꽤 쓰는 일: 데이터일 때만 한 번 물어봐요 */
+    private fun spend(what: String, run: () -> Unit) {
+        if (DataGuard.noNet) toast("인터넷에 연결되어 있지 않아요") else if (DataGuard.saving) ask("데이터예요. $what", "계속", {}, run) else run()
+    }
+
     var suggestOn by mutableStateOf(prefs.getBoolean("suggest", true))
         private set
     fun updateSuggest(v: Boolean) {
@@ -467,6 +472,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch { PlaybackEvents.messages.collect { toast(it) } }
         viewModelScope.launch {
+            PlaybackEvents.skipped.collect { (why, at) -> ask(why, "데이터로 듣기", {}) { DataGuard.usePass(true); controller?.run { if (at in 0 until mediaItemCount) seekTo(at, 0L); prepare(); play() } } }
+        }
+        viewModelScope.launch {
             PlaybackEvents.favChangedByService.collect {
                 playlists = withFav(Store.load(prefs))
                 favUrls = playlists.first { it.id == FAV_ID }.tracks.map { it.url }.toSet()
@@ -676,13 +684,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("taste", org.json.JSONArray(l).toString()).apply()
         if (same) return
         shorts = emptyList(); shortsSeen.clear()
-        if (DataGuard.savedOnly) { homeAt = 0L; saveHome(0L); toast("와이파이에 연결되면 고른 장르로 바꿔 둘게요"); return }
+        if (DataGuard.savedOnly) { homeAt = 0L; saveHome(0L) } // 지금 안 받으면 와이파이에서 저절로
         refreshForMe()
     }
 
     /** '나를 위한 곡'만 새로 */
-    fun refreshForMe() {
-        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
+    fun refreshForMe() = spend("새로 고르는 데 5MB쯤 써요") { pickForMe() }
+    private fun pickForMe() {
         tasteJob?.cancel()
         tasteBusy = true
         tasteJob = viewModelScope.launch {
@@ -710,6 +718,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val out = ArrayList<Track>()
         l.forEachIndexed { i, t -> out += t; if (i % 3 == 2 && h.hasNext()) out += h.next() }
         if (out.isEmpty()) heard.await() else out
+    }
+
+    /** 저장된 곡 (데이터·오프라인일 때 홈 맨 위에) */
+    var savedSongs by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var savedReady by mutableStateOf(false)
+        private set
+    fun loadSaved() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val l = withContext(Dispatchers.IO) { playlists.flatMap { it.tracks }.distinctBy { it.url }.filter { DataGuard.isSaved(app, it.url) && !Blocked.has(it.url) && !Blocked.hasArtist(it.artist) } }
+            // 이미 떠 있으면 순서를 흔들지 않아요
+            if (l.map { it.url }.toSet() != savedSongs.map { it.url }.toSet()) savedSongs = l.shuffled()
+            savedReady = true
+        }
     }
 
     private fun saveHome(at: Long) {
@@ -828,7 +851,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadGenres() {
         if (genres.isNotEmpty() || genreBusy) return
-        if (DataGuard.saving) { genreWhy = "데이터에서는 불러오지 않아요. 와이파이에서 한 번 열면 저장돼요"; return }
         genreBusy = true
         genreWhy = null
         viewModelScope.launch {
@@ -914,6 +936,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playList(list: List<Track>, pid: String, index: Int) {
         val c = controller ?: return
         if (list.isEmpty() || index !in list.indices) return
+        DataGuard.allow(list[index])
         c.setMediaItems(list.map { it.toMediaItem(pid) }, index, 0L)
         c.prepare()
         c.play()
@@ -1274,12 +1297,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startRadio(t: Track, quiet: Boolean = false) {
         val c = controller ?: return
+        DataGuard.allow(t)
         prefs.edit().putBoolean("radio_force", true).apply()
         c.shuffleModeEnabled = false
         c.setMediaItems(listOf(t.toMediaItem(RADIO_PID)), 0, 0L)
         c.prepare()
         c.play()
-        if (!quiet) toast("'${t.title.take(20)}' 라디오를 시작해요")
+        if (DataGuard.saving) toast("이 곡만 데이터로 듣고, 다음부터는 저장된 곡으로 이어요") else if (!quiet) toast("'${t.title.take(20)}' 라디오를 시작해요")
     }
 
     fun loadInfo(url: String) {
@@ -1563,9 +1587,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var swapJob: Job? = null
 
-    fun startSwap(pid: String, gone: Boolean) {
+    fun startSwap(pid: String, gone: Boolean) = spend("곡이 많으면 수십 MB를 써요") { findSwaps(pid, gone) }
+    private fun findSwaps(pid: String, gone: Boolean) {
         val p = playlists.firstOrNull { it.id == pid } ?: return
-        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
         val list = p.tracks.distinctBy { it.url }.filter { videoIdOf(it.url) != null && (gone || SongMatch.isVideo(it)) }
         swapPid = pid; swapGone = gone; swaps = emptyList(); swapDone = 0; swapAll = list.size
         swapJob?.cancel()
@@ -1607,7 +1631,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val fitBusy = HashSet<String>()
 
     fun loadFits(p: Playlist, force: Boolean = false) {
-        if ((!force && fits.containsKey(p.id)) || DataGuard.savedOnly || p.tracks.isEmpty() || !fitBusy.add(p.id)) return
+        if ((!force && fits.containsKey(p.id)) || DataGuard.noNet || (!force && DataGuard.savedOnly) || p.tracks.isEmpty() || !fitBusy.add(p.id)) return
         viewModelScope.launch {
             val have = p.tracks.map { it.url }.toSet()
             val names = p.tracks.map { it.shownTitle.lowercase() }.toSet()
@@ -1635,7 +1659,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importText(name: String, lines: List<String>) {
         if (importing != null || lines.isEmpty()) return
-        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
+        spend("곡이 많으면 수십 MB를 써요") { runImport(name, lines) }
+    }
+    private fun runImport(name: String, lines: List<String>) {
+        if (importing != null) return
         importing = 0 to lines.size
         importMiss = emptyList()
         viewModelScope.launch {
@@ -1679,7 +1706,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     fun loadMakers(t: Track) {
         makers = null
-        viewModelScope.launch { makers = if (DataGuard.savedOnly) emptyList() else withContext(Dispatchers.IO) { runCatching { Credits.of(t) }.getOrDefault(emptyList()) } }
+        viewModelScope.launch { makers = if (DataGuard.noNet) emptyList() else withContext(Dispatchers.IO) { runCatching { Credits.of(t) }.getOrDefault(emptyList()) } }
     }
 
     // ================= 가수 안 듣기 =================
@@ -1709,7 +1736,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val shortsSeen = HashSet<String>()
 
     fun loadShorts(seed: Track? = null) {
-        if (shortsBusy || DataGuard.savedOnly) return
+        if (shortsBusy || DataGuard.noNet) return
         shortsBusy = true; shortsWhy = null
         viewModelScope.launch {
             val mine = playlists.flatMap { it.tracks }.map { it.url }.toSet()
@@ -1777,9 +1804,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (DataGuard.savedOnly) {
             waitSave = waitSave + id
             prefs.edit().putStringSet("wait_save", waitSave).apply()
-            toast("와이파이에 연결되면 '${p.shownName()}'을(를) 받을게요")
+            val say = "와이파이에 연결되면 '${p.shownName()}'을(를) 받을게요"
+            if (DataGuard.noNet) toast(say) else ask(say, "지금 받기", {}) {
+                waitSave = waitSave - id
+                prefs.edit().putStringSet("wait_save", waitSave).apply()
+                p.tracks.forEach(DataGuard::allow)
+                saveNow(p)
+            }
             return
         }
+        saveNow(p)
+    }
+
+    private fun saveNow(p: Playlist) {
+        val id = p.id
+        val app = getApplication<Application>()
         toast("'${if (p.id == FAV_ID) "좋아요" else p.name}' 오프라인 저장을 시작해요. 앱을 닫아도 계속 받아요")
         PinnedDownloader.start(app, p) { failed ->
             toast(if (failed == 0) "'${p.name}' 저장 완료" else "'${p.name}' 저장 완료 (${failed}곡 실패)")
@@ -1883,6 +1922,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (list.isEmpty() || index !in list.indices) return
         val sameQueue = c.mediaItemCount == list.size &&
             (0 until c.mediaItemCount).all { c.getMediaItemAt(it).mediaId == mediaIdOf(pl.id, list[it].url) }
+        list.getOrNull(index)?.let(DataGuard::allow)
         if (sameQueue) c.seekTo(index, 0L)
         else c.setMediaItems(list.map { it.toMediaItem(pl.id) }, index, 0L)
         c.prepare()
@@ -2041,6 +2081,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun queuePlay(index: Int) {
         val c = controller ?: return
         if (index !in 0 until c.mediaItemCount) return
+        if (index in 0 until c.mediaItemCount) c.getMediaItemAt(index).let { m -> DataGuard.allow(Track(urlOf(m.mediaId), "", "", m.mediaMetadata.artworkUri?.toString(), 0L)) }
         c.seekTo(index, 0L)
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         c.play()

@@ -180,7 +180,8 @@ fun HomeScreen(
             GlassIconButton(Icons.Default.Settings, "설정", onSettings, iconSize = 21.dp)
         }
         Segmented(listOf("목록", "가수", "앨범", "노래"), part, { part = it }, Modifier.widthIn(max = 460.dp).padding(horizontal = SIDE, vertical = 8.dp))
-        if (DataGuard.savedOnlyUi) Text(if (DataGuard.offline) "오프라인이에요. 저장한 곡만 재생돼요" else "데이터라서 저장된 곡만 재생해요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
+        DataLine(Modifier.padding(horizontal = SIDE).padding(bottom = 8.dp))
+        if (DataGuard.offline) Text("오프라인이에요. 저장한 곡만 재생돼요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
     }
     val none: @Composable () -> Unit = {
         EmptyState(
@@ -340,6 +341,7 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
 @Composable
 fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onTrackMenu: (Track, String, Int) -> Unit) {
     LaunchedEffect(vm.playingUrl, vm.online, DataGuard.savedOnlyUi) { vm.loadRecs(); vm.loadGenres() }
+    DataGuard.Browse()
     var text by rememberSaveable { mutableStateOf(vm.lastQuery) }
     LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
     val keyboard = LocalSoftwareKeyboardController.current

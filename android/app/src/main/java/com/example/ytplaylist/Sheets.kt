@@ -713,10 +713,10 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     vm.lockLyrics, vm::updateLockLyrics
                 )
             }
-            SettingsGroup("데이터·저장", Icons.Default.Storage, "데이터에서는 저장된 곡만 · 오프라인 · 백업", initiallyOpen = false) {
+            SettingsGroup("데이터·저장", Icons.Default.Storage, "데이터 아끼기 · 오프라인 · 백업", initiallyOpen = false) {
                 SwitchRow(
-                    "데이터에서는 저장된 곡만",
-                    "모바일 데이터일 때 저장된 곡만 재생하고, 커버·가사·추천도 새로 받지 않아요. 직접 찾을 때만 글자를 조금 받아요",
+                    "데이터 아끼기",
+                    "모바일 데이터에서 저절로 이어지는 곡은 저장된 곡만, 추천·커버도 저절로 받지 않아요. 직접 누른 곡과 찾기는 그대로 돼요",
                     DataGuard.enabled, vm::updateDataSaved
                 )
                 SwitchRow("신호가 약하면 저장된 곡으로", "와이파이가 약해서 12초 넘게 멈추면 저장된 곡으로 이어가요", vm.weakHop, vm::updateWeakHop)
@@ -724,7 +724,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 if (vm.prefetch) {
                     SwitchRow("와이파이에서만 미리 받기", "모바일 데이터를 아껴요", vm.prefetchWifi, vm::updatePrefetchWifi)
                 }
-                if (!DataGuard.enabled) SwitchRow(
+                SwitchRow(
                     "데이터 절약 음질",
                     "모바일 데이터일 때만 낮은 음질로 받아요. Wi-Fi에선 그대로 (새로 재생하는 곡부터 적용)",
                     vm.lowQuality, vm::updateLowQuality

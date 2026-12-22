@@ -264,6 +264,7 @@ class NewReleaseJob : JobService() {
 fun VideoPane(vm: MainViewModel, modifier: Modifier) {
     val ctx = LocalContext.current
     val url = vm.playingUrl
+    val asked = remember { url } // 직접 켠 곡만 데이터로. 다음 곡으로 넘어가면 꺼요
     var ready by remember(url) { mutableStateOf(false) }
     var ratio by remember(url) { mutableFloatStateOf(16f / 9f) }
     val player = remember {
@@ -283,7 +284,7 @@ fun VideoPane(vm: MainViewModel, modifier: Modifier) {
     LaunchedEffect(url) {
         player.stop(); player.clearMediaItems()
         if (url.isEmpty()) return@LaunchedEffect
-        if (DataGuard.savedOnly) { vm.toast("데이터에서는 영상을 받지 않아요"); MoreUi.video = false; return@LaunchedEffect }
+        if (DataGuard.savedOnly && (DataGuard.noNet || url != asked)) { MoreUi.video = false; return@LaunchedEffect }
         val v = withContext(Dispatchers.IO) { runCatching { YtRepo.resolveVideoUrl(url) }.getOrNull() }
         if (v == null) { vm.toast("이 곡은 영상을 불러올 수 없어요"); MoreUi.video = false; return@LaunchedEffect }
         player.setMediaItem(MediaItem.fromUri(v), vm.livePosition())

@@ -92,7 +92,11 @@ private fun ShortsBody(vm: MainViewModel, onArtist: (String) -> Unit, onExit: ()
         if (vm.isPlaying) vm.togglePlay()
         onDispose { if (wasPlaying && !full && !vm.isPlaying) vm.togglePlay() }
     }
-    LaunchedEffect(Unit) { if (list.isEmpty()) vm.loadShorts() }
+    // 데이터에서는 한 번 물어보고, 영상 없이 소리와 커버로만
+    var go by remember { mutableStateOf(false) }
+    val ok = !DataGuard.savedOnlyUi || go && !DataGuard.offline
+    if (ok) DataGuard.Browse()
+    LaunchedEffect(ok) { if (ok && list.isEmpty()) vm.loadShorts() }
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     var picking by remember { mutableStateOf<Track?>(null) }
@@ -101,7 +105,10 @@ private fun ShortsBody(vm: MainViewModel, onArtist: (String) -> Unit, onExit: ()
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             when {
-                DataGuard.savedOnlyUi -> Center { EmptyState(Icons.Default.WifiOff, "와이파이에서 열어 주세요", "훑어듣기는 새 노래를 받아 와야 해서, 데이터에서는 쉬어요") }
+                DataGuard.offline -> Center { EmptyState(Icons.Default.WifiOff, "인터넷이 필요해요", "훑어듣기는 새 노래를 받아 와야 해요") }
+                !ok -> Center {
+                    EmptyState(Icons.Default.Swipe, "데이터로 훑어들을까요?", "영상 없이 소리와 커버만 받아서 한 곡에 1~2MB쯤 써요", action = { Button(onClick = { go = true }) { Text("데이터로 듣기") } })
+                }
                 list.isEmpty() && vm.shortsWhy != null -> Center {
                     EmptyState(Icons.Default.Refresh, "노래를 가져오지 못했어요", vm.shortsWhy, action = { Button(onClick = { vm.loadShorts() }) { Text("다시 불러오기") } })
                 }
@@ -169,7 +176,7 @@ private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boole
     LaunchedEffect(Unit) {
         val r = withContext(Dispatchers.IO) {
             runCatching {
-                val mv = if (SongMatch.isVideo(t)) null else runCatching { Ytm.video(t) }.getOrNull()
+                val mv = if (SongMatch.isVideo(t) || DataGuard.saving) null else runCatching { Ytm.video(t) }.getOrNull()
                 val use = mv ?: t
                 val clip = YtRepo.resolveClip(use.url)
                 val ly = runCatching { (Lyrics.fetch(t.url, t.title, t.artist, t.durationSec) as? LyricsState.Synced)?.lines }.getOrNull().orEmpty()
@@ -182,7 +189,7 @@ private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boole
         val http = DefaultHttpDataSource.Factory().setUserAgent(NewPipeDownloader.USER_AGENT)
         val f = ProgressiveMediaSource.Factory(http)
         val sound = f.createMediaSource(MediaItem.fromUri(clip.first))
-        val pic = clip.second.takeIf { moving }
+        val pic = clip.second.takeIf { moving && !DataGuard.saving }
         from = start
         player.setMediaSource(if (pic != null) MergingMediaSource(f.createMediaSource(MediaItem.fromUri(pic)), sound) else sound, start)
         player.prepare()

@@ -62,7 +62,7 @@ object PinnedDownloader {
                         }
                     }
                     // 데이터로 바뀌었으면 여기서 멈추고, 와이파이에서 이어 받아요
-                    if (DataGuard.savedOnly) { bad += tracks.drop(done + 1).count { !CacheProvider.isFullyCached(cache, it.url) }; done = tracks.size; break }
+                    if (DataGuard.noNet || DataGuard.saving && !DataGuard.allowed(t.url)) { bad += tracks.drop(done + 1).count { !CacheProvider.isFullyCached(cache, it.url) }; done = tracks.size; break }
                     runCatching { extras(app, t) }
                     done++
                     withContext(Dispatchers.Main) { progress[pl.id] = done to tracks.size }

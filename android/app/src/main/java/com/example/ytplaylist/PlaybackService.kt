@@ -78,7 +78,7 @@ internal class YtResolver(private val lowQuality: () -> Boolean = { false }) : R
         if (!(key.contains("youtube.com/watch") || key.contains("youtu.be/"))) return dataSpec
 
         // 저장되지 않은 곡만 여기까지 와요. 데이터에서는 받지 않아요
-        if (DataGuard.saving) throw SavedOnlyException()
+        if (DataGuard.saving && !DataGuard.allowed(key)) throw SavedOnlyException()
         val now = SystemClock.elapsedRealtime()
         val hit = cache[key]
         val resolved = if (hit != null && now - hit.second < 3 * 3600_000L) {
@@ -99,6 +99,8 @@ internal class YtResolver(private val lowQuality: () -> Boolean = { false }) : R
 /** 재생 서비스 -> 화면으로 보내는 짧은 알림 문구 */
 object PlaybackEvents {
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** 데이터라서 건너뛴 곡: 원하면 그 곡(대기열 번호)부터 데이터로 */
+    val skipped = MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 4)
     /** 서비스(알림 좋아요 버튼)가 좋아요를 바꿈 -> 화면이 목록을 다시 읽음 */
     val favChangedByService = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     /** 화면이 좋아요를 바꿈 -> 알림 버튼 모양 갱신 */
@@ -419,7 +421,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (lastItemUrl.isNotEmpty()) Loudness.songDone(lastItemUrl)
                 // 데이터(또는 인터넷 없음)인데 저장 안 된 곡이면 저장된 곡으로 바로 넘어가요
-                if (mediaItem != null && player.playWhenReady && DataGuard.savedOnly && !DataGuard.isSaved(this@PlaybackService, urlOf(mediaItem.mediaId))) {
+                if (mediaItem != null && player.playWhenReady && DataGuard.savedOnly && !DataGuard.canPlay(this@PlaybackService, urlOf(mediaItem.mediaId))) {
                     lastItemUrl = ""
                     handler.post { hopIfUnsaved() }
                     return
@@ -484,7 +486,7 @@ class PlaybackService : MediaLibraryService() {
                 val id = item?.mediaId
                 // 데이터라서 못 받는 곡: 실패로 치지 않고 저장된 곡으로
                 if (id != null && DataGuard.savedOnly) {
-                    val mine = DataGuard.isSaved(this@PlaybackService, urlOf(id))
+                    val mine = DataGuard.canPlay(this@PlaybackService, urlOf(id))
                     if (!mine) { if (player.playWhenReady) hopIfUnsaved(); return }
                     // 지금 곡은 저장돼 있는데 다음 곡 때문에 난 오류
                     var c: Throwable? = error
@@ -540,7 +542,7 @@ class PlaybackService : MediaLibraryService() {
     private fun hopIfUnsaved() {
         val p = exo ?: return
         val u = item0Url(p)
-        if (!DataGuard.savedOnly || !p.playWhenReady || u.isEmpty() || DataGuard.isSaved(this, u)) return
+        if (!DataGuard.savedOnly || !p.playWhenReady || u.isEmpty() || DataGuard.canPlay(this, u)) return
         // 이미 끝까지 받아 둔 곡은 마저 들어요
         if (p.playbackState == Player.STATE_READY && p.duration != C.TIME_UNSET && p.bufferedPosition >= p.duration - 1500L) return
         hop(if (DataGuard.saving) "데이터라서 저장된 곡만 재생해요" else "인터넷이 없어서 저장된 곡으로 이어가요", true)
@@ -559,6 +561,8 @@ class PlaybackService : MediaLibraryService() {
         val tl = p.currentTimeline
         val loop = if (p.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
         val from = p.currentMediaItemIndex
+        // 못 튼 곡이 지금 곡이면 그 곡, 지금 곡이 끝나가는 거면 다음 곡
+        val want = if (DataGuard.canPlay(this, item0Url(p))) p.nextMediaItemIndex else from
         var i = from
         var hit = -1
         for (k in 0 until p.mediaItemCount) {
@@ -572,7 +576,7 @@ class PlaybackService : MediaLibraryService() {
             val add = Store.load(prefs).flatMap { l -> l.tracks.map { l.id to it } }.distinctBy { it.second.url }
                 .filter { (_, t) -> t.url !in here && !Blocked.has(t.url) && !Blocked.hasArtist(t.artist) && DataGuard.isSaved(this, t.url) }.shuffled().take(40)
             if (add.isEmpty()) {
-                if (must) { p.pause(); PlaybackEvents.messages.tryEmit("저장된 곡이 없어요. 와이파이에서 목록을 저장해 두면 여기서도 들을 수 있어요") }
+                if (must) { p.pause(); if (DataGuard.saving) PlaybackEvents.skipped.tryEmit("저장된 곡이 없어서 멈췄어요" to want) else PlaybackEvents.messages.tryEmit("저장된 곡이 없어요. 와이파이에서 목록을 저장해 두면 여기서도 들을 수 있어요") }
                 return
             }
             hit = p.mediaItemCount
@@ -583,7 +587,7 @@ class PlaybackService : MediaLibraryService() {
         p.seekTo(hit, 0L)
         p.prepare()
         val now = SystemClock.elapsedRealtime()
-        if (now - hopNoteAt > 5 * 60_000L || !must) { hopNoteAt = now; PlaybackEvents.messages.tryEmit(why) }
+        if (now - hopNoteAt > 5 * 60_000L || !must) { hopNoteAt = now; if (DataGuard.saving && want >= 0) PlaybackEvents.skipped.tryEmit(why to want) else PlaybackEvents.messages.tryEmit(why) }
     }
 
     // ---------------- 완전 무작위 셔플 ----------------
@@ -772,7 +776,7 @@ class PlaybackService : MediaLibraryService() {
         // 0) 다음 곡이 저장 안 된 곡이면, 끝나기 직전에 저장된 곡으로 바로 이어요 (빈 곡을 기다리며 멈추지 않게)
         if (DataGuard.savedOnly && p.isPlaying && dur != C.TIME_UNSET && dur - pos in 0L..350L && p.repeatMode != Player.REPEAT_MODE_ONE && !SleepTimer.endOfTrack) {
             val n = p.nextMediaItemIndex
-            if (n != C.INDEX_UNSET && !DataGuard.isSaved(this, urlOf(p.getMediaItemAt(n).mediaId))) {
+            if (n != C.INDEX_UNSET && !DataGuard.canPlay(this, urlOf(p.getMediaItemAt(n).mediaId))) {
                 SongPrefs.markDone(item0Url(p))
                 SleepTimer.onSongDone()
                 hop("데이터라서 저장된 곡만 재생해요".takeIf { DataGuard.saving } ?: "인터넷이 없어서 저장된 곡으로 이어가요", true)
