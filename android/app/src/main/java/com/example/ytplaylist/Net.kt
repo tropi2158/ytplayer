@@ -22,6 +22,9 @@ object Net {
         null
     }
 
+    /** 주소가 살아 있는지 (응답 번호). 연결이 안 되면 null */
+    fun status(url: String): Int? = try { client.newCall(Request.Builder().url(url).build()).execute().use { it.code } } catch (e: Exception) { null }
+
     /** 실패하면 까닭을 담은 IOException */
     fun post(url: String, json: String, headers: Map<String, String> = emptyMap()): String {
         val b = Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType()))

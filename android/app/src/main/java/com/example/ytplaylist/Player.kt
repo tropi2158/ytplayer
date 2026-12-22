@@ -236,6 +236,7 @@ private fun PlayerPanel(
                             Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    ChapterLine(vm)
                 }
             }
             IconButton(onClick = { longTick(); vm.toggleFavoriteCurrent() }) {
@@ -850,6 +851,8 @@ fun PlayerMoreSheet(vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit
             )
             Spacer(Modifier.height(8.dp))
             SheetRow(Icons.Default.PersonSearch, "가수 페이지", onClick = go(onArtist))
+            SheetRow(Icons.Default.LibraryMusic, "다른 버전", onClick = go { ListUi.versions = t })
+            SheetRow(Icons.Default.Devices, "다른 기기로 넘기기", onClick = go { MoreUi.nearby = true })
             SheetRow(Icons.Default.Loop, if (looping) "구간 반복 끄기" else "지금부터 구간 반복", onClick = go { if (looping) AbLoop.clear() else vm.abStep() })
             val cut = SongPrefs.cutsOf(t.url).size
             if (cut > 0) SheetRow(Icons.Default.Restore, "빼 둔 부분 ${cut}곳 다시 듣기", onClick = go { vm.restoreCuts(t.url) })

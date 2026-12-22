@@ -207,6 +207,17 @@ object YtRepo {
             .sortedWith(compareBy({ it.format != MediaFormat.MPEG_4 }, { -h(it.getResolution()) })).firstOrNull()?.content
     }
 
+    /** 훑어듣기용: 소리와 (있으면) 720p 이하 영상을 한 번에 */
+    fun resolveClip(videoUrl: String): Pair<String, String?> {
+        val i = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        fun h(r: String?) = r?.substringBefore('p')?.toIntOrNull() ?: 0
+        val a = i.audioStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
+        val au = (a.filter { it.format == MediaFormat.M4A }.ifEmpty { a }).maxByOrNull { it.averageBitrate } ?: throw IOException("소리를 찾지 못했어요")
+        val v = i.videoOnlyStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && h(it.getResolution()) in 240..720 }
+            .sortedWith(compareBy({ it.format != MediaFormat.MPEG_4 }, { -h(it.getResolution()) })).firstOrNull()
+        return au.content to v?.content
+    }
+
     /** 영상 URL -> 재생 가능한 오디오 스트림 URL (몇 시간 뒤 만료됨). */
     fun resolveAudioUrl(videoUrl: String, low: Boolean = false): String {
         val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)

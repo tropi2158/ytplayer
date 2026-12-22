@@ -56,5 +56,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk Playlist.apk
+          # 앱이 이걸 읽고 새 버전이 있는지 알아요
+          G=android/app/build.gradle.kts
+          NOTES="versionCode: $(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' $G)
+          versionName: $(sed -n 's/.*versionName = "\(.*\)".*/\1/p' $G)
+          note: $(git log -1 --format=%s)"
           gh release delete latest -y --cleanup-tag -R ${{ github.repository }} || true
-          gh release create latest Playlist.apk -t "Playlist 최신 버전" -n "자동 빌드 ($(date -u +%Y-%m-%d))" --latest -R ${{ github.repository }}
+          gh release create latest Playlist.apk -t "Playlist 최신 버전" -n "$NOTES" --latest -R ${{ github.repository }}

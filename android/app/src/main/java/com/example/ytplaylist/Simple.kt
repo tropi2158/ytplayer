@@ -171,6 +171,7 @@ fun HomeScreen(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
                     DropdownMenuItem(text = { Text("조건 목록 만들기") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = item { MoreUi.rule = SmartRule() })
+                    DropdownMenuItem(text = { Text("다른 앱의 목록 옮기기") }, leadingIcon = { Icon(Icons.Default.PlaylistAdd, null) }, onClick = item { MoreUi.importText = true })
                     DropdownMenuItem(text = { Text("휴지통") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = item { MoreUi.trash = true })
                     if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
                     tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
@@ -179,7 +180,7 @@ fun HomeScreen(
             GlassIconButton(Icons.Default.Settings, "설정", onSettings, iconSize = 21.dp)
         }
         Segmented(listOf("목록", "가수", "앨범", "노래"), part, { part = it }, Modifier.widthIn(max = 460.dp).padding(horizontal = SIDE, vertical = 8.dp))
-        if (!vm.online) Text("오프라인이에요. 저장한 곡만 재생돼요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
+        if (DataGuard.savedOnlyUi) Text(if (DataGuard.offline) "오프라인이에요. 저장한 곡만 재생돼요" else "데이터라서 저장된 곡만 재생해요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
     }
     val none: @Composable () -> Unit = {
         EmptyState(
@@ -338,7 +339,7 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
 
 @Composable
 fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onTrackMenu: (Track, String, Int) -> Unit) {
-    LaunchedEffect(vm.playingUrl, vm.online) { vm.loadRecs(); vm.loadGenres() }
+    LaunchedEffect(vm.playingUrl, vm.online, DataGuard.savedOnlyUi) { vm.loadRecs(); vm.loadGenres() }
     var text by rememberSaveable { mutableStateOf(vm.lastQuery) }
     LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -420,6 +421,19 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
                 }
             }
             return@LazyColumn
+        }
+        item(key = "shorts") {
+            Row(
+                Modifier.padding(horizontal = SIDE).padding(top = 18.dp).fillMaxWidth().springClick { MoreUi.shorts = true }.clip(RoundedCornerShape(22.dp)).background(subtle(0.08f)).padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Swipe, null, Modifier.size(28.dp))
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text("훑어듣기", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("위로 넘기며 새 노래의 후렴을 들어요", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = subtle(0.5f))
+            }
         }
         // 장르·분위기: 색 없이 글자 칸만
         vm.genres.forEachIndexed { n, (head, list) ->

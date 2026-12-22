@@ -58,6 +58,11 @@ import kotlin.math.abs
 
 /** 5.2에서 더한 기능들의 창 상태 */
 object MoreUi {
+    /** 훑어듣기 · 목록 옮기기 · 긴 영상 곡 목록 · 다른 기기로 */
+    var shorts by mutableStateOf(false)
+    var importText by mutableStateOf(false)
+    var chapters by mutableStateOf(false)
+    var nearby by mutableStateOf(false)
     var trash by mutableStateOf(false)
     /** 고치는 중인 조건 목록 (새로 만들 때는 빈 규칙) */
     var rule by mutableStateOf<SmartRule?>(null)
@@ -239,6 +244,8 @@ class NewReleaseJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onStartJob(params: JobParameters): Boolean {
+        // 데이터에서는 확인하지 않고 와이파이에서 다시
+        if (DataGuard.savedOnly) return false
         scope.launch {
             runCatching { NewReleases.notifyFollows(applicationContext, NewReleases.checkFollows(applicationContext)) }
             runCatching { NewReleases.notify(applicationContext, NewReleases.check(applicationContext)) }
@@ -276,6 +283,7 @@ fun VideoPane(vm: MainViewModel, modifier: Modifier) {
     LaunchedEffect(url) {
         player.stop(); player.clearMediaItems()
         if (url.isEmpty()) return@LaunchedEffect
+        if (DataGuard.savedOnly) { vm.toast("데이터에서는 영상을 받지 않아요"); MoreUi.video = false; return@LaunchedEffect }
         val v = withContext(Dispatchers.IO) { runCatching { YtRepo.resolveVideoUrl(url) }.getOrNull() }
         if (v == null) { vm.toast("이 곡은 영상을 불러올 수 없어요"); MoreUi.video = false; return@LaunchedEffect }
         player.setMediaItem(MediaItem.fromUri(v), vm.livePosition())
@@ -307,9 +315,32 @@ object Blocked {
     fun load(p: SharedPreferences) {
         songs = runCatching { Store.parseTracks(JSONArray(p.getString("blocked", "[]"))) }.getOrDefault(emptyList())
         urls = songs.map { it.url }.toSet()
+        artists = runCatching { JSONArray(p.getString("blocked_artists", "[]")).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList())
+        names = artists.map { it.lowercase() }.toSet()
     }
 
+    /** 통째로 안 듣는 가수 */
+    var artists by mutableStateOf<List<String>>(emptyList())
+        private set
+    @Volatile private var names: Set<String> = emptySet()
+
     fun has(url: String) = url in urls
+
+    /** 함께 부른 곡(A, B)도 한 명이 막혀 있으면 걸러요 */
+    fun hasArtist(raw: CharSequence?): Boolean {
+        val n = names
+        if (n.isEmpty() || raw.isNullOrBlank()) return false
+        val a = TitleClean.artist(raw.toString()).lowercase().trim()
+        return a in n || a.split(",", "&", " x ", " feat").any { it.trim() in n }
+    }
+
+    fun setArtist(p: SharedPreferences, name: String, on: Boolean) {
+        val n = TitleClean.artist(name).trim()
+        if (n.isEmpty()) return
+        artists = artists.filterNot { it.equals(n, true) }.let { if (on) listOf(n) + it else it }
+        names = artists.map { it.lowercase() }.toSet()
+        p.edit().putString("blocked_artists", JSONArray(artists).toString()).apply()
+    }
 
     fun set(p: SharedPreferences, t: Track, on: Boolean) {
         songs = songs.filterNot { it.url == t.url }.let { if (on) listOf(t) + it else it }
@@ -323,8 +354,17 @@ fun BlockedSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("다시 안 듣는 곡", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-            if (Blocked.songs.isEmpty()) EmptyState(Icons.Default.Block, "막아 둔 곡이 없어요", "곡의 ⋯에서 '이 곡 다시 안 듣기'를 누르면 여기에 모여요")
+            Text("다시 안 듣는 곡과 가수", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+            Blocked.artists.forEach { n ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(n, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("가수의 모든 곡", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
+                    }
+                    TextButton(onClick = { vm.blockArtist(n, false) }) { Text("다시 듣기") }
+                }
+            }
+            if (Blocked.songs.isEmpty() && Blocked.artists.isEmpty()) EmptyState(Icons.Default.Block, "막아 둔 곡이 없어요", "곡의 ⋯에서 '이 곡 다시 안 듣기'를 누르면 여기에 모여요")
             Blocked.songs.forEach { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

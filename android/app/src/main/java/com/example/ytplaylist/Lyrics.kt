@@ -23,12 +23,22 @@ object Lyrics {
     /** 한 번 찾은 가사는 글자만 저장해 둬요 (가사로 곡 찾기) */
     @Volatile var dir: java.io.File? = null
 
+    /** 박자까지 담은 가사 (저장된 곡을 데이터 없이 볼 때) */
+    @Volatile var timed: java.io.File? = null
+
+    private fun recall(url: String): LyricsState? {
+        val id = videoIdOf(url) ?: return null
+        return runCatching { timed?.let { java.io.File(it, id) }?.takeIf { it.exists() }?.readText()?.let(::parseLrc)?.takeIf { it.isNotEmpty() }?.let { LyricsState.Synced(it) } }.getOrNull()
+            ?: if (DataGuard.savedOnly) runCatching { dir?.let { java.io.File(it, id) }?.takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }?.let { LyricsState.Plain(it) } }.getOrNull() else null
+    }
+
     private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     private fun keep(url: String, st: LyricsState) {
         val text = when (st) { is LyricsState.Synced -> st.lines.joinToString("\n") { it.text }; is LyricsState.Plain -> st.text; else -> return }
         val id = videoIdOf(url) ?: return
         runCatching { dir?.let { d -> d.mkdirs(); java.io.File(d, id).writeText(text) } }
+        if (st is LyricsState.Synced) runCatching { timed?.let { d -> d.mkdirs(); java.io.File(d, id).writeText(st.lines.joinToString("\n") { "[%d:%05.2f]%s".format(java.util.Locale.US, it.ms / 60_000, (it.ms % 60_000) / 1000.0, it.text) }) } }
     }
 
     /** 이 말이 가사에 들어간 곡의 영상 id들 */
@@ -90,6 +100,8 @@ object Lyrics {
 
     fun fetch(url: String, title: String, uploader: String, durSec: Long): LyricsState {
         cache[url]?.let { return it }
+        recall(url)?.let { cache[url] = it; return it }
+        if (DataGuard.savedOnly) return LyricsState.NotFound
         val (artist, name) = clean(title, uploader)
         val queries = buildList {
             if (artist.isNotBlank()) add("https://lrclib.net/api/search?track_name=${enc(name)}&artist_name=${enc(artist)}")

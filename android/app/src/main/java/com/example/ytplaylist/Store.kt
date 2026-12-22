@@ -11,6 +11,21 @@ const val FAV_ID = "__fav__"
 /** 최근 들은 곡 (어느 플레이리스트에서 들었는지 함께 저장) */
 data class RecentItem(val pid: String, val track: Track)
 
+/** 유튜브에서 새로 받은 목록에 내가 넣고 뺀 곡을 얹어요. gone(유튜브에서 지워진 곡)은 자리에 남겨요 */
+internal fun mergeRemote(p: Playlist, list: List<Track>, gone: List<Track> = emptyList()): Playlist {
+    val urls = list.map { it.url }.toSet()
+    val added = (p.added.filter { it.url !in urls } + gone).distinctBy { it.url }
+    val base = list.filter { it.url !in p.hidden }
+    val out = ArrayList(base)
+    // 내가 넣은 곡은 원래 앞에 있던 곡 바로 뒤에 (바꾼 곡이 목록 끝으로 밀리지 않게)
+    for (a in added.sortedBy { x -> p.tracks.indexOfFirst { it.url == x.url }.let { if (it < 0) Int.MAX_VALUE else it } }) {
+        val at = p.tracks.indexOfFirst { it.url == a.url }
+        val prev = if (at <= 0) null else p.tracks.subList(0, at).asReversed().firstOrNull { t -> out.any { it.url == t.url } }
+        when { at < 0 -> out.add(a); prev == null -> out.add(0, a); else -> out.add(out.indexOfFirst { it.url == prev.url } + 1, a) }
+    }
+    return p.copy(tracks = out, added = added)
+}
+
 /** 플레이리스트 저장/불러오기/백업 (화면과 재생 서비스가 같이 씀) */
 object Store {
     fun newId(): String = UUID.randomUUID().toString().take(8)

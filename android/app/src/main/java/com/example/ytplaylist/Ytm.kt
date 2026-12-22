@@ -178,6 +178,49 @@ object Ytm {
         return Page("genre:$params", Kind.LIST, name, "", null, emptyList(), shelves(j) + grids)
     }
 
+    /** 영상 설명글과 유튜브가 나눠 둔 구간 */
+    fun about(vid: String): Pair<String, List<Chapter>> {
+        val b = JSONObject().put("videoId", vid).put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20241106.01.00").put("hl", "ko").put("gl", "KR")))
+        val j = JSONObject(Net.post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", b.toString(), mapOf("User-Agent" to "Mozilla/5.0")))
+        val desc = objs(j, "attributedDescription").firstOrNull()?.optString("content").orEmpty()
+        val marks = objs(j, "macroMarkersListItemRenderer").mapNotNull { m ->
+            val n = m.optJSONObject("title")?.optString("simpleText").orEmpty()
+            val t = m.optJSONObject("timeDescription")?.optString("simpleText").orEmpty()
+            if (n.isBlank() || !TIME.matches(t)) null else Chapter(seconds(t) * 1000, n)
+        }.distinctBy { it.ms }.sortedBy { it.ms }
+        return desc to marks
+    }
+
+    /** 공식 뮤직비디오 (팬이 올린 영상은 빼요). 없으면 null */
+    fun video(t: Track): Track? = objs(post("search", JSONObject().put("query", TitleClean.title(t.title, t.artist).substringBefore('(') + " " + TitleClean.artist(t.artist) + " MV").put("params", Find.VIDEO.code + TAIL)), "musicResponsiveListItemRenderer").take(8)
+        .firstNotNullOfOrNull { r ->
+            val kind = one(r, "musicVideoType") as? String ?: ""
+            if (!kind.endsWith("_OMV") && !kind.endsWith("OFFICIAL_SOURCE_MUSIC")) null else line(r)?.track?.takeIf { SongMatch.isMvOf(t, it) && it.durationSec in 60..600 }
+        }
+
+    /** 같은 노래의 라이브·커버·리믹스·연주곡 */
+    fun versions(vid: String, title: String, artist: String): Page {
+        val name = title.substringBefore('(').trim().ifBlank { title }
+        val tab = objs(post("next", JSONObject().put("videoId", vid)), "tabRenderer").firstNotNullOfOrNull { (one(it, "browseId") as? String)?.takeIf { b -> b.startsWith("MPTR") } }
+        val other = tab?.let { runCatching { shelves(browse(it)) }.getOrNull() }?.firstOrNull { it.title.contains("공연") }?.items.orEmpty()
+        fun kind(s: String): String? = s.lowercase().let { x ->
+            when {
+                Regex("remix|리믹스").containsMatchIn(x) -> "리믹스"
+                Regex("\\binst|instrumental|piano|피아노|cello|violin|guitar|기타 |연주|\\bmr\\b|karaoke|노래방").containsMatchIn(x) -> "연주곡·반주"
+                Regex("cover|커버|불러|부르는").containsMatchIn(x) -> "커버"
+                Regex("live|라이브|콘서트|concert|무대|직캠|unplugged").containsMatchIn(x) -> "라이브"
+                else -> null
+            }
+        }
+        val by = SongMatch.names(artist).firstOrNull().orEmpty()
+        val found = listOf("$name $artist 라이브" to Find.VIDEO, "$name 커버" to Find.VIDEO, "$name $artist 리믹스" to Find.SONG, "$name $artist inst" to Find.SONG)
+            .flatMap { (q, f) -> runCatching { search(q, f) }.getOrDefault(emptyList()).take(14) }
+            .filter { x -> x.track != null && x.id != vid && YtRepo.sameSong(x.title, name) && kind(x.title) != null && (by.isEmpty() || kind(x.title) == "커버" || (x.title + x.sub).lowercase().filter { it.isLetterOrDigit() }.contains(by)) }
+        val all = (other.filter { it.track != null && it.id != vid } + found).distinctBy { it.id }
+        val group = all.groupBy { kind(it.title) ?: "다른 무대" }
+        return Page("ver:$vid", Kind.LIST, name, "", null, emptyList(), listOf("라이브", "커버", "리믹스", "연주곡·반주", "다른 무대").mapNotNull { k -> group[k]?.let { Shelf(k, it.take(16)) } })
+    }
+
     /** 한 곡에서 시작하는 믹스 */
     fun mixPage(vid: String, name: String): Page {
         val l = radio(vid)

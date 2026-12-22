@@ -12,6 +12,9 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
+import coil.imageLoader
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +61,9 @@ object PinnedDownloader {
                             bad++
                         }
                     }
+                    // 데이터로 바뀌었으면 여기서 멈추고, 와이파이에서 이어 받아요
+                    if (DataGuard.savedOnly) { bad += tracks.drop(done + 1).count { !CacheProvider.isFullyCached(cache, it.url) }; done = tracks.size; break }
+                    runCatching { extras(app, t) }
                     done++
                     withContext(Dispatchers.Main) { progress[pl.id] = done to tracks.size }
                 }
@@ -69,6 +75,32 @@ object PinnedDownloader {
                     if (finished) onDone(bad)
                 }
             }
+        }
+    }
+
+    /** 들을 때 데이터를 쓰지 않게 커버·가사·건너뛸 구간도 같이 받아 둬요 */
+    private suspend fun extras(app: Context, t: Track) {
+        for (u in (hiResCandidates(t.thumb).take(1) + listOfNotNull(t.thumb)).distinct())
+            app.imageLoader.execute(ImageRequest.Builder(app).data(u).memoryCachePolicy(CachePolicy.DISABLED).size(96).build())
+        videoIdOf(t.url)?.let { SponsorBlock.fetch(it) }
+        Lyrics.fetch(t.url, t.title, t.artist, t.durationSec)
+    }
+
+    private var filling = false
+
+    fun backfill(ctx: Context, tracks: List<Track>, onDone: () -> Unit) {
+        if (filling) return
+        filling = true
+        val app = ctx.applicationContext
+        scope.launch {
+            val c = CacheProvider.getPinned(app)
+            var whole = true
+            for (t in tracks) {
+                if (DataGuard.savedOnly) { whole = false; break }
+                if (CacheProvider.isFullyCached(c, t.url)) runCatching { extras(app, t) }
+            }
+            if (whole) onDone()
+            filling = false
         }
     }
 

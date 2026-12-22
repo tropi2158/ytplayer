@@ -473,8 +473,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (alarmOn) runCatching { AlarmScheduler.schedule(app) }
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { DataGuard.savedOnlyUi }.collect { if (!it) { kotlinx.coroutines.delay(4000); runSaves(); checkNewVersion() } }
+        }
 
-        if (online) {
+        if (online && !DataGuard.savedOnly) {
             if (checkUpdates) checkAllPlaylists()
             else current?.let { if (it.url.isNotBlank()) refreshPlaylist(it.id, quiet = true) }
         }
@@ -489,12 +492,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val (_, list) = withContext(Dispatchers.IO) { YtRepo.loadPlaylist(p.url) }
                     val old = playlists.firstOrNull { it.id == p.id }?.tracks?.map { it.url }?.toSet() ?: continue
-                    val fresh = list.filter { it.url !in old }
+                    val hid = playlists.firstOrNull { it.id == p.id }?.hidden.orEmpty()
+                    val fresh = list.filter { it.url !in old && it.url !in hid }
                     if (old.isNotEmpty() && fresh.isNotEmpty()) {
                         msgs += "'${p.name}' ${fresh.size}곡"
                         added += fresh.map { it.url }
                     }
-                    updatePlaylists(playlists.map { if (it.id == p.id) it.copy(tracks = list) else it })
+                    takeRemote(p.id, list)
                 } catch (e: Exception) {
                     // 조용히 넘어감 (오프라인 등)
                 }
@@ -626,7 +630,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             homeShelves = o.getJSONArray("shelves").let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Ytm.Shelf(it.getString("t"), Ytm.Item.list(it.getJSONArray("l").toString())) } } }
             homeAt = o.getLong("at")
         }
-        if (homeBusy || !online || (!force && System.currentTimeMillis() - homeAt < 3 * 3600_000L)) return
+        if (homeBusy || !online || (!force && DataGuard.savedOnly) || (!force && System.currentTimeMillis() - homeAt < 3 * 3600_000L)) return
         homeBusy = true
         viewModelScope.launch {
             // 묶음마다 따로 불러서, 하나가 안 돼도 나머지는 보여요
@@ -636,7 +640,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val chart = async(Dispatchers.IO) { got(runCatching { Ytm.chart() }) }
             val fresh = async(Dispatchers.IO) { got(runCatching { Ytm.newAlbums() }) }
             val mine = async(Dispatchers.IO) { runCatching { forMe() }.getOrDefault(emptyList()) }
-            val my = mine.await().filterNot { Blocked.has(it.url) }
+            val my = mine.await().filterNot { Blocked.has(it.url) || Blocked.hasArtist(it.artist) }
             val shelves = feed.await()
             val songs = my.ifEmpty { shelves.firstOrNull { s -> s.items.all { it.track != null } }?.items?.mapNotNull { it.track }.orEmpty() }
             if (songs.isNotEmpty()) { homeSongs = songs; homeMine = my.isNotEmpty() }
@@ -705,6 +709,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val p = withContext(Dispatchers.IO) {
                     // "genre:값:이름", "mix:영상:이름"
                     if (id.startsWith("genre:")) return@withContext id.split(":", limit = 3).let { Ytm.genre(it[1], it[2]) }
+                    if (id.startsWith("ver:")) return@withContext id.split(":", limit = 4).let { Ytm.versions(it[1], it[3], it[2]) }
                     if (id.startsWith("mix:")) return@withContext id.split(":", limit = 3).let { Ytm.mixPage(it[1], it[2]) }
                     val real = if (id.startsWith("artist:")) Ytm.artistId(id.removePrefix("artist:")) ?: throw java.io.IOException("이 가수를 찾지 못했어요") else id
                     Ytm.page(real)
@@ -764,6 +769,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadGenres() {
         if (genres.isNotEmpty() || genreBusy) return
+        if (DataGuard.saving) { genreWhy = "데이터에서는 불러오지 않아요. 와이파이에서 한 번 열면 저장돼요"; return }
         genreBusy = true
         genreWhy = null
         viewModelScope.launch {
@@ -967,6 +973,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (changed && newUrl.isNotEmpty() && events != null) pushRecent(playingPid, newUrl)
         if (changed && newUrl.isNotEmpty() && lockLyrics) loadLyrics()
+        loadChapters()
         if (events == null ||
             events.contains(Player.EVENT_TIMELINE_CHANGED) ||
             events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)
@@ -1111,6 +1118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         widgetJob = viewModelScope.launch {
             kotlinx.coroutines.delay(1500)
             PlaylistWidgetUpdater.requestUpdate(getApplication())
+            if (autoSave.isNotEmpty()) runSaves()
         }
     }
     private var widgetJob: kotlinx.coroutines.Job? = null
@@ -1189,7 +1197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadRecs(force: Boolean = false) {
         val seed = playingUrl.ifEmpty { recent.firstOrNull()?.track?.url ?: "" }
-        if (seed.isEmpty() || !online || recsLoading) return
+        if (seed.isEmpty() || !online || recsLoading || DataGuard.savedOnly) return
         if (!force && seed == recsFor && recs.isNotEmpty()) return
         recsFor = seed
         recsLoading = true
@@ -1199,7 +1207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val mine = playlists.flatMap { it.tracks }.map { it.url }.toSet()
                 // 아직 내 목록에 없는 곡을 먼저
                 recs = (list.filter { it.url !in mine } + list.filter { it.url in mine })
-                    .distinctBy { it.url }.filter { it.url != seed }.take(15)
+                    .distinctBy { it.url }.filter { it.url != seed && !Blocked.has(it.url) && !Blocked.hasArtist(it.artist) }.take(15)
             }
             recsLoading = false
         }
@@ -1368,13 +1376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val (_, list) = withContext(Dispatchers.IO) { YtRepo.loadPlaylist(p.url) }
-                // 유튜브 원본 + 내가 넣은 곡 - 내가 뺀 곡
-                updatePlaylists(playlists.map {
-                    if (it.id == id) {
-                        val urls = list.map { t -> t.url }.toSet()
-                        it.copy(tracks = list.filter { t -> t.url !in it.hidden } + it.added.filter { t -> t.url !in urls })
-                    } else it
-                })
+                takeRemote(id, list)
                 if (!quiet) toast("목록을 새로 불러왔어요")
             } catch (e: Exception) {
                 if (!(quiet && p.tracks.isNotEmpty())) {
@@ -1383,6 +1385,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             loading = false
         }
+    }
+
+    /** 유튜브 원본 + 내가 넣은 곡 - 내가 뺀 곡. 유튜브에서 지워진 곡은 조용히 없애지 않고 남겨서 알려줘요 */
+    private suspend fun takeRemote(id: String, list: List<Track>) {
+        val old = playlists.firstOrNull { it.id == id } ?: return
+        val urls = list.map { it.url }.toSet()
+        val missing = old.tracks.filter { t -> t.url !in urls && t.url !in old.hidden && old.added.none { it.url == t.url } }
+        val gone = if (list.size >= 500 || missing.isEmpty() || missing.size > 30) emptyList() else withContext(Dispatchers.IO) { missing.filter(SongMatch::gone) }
+        updatePlaylists(playlists.map { if (it.id == id) mergeRemote(it, list, gone) else it })
+        if (gone.isNotEmpty()) ask("'${old.name}'에서 ${gone.size}곡이 유튜브에서 사라졌어요", "대신할 곡 찾기", {}) { startSwap(id, true) }
     }
 
     fun renamePlaylist(id: String, name: String) {
@@ -1462,6 +1474,185 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(if (hit.size == 1) "목록에서 뺐어요" else "${hit.size}곡을 목록에서 뺐어요", restorer(before))
     }
 
+    // ================= 곡 바꾸기 (음원 버전 · 사라진 곡) =================
+    class Swap(val old: Track, val new: Track, on: Boolean = true) { var on by mutableStateOf(on) }
+    var swapPid by mutableStateOf<String?>(null)
+        private set
+    /** true = 사라진 곡 대신하기, false = 음원 버전으로 */
+    var swapGone by mutableStateOf(false)
+        private set
+    var swaps by mutableStateOf<List<Swap>>(emptyList())
+        private set
+    var swapDone by mutableIntStateOf(0)
+        private set
+    var swapAll by mutableIntStateOf(0)
+        private set
+    var swapMiss by mutableIntStateOf(0)
+        private set
+    private var swapJob: Job? = null
+
+    fun startSwap(pid: String, gone: Boolean) {
+        val p = playlists.firstOrNull { it.id == pid } ?: return
+        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
+        val list = p.tracks.distinctBy { it.url }.filter { videoIdOf(it.url) != null && (gone || SongMatch.isVideo(it)) }
+        swapPid = pid; swapGone = gone; swaps = emptyList(); swapDone = 0; swapAll = list.size; swapMiss = 0
+        swapJob?.cancel()
+        swapJob = viewModelScope.launch {
+            for (part in list.chunked(5)) {
+                val r = withContext(Dispatchers.IO) {
+                    part.map { t -> async {
+                        if (gone && !SongMatch.gone(t)) null
+                        else t to runCatching { if (gone) SongMatch.substitute(t) else SongMatch.official(t) }.getOrNull()
+                    } }.awaitAll()
+                }
+                swaps = swaps + r.mapNotNull { x -> x?.second?.let { Swap(x.first, it) } }
+                swapMiss += r.count { it != null && it.second == null }
+                swapDone += part.size
+            }
+        }
+    }
+
+    fun closeSwap() { swapJob?.cancel(); swapPid = null; swaps = emptyList() }
+
+    fun applySwap() {
+        val before = playlists.firstOrNull { it.id == swapPid } ?: return closeSwap()
+        val map = swaps.filter { it.on }.associate { it.old.url to it.new }
+        closeSwap()
+        if (map.isEmpty()) return
+        val tracks = before.tracks.map { map[it.url] ?: it }.distinctBy { it.url }
+        val after = if (before.url.isBlank()) before.copy(tracks = tracks)
+        else before.copy(tracks = tracks, added = (before.added.filterNot { it.url in map } + map.values).distinctBy { it.url }, hidden = before.hidden + map.keys)
+        updatePlaylists(playlists.map { if (it.id == before.id) after else it })
+        if (before.id == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        toast("${map.size}곡을 바꿨어요", restorer(before))
+    }
+
+    // ================= 어울리는 곡 =================
+    val fits = androidx.compose.runtime.mutableStateMapOf<String, List<Track>>()
+    private val fitBusy = HashSet<String>()
+
+    fun loadFits(p: Playlist, force: Boolean = false) {
+        if ((!force && fits.containsKey(p.id)) || DataGuard.savedOnly || p.tracks.isEmpty() || !fitBusy.add(p.id)) return
+        viewModelScope.launch {
+            val have = p.tracks.map { it.url }.toSet()
+            val names = p.tracks.map { it.shownTitle.lowercase() }.toSet()
+            val rows = withContext(Dispatchers.IO) {
+                p.tracks.shuffled().take(3).map { t -> async { runCatching { YtRepo.related(t.url) }.getOrDefault(emptyList()) } }.awaitAll()
+            }
+            // 여러 곡에서 함께 추천된 노래를 먼저
+            val n = rows.flatten().groupingBy { it.url }.eachCount()
+            val l = (0 until 30).flatMap { i -> rows.mapNotNull { it.getOrNull(i) } }.distinctBy { it.url }
+                .filter { it.url !in have && it.shownTitle.lowercase() !in names && !Blocked.has(it.url) && !Blocked.hasArtist(it.artist) }.sortedByDescending { n[it.url] ?: 0 }.take(8)
+            if (l.isNotEmpty()) fits[p.id] = l
+            fitBusy.remove(p.id)
+        }
+    }
+
+    fun takeFit(pid: String, t: Track) {
+        copyTo(t, pid)
+        fits[pid] = fits[pid].orEmpty().filterNot { it.url == t.url }
+    }
+
+    // ================= 글로 적힌 목록 옮기기 =================
+    var importing by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    var importMiss by mutableStateOf<List<String>>(emptyList())
+
+    fun importText(name: String, lines: List<String>) {
+        if (importing != null || lines.isEmpty()) return
+        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
+        importing = 0 to lines.size
+        importMiss = emptyList()
+        viewModelScope.launch {
+            val got = ArrayList<Track>(); val miss = ArrayList<String>()
+            for (part in lines.chunked(5)) {
+                val r = withContext(Dispatchers.IO) { part.map { l -> async { l to runCatching { SongMatch.find(l) }.getOrNull() } }.awaitAll() }
+                r.forEach { (l, t) -> if (t != null) got += t else miss += l }
+                importing = (importing?.first ?: 0) + part.size to lines.size
+            }
+            importing = null
+            importMiss = miss
+            if (got.isEmpty()) toast("찾은 곡이 없어요") else {
+                updatePlaylists(playlists + Playlist(Store.newId(), name.trim().ifBlank { "옮겨 온 목록" }, "", got.distinctBy { it.url }))
+                toast("${got.size}곡을 옮겼어요" + if (miss.isNotEmpty()) " (${miss.size}곡은 못 찾았어요)" else "")
+            }
+        }
+    }
+
+    // ================= 긴 영상의 곡 구간 =================
+    var chapters by mutableStateOf<List<Chapter>>(emptyList())
+        private set
+    private var chaptersFor = ""
+
+    /** 지금 듣고 있는 구간의 번호. 구간이 없으면 -1 */
+    fun chapterAt(pos: Long): Int = chapters.indexOfLast { it.ms <= pos + 200 }
+
+    fun loadChapters() {
+        val u = playingUrl
+        if (u == chaptersFor) return
+        chapters = emptyList()
+        if (u.isEmpty() || durationMs < 10 * 60_000L) { chaptersFor = ""; return }
+        chaptersFor = u
+        viewModelScope.launch {
+            val l = withContext(Dispatchers.IO) { runCatching { Chapters.of(u) }.getOrDefault(emptyList()) }
+            if (playingUrl == u) chapters = l
+        }
+    }
+
+    // ================= 만든 사람 =================
+    var makers by mutableStateOf<List<Maker>?>(null)
+        private set
+    fun loadMakers(t: Track) {
+        makers = null
+        viewModelScope.launch { makers = if (DataGuard.savedOnly) emptyList() else withContext(Dispatchers.IO) { runCatching { Credits.of(t) }.getOrDefault(emptyList()) } }
+    }
+
+    // ================= 가수 안 듣기 =================
+    fun blockArtist(name: String, on: Boolean) {
+        val n = TitleClean.artist(name)
+        Blocked.setArtist(prefs, n, on)
+        toast(if (on) "이제 $n 노래는 추천과 셔플에서 빠져요" else "$n 노래를 다시 들어요") { Blocked.setArtist(prefs, n, !on) }
+        if (on && Blocked.hasArtist(nowArtist)) next()
+    }
+
+    // ================= 말로 틀기 =================
+    fun playSpoken(q: String) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { Spoken.find(getApplication(), prefs, q) }.getOrNull() }
+            var n = 0
+            while (controller == null && n++ < 50) kotlinx.coroutines.delay(100)
+            if (r == null || r.second.isEmpty()) toast("'$q'을(를) 찾지 못했어요") else playList(r.second, r.first, r.third)
+        }
+    }
+
+    // ================= 훑어듣기 =================
+    var shorts by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var shortsWhy by mutableStateOf<String?>(null)
+        private set
+    private var shortsBusy = false
+    private val shortsSeen = HashSet<String>()
+
+    fun loadShorts(seed: Track? = null) {
+        if (shortsBusy || DataGuard.savedOnly) return
+        shortsBusy = true; shortsWhy = null
+        viewModelScope.launch {
+            val mine = playlists.flatMap { it.tracks }.map { it.url }.toSet()
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    // 방금 좋아한 곡이 있으면 그 곡에서, 없으면 취향 추천과 차트를 번갈아
+                    if (seed != null) Ytm.radio(videoIdOf(seed.url)!!)
+                    else forMe().shuffled().let { a -> val b = Ytm.chart().shuffled(); (0 until 24).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i).takeIf { i % 2 == 1 || a.isEmpty() }) } }
+                }
+            }
+            val l = r.getOrDefault(emptyList()).filter { it.url !in mine && it.url !in shortsSeen && !Blocked.has(it.url) && !Blocked.hasArtist(it.artist) }.distinctBy { it.url }
+            l.forEach { shortsSeen += it.url }
+            shorts = shorts + l
+            if (shorts.isEmpty()) shortsWhy = r.exceptionOrNull()?.message ?: "들려줄 곡을 찾지 못했어요"
+            shortsBusy = false
+        }
+    }
+
     /** 고른 곡들을 한꺼번에 담기 (이미 있는 곡은 건너뜀) */
     fun copyMany(list: List<Track>, targetId: String) {
         val target = playlists.firstOrNull { it.id == targetId } ?: return
@@ -1507,13 +1698,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun startOffline(id: String) {
         val p = playlists.firstOrNull { it.id == id } ?: return
         val app = getApplication<Application>()
+        if (DataGuard.savedOnly) {
+            waitSave = waitSave + id
+            prefs.edit().putStringSet("wait_save", waitSave).apply()
+            toast("와이파이에 연결되면 '${p.shownName()}'을(를) 받을게요")
+            return
+        }
         toast("'${if (p.id == FAV_ID) "좋아요" else p.name}' 오프라인 저장을 시작해요. 앱을 닫아도 계속 받아요")
         PinnedDownloader.start(app, p) { failed ->
             toast(if (failed == 0) "'${p.name}' 저장 완료" else "'${p.name}' 저장 완료 (${failed}곡 실패)")
+            if (failed > 0 && DataGuard.savedOnly) { waitSave = waitSave + id; prefs.edit().putStringSet("wait_save", waitSave).apply() }
             viewModelScope.launch { refreshCacheInfo() }
         }
         // 앱을 닫아도 계속 받도록 (알림에 진행률)
         DownloadService.kick(app)
+    }
+
+    /** 와이파이를 기다리는 저장 */
+    private var waitSave: Set<String> = prefs.getStringSet("wait_save", null)?.toSet() ?: emptySet()
+
+    /** 새 곡이 들어오면 와이파이에서 알아서 받을 목록들 */
+    var autoSave by mutableStateOf(prefs.getStringSet("auto_save_lists", null)?.toSet() ?: emptySet())
+        private set
+    fun toggleAutoSave(id: String) {
+        val on = id !in autoSave
+        autoSave = if (on) autoSave + id else autoSave - id
+        prefs.edit().putStringSet("auto_save_lists", autoSave).apply()
+        toast(if (on) "새 곡이 들어오면 와이파이에서 알아서 받을게요" else "이제 저절로 받지 않아요")
+        if (on) runSaves()
+    }
+    private val saveTried = HashMap<String, Int>()
+
+    /** 와이파이일 때: 기다리던 저장과 자동 저장을 조용히 시작 */
+    private fun runSaves() {
+        if (DataGuard.savedOnly || !isUnmetered()) return
+        maybeSaveFavs()
+        val app = getApplication<Application>()
+        // 예전에 저장해 둔 곡도 커버·가사까지 데이터 없이 보이게 (한 번만)
+        if (!prefs.getBoolean("extras_v1", false)) PinnedDownloader.backfill(app, playlists.flatMap { it.tracks }.distinctBy { it.url }) { prefs.edit().putBoolean("extras_v1", true).apply() }
+        val waiting = waitSave
+        waitSave = emptySet()
+        prefs.edit().remove("wait_save").apply()
+        viewModelScope.launch {
+            for (p in playlists.filter { it.id in waiting || it.id in autoSave }) {
+                // 같은 목록을 되풀이해서 시도하지 않게 (곡이 바뀌었을 때만 다시)
+                val sig = p.tracks.map { it.url }.hashCode()
+                if (p.id !in waiting && saveTried[p.id] == sig) continue
+                val need = withContext(Dispatchers.IO) { val c = CacheProvider.getPinned(app); p.tracks.any { !CacheProvider.isFullyCached(c, it.url) } }
+                saveTried[p.id] = sig
+                if (!need || PinnedDownloader.progress.containsKey(p.id)) continue
+                PinnedDownloader.start(app, p) { bad -> if (bad > 0 && DataGuard.savedOnly) saveTried.remove(p.id); viewModelScope.launch { refreshCacheInfo() } }
+                DownloadService.kick(app)
+            }
+        }
     }
 
     // ---------- 좋아요 곡 자동 저장 (Wi-Fi일 때) ----------
@@ -1686,10 +1923,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var navDir by mutableIntStateOf(1)
     fun next() {
         navDir = 1
+        chapters.getOrNull(chapterAt(livePosition()) + 1)?.let { if (chapters.size >= 3) { seek(it.ms); return } }
         if (playingUrl.isNotEmpty()) Suggest.skipped(this, prefs, Track(playingUrl, nowTitle, nowArtist, nowArt, durationMs / 1000), livePosition())
         controller?.seekToNextMediaItem()
     }
-    fun previous() { navDir = -1; controller?.seekToPreviousMediaItem() }
+    fun previous() {
+        navDir = -1
+        if (chapters.size >= 3) {
+            val p = livePosition(); val i = chapterAt(p)
+            if (i >= 0 && p - chapters[i].ms > 3000L) { seek(chapters[i].ms); return }
+            if (i > 0) { seek(chapters[i - 1].ms); return }
+        }
+        controller?.seekToPreviousMediaItem()
+    }
     fun seek(ms: Long) {
         controller?.seekTo(ms)
         positionMs = ms
@@ -1885,6 +2131,67 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateArtColor(v: Boolean) { useArtColor = v; putBool("art_color", v) }
     fun updateHaptics(v: Boolean) { haptics = v; putBool("haptics", v) }
     fun updateResume(v: Boolean) { resumeEnabled = v; putBool("resume", v) }
+    var loudMatch by mutableStateOf(prefs.getBoolean("loud_match", true))
+        private set
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun updateLoudMatch(v: Boolean) { loudMatch = v; Loudness.on = v; putBool("loud_match", v) }
+    var nightVol by mutableStateOf(prefs.getBoolean("night_vol", false))
+        private set
+    var nightVolFrom by mutableIntStateOf(prefs.getInt("night_vol_from", 22))
+        private set
+    var nightVolTo by mutableIntStateOf(prefs.getInt("night_vol_to", 7))
+        private set
+    var nightVolMax by mutableIntStateOf(prefs.getInt("night_vol_max", 40))
+        private set
+    fun updateNightVol(on: Boolean = nightVol, from: Int = nightVolFrom, to: Int = nightVolTo, max: Int = nightVolMax) {
+        nightVol = on; nightVolFrom = (from + 24) % 24; nightVolTo = (to + 24) % 24; nightVolMax = max
+        prefs.edit().putBoolean("night_vol", on).putInt("night_vol_from", nightVolFrom).putInt("night_vol_to", nightVolTo).putInt("night_vol_max", max).apply()
+    }
+    var weakHop by mutableStateOf(prefs.getBoolean("weak_hop", true))
+        private set
+    fun updateWeakHop(v: Boolean) { weakHop = v; putBool("weak_hop", v) }
+    fun updateDataSaved(v: Boolean) { DataGuard.update(getApplication(), v); if (!v) loadHome() }
+
+    // ----- 새 버전 -----
+    var newVersion by mutableStateOf<Updater.Version?>(null)
+        private set
+    private fun checkNewVersion() {
+        val day = System.currentTimeMillis() / 86_400_000L
+        if (!isUnmetered() || prefs.getLong("upd_day", 0L) == day) return
+        viewModelScope.launch {
+            val v = withContext(Dispatchers.IO) { runCatching { Updater.check(getApplication()) } }
+            if (v.isSuccess) prefs.edit().putLong("upd_day", day).apply()
+            newVersion = v.getOrNull() ?: return@launch
+            ask("새 버전 ${newVersion?.name}이 나왔어요", "설치", {}) { installUpdate() }
+        }
+    }
+    fun lookForUpdate() {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { Updater.check(getApplication()) } }
+            newVersion = r.getOrNull()
+            toast(if (r.isFailure) "확인하지 못했어요. 인터넷 연결을 봐 주세요" else if (newVersion == null) "지금이 최신 버전이에요" else "새 버전 ${newVersion?.name}이 있어요")
+        }
+    }
+    fun installUpdate() { viewModelScope.launch { Updater.install(getApplication()) { toast(it) } } }
+
+    // ----- 다른 기기로 넘기기 -----
+    fun sendTo(d: Nearby.Device, onDone: (Boolean) -> Unit) {
+        val list = queue.map { e -> val u = urlOf(e.mediaId); findTrack(u) ?: Track(u, e.title, e.artist, e.art, 0L) }
+        val at = queue.indexOfFirst { it.index == currentIndex }
+        if (at < 0) return
+        val from = (at - 20).coerceAtLeast(0)
+        viewModelScope.launch {
+            val ok = Nearby.send(d, list.drop(from).take(200), at - from, livePosition())
+            if (ok) { controller?.pause(); toast("${d.name.substringBefore('|')}에서 이어 들어요") } else toast("넘기지 못했어요")
+            onDone(ok)
+        }
+    }
+    fun takeOffer(o: Nearby.Offer) {
+        o.answer(true)
+        playList(o.tracks, SEARCH_PID, o.index)
+        seek(o.pos)
+    }
+
     fun updatePrefetch(v: Boolean) { prefetch = v; putBool("prefetch", v) }
     fun updatePrefetchWifi(v: Boolean) { prefetchWifi = v; putBool("prefetch_wifi", v) }
 

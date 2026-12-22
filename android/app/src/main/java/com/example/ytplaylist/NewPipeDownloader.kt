@@ -34,11 +34,13 @@ class NewPipeDownloader : Downloader() {
 
         client.newCall(builder.build()).execute().use { res ->
             if (res.code == 429) throw ReCaptchaException("reCaptcha Challenge requested", url)
+            val text = res.body?.string()
+            runCatching { @Suppress("OPT_IN_USAGE_ERROR", "UnsafeOptInUsageError") Loudness.sniff(url, text) }
             return Response(
                 res.code,
                 res.message,
                 res.headers.toMultimap(),
-                res.body?.string(),
+                text,
                 res.request.url.toString()
             )
         }

@@ -67,7 +67,8 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             Text("늘 켜 두기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
             SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요", SoundFx.monoMix, SoundFx::updateMonoMix)
-            SwitchRow("음량 고르게", "영상마다 다른 소리 크기를 비슷하게 맞춰요", SoundFx.evenLoudness, SoundFx::updateEven)
+            SwitchRow("곡마다 음량 맞추기", "유난히 큰 곡을 다른 곡과 비슷하게 낮춰요", vm.loudMatch, vm::updateLoudMatch)
+            SwitchRow("작은 소리도 잘 들리게", "한 곡 안에서 큰 소리와 작은 소리의 차이를 줄여요", SoundFx.evenLoudness, SoundFx::updateEven)
             InsetGroup(Modifier.padding(top = 6.dp)) {
                 InsetRow(Icons.Default.Mic, "노래방 화면", "화면 가득 큰 가사와 반주", divider = true) { onDismiss(); FeatureNav.open("tool:KARAOKE") }
                 InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
@@ -183,6 +184,8 @@ fun CardActions(
 
 /** 여러 메뉴에서 여는 창들의 상태 (메인 화면이 그려줘요) */
 object ListUi {
+    /** 다른 버전을 볼 곡 */
+    var versions by mutableStateOf<Track?>(null)
     var artist by mutableStateOf<String?>(null)
     var coverFor by mutableStateOf<String?>(null)
     var shareFor by mutableStateOf<String?>(null)

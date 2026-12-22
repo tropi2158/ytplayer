@@ -12,6 +12,8 @@ import androidx.media3.exoplayer.ExoPlayer
 /** 재생 서비스에서 만든 플레이어를 앱 안 어디서든 쓰기 위한 보관소 */
 object PlayerHolder {
     @Volatile var player: ExoPlayer? = null
+    /** 곡 음량 맞추기·밤 음량으로 정해진 지금 곡의 크기 */
+    @Volatile var gain = 1f
 }
 
 /** 수면 타이머: 정해진 시간 뒤(또는 현재 곡이 끝나면) 소리를 서서히 줄이고 멈춤 */
@@ -54,7 +56,7 @@ object SleepTimer {
                 // 마지막 1분은 소리가 천천히 작아져요
                 if (remainingMs <= 60_000L) {
                     fading = true
-                    PlayerHolder.player?.volume = (remainingMs / 60_000f).coerceIn(0.05f, 1f)
+                    PlayerHolder.player?.volume = (remainingMs / 60_000f).coerceIn(0.05f, 1f) * PlayerHolder.gain
                 }
                 handler.postDelayed(this, 1000L)
             }
@@ -87,7 +89,7 @@ object SleepTimer {
         handler.removeCallbacks(tick)
         if (fading && remainingMs > 0L) {
             fading = false
-            PlayerHolder.player?.volume = 1f
+            PlayerHolder.player?.volume = PlayerHolder.gain
         }
         remainingMs = 0L
         songsLeft = 0
@@ -115,7 +117,7 @@ object SleepTimer {
                 p.volume = (from * (1f - step / steps.toFloat())).coerceAtLeast(0f)
                 if (step >= steps) {
                     p.pause()
-                    p.volume = 1f
+                    p.volume = PlayerHolder.gain
                     fading = false
                 } else {
                     handler.postDelayed(this, 200L)

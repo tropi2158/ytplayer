@@ -77,6 +77,8 @@ internal class YtResolver(private val lowQuality: () -> Boolean = { false }) : R
         val key = dataSpec.uri.toString()
         if (!(key.contains("youtube.com/watch") || key.contains("youtu.be/"))) return dataSpec
 
+        // 저장되지 않은 곡만 여기까지 와요. 데이터에서는 받지 않아요
+        if (DataGuard.saving) throw SavedOnlyException()
         val now = SystemClock.elapsedRealtime()
         val hit = cache[key]
         val resolved = if (hit != null && now - hit.second < 3 * 3600_000L) {
@@ -246,12 +248,20 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val one = mediaItems.singleOrNull()
             if (one != null && one.localConfiguration == null) {
-                val lists = Store.load(prefs)
                 val said = one.requestMetadata.searchQuery
-                val pl = if (said != null) lists.firstOrNull { it.shownName().contains(said, true) } ?: lists.firstOrNull { p -> p.tracks.any { it.title.contains(said, true) || it.artist.contains(said, true) } }
-                else lists.firstOrNull { it.id == pidOf(one.mediaId) }
+                if (said != null) {
+                    // "아이유 틀어줘": 내 목록에서 먼저 찾고, 없으면 유튜브 뮤직에서
+                    val out = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                    io.execute {
+                        val (id, l, i) = runCatching { Spoken.find(this@PlaybackService, prefs, said) }.getOrNull() ?: Triple("", emptyList(), 0)
+                        if (l.isEmpty()) out.setException(UnsupportedOperationException("찾지 못했어요"))
+                        else out.set(MediaSession.MediaItemsWithStartPosition(l.map { it.toMediaItem(id) }, i, 0L))
+                    }
+                    return out
+                }
+                val pl = Store.load(prefs).firstOrNull { it.id == pidOf(one.mediaId) }
                 if (pl != null && pl.tracks.isNotEmpty()) {
-                    val i = if (said != null) pl.tracks.indexOfFirst { it.title.contains(said, true) || it.artist.contains(said, true) } else pl.tracks.indexOfFirst { it.url == urlOf(one.mediaId) }
+                    val i = pl.tracks.indexOfFirst { it.url == urlOf(one.mediaId) }
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(pl.tracks.map { it.toMediaItem(pl.id) }, i.coerceAtLeast(0), 0L))
                 }
             }
@@ -333,7 +343,7 @@ class PlaybackService : MediaLibraryService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(SoundFx.Processor(), androidx.media3.exoplayer.audio.TeeAudioProcessor(Spectrum.sink)))
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(Loudness.sink), SoundFx.Processor(), androidx.media3.exoplayer.audio.TeeAudioProcessor(Spectrum.sink)))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
@@ -396,17 +406,31 @@ class PlaybackService : MediaLibraryService() {
                 if (changed && player.shuffleModeEnabled && abs(n - oldN) > 1) freshShuffle(player)
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) handler.post { hopIfUnsaved() }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                handler.removeCallbacks(stall)
+                if (playbackState == Player.STATE_BUFFERING) handler.postDelayed(stall, 12_000L)
                 if (playbackState == Player.STATE_ENDED) maybeExtendQueue(atEnd = true)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (lastItemUrl.isNotEmpty()) Loudness.songDone(lastItemUrl)
+                // 데이터(또는 인터넷 없음)인데 저장 안 된 곡이면 저장된 곡으로 바로 넘어가요
+                if (mediaItem != null && player.playWhenReady && DataGuard.savedOnly && !DataGuard.isSaved(this@PlaybackService, urlOf(mediaItem.mediaId))) {
+                    lastItemUrl = ""
+                    handler.post { hopIfUnsaved() }
+                    return
+                }
+                handler.post { onTick() }
                 // 다시 안 듣기로 한 곡: 저절로 넘어왔거나 '다음'으로 왔을 때만 건너뛰어요 (직접 고르면 재생)
                 val byNext = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                     (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && player.currentMediaItemIndex == comingIndex)
                 comingIndex = player.nextMediaItemIndex
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) SleepTimer.onSongDone()
-                if (byNext && mediaItem != null && Blocked.has(urlOf(mediaItem.mediaId)) && player.hasNextMediaItem() && blockedRun < player.mediaItemCount) {
+                if (byNext && mediaItem != null && (Blocked.has(urlOf(mediaItem.mediaId)) || Blocked.hasArtist(mediaItem.mediaMetadata.artist)) && player.hasNextMediaItem() && blockedRun < player.mediaItemCount) {
                     blockedRun++
                     handler.post { player.seekToNextMediaItem() }
                 } else blockedRun = 0
@@ -458,6 +482,19 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 val item = player.currentMediaItem
                 val id = item?.mediaId
+                // 데이터라서 못 받는 곡: 실패로 치지 않고 저장된 곡으로
+                if (id != null && DataGuard.savedOnly) {
+                    val mine = DataGuard.isSaved(this@PlaybackService, urlOf(id))
+                    if (!mine) { if (player.playWhenReady) hopIfUnsaved(); return }
+                    // 지금 곡은 저장돼 있는데 다음 곡 때문에 난 오류
+                    var c: Throwable? = error
+                    while (c != null && c !is SavedOnlyException) c = c.cause
+                    if (c != null) {
+                        val near = player.duration == C.TIME_UNSET || player.duration - player.currentPosition < 3000L
+                        if (near && player.playWhenReady) hop("데이터라서 저장된 곡만 재생해요", true) else player.prepare()
+                        return
+                    }
+                }
                 // 1) 처음 실패한 곡은 주소를 새로 뽑아 같은 자리에서 한 번 더
                 if (item != null && id != retriedId) {
                     retriedId = id
@@ -497,6 +534,58 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    // ---------------- 저장된 곡으로 이어가기 ----------------
+    private var hopNoteAt = -600_000L
+
+    private fun hopIfUnsaved() {
+        val p = exo ?: return
+        val u = item0Url(p)
+        if (!DataGuard.savedOnly || !p.playWhenReady || u.isEmpty() || DataGuard.isSaved(this, u)) return
+        // 이미 끝까지 받아 둔 곡은 마저 들어요
+        if (p.playbackState == Player.STATE_READY && p.duration != C.TIME_UNSET && p.bufferedPosition >= p.duration - 1500L) return
+        hop(if (DataGuard.saving) "데이터라서 저장된 곡만 재생해요" else "인터넷이 없어서 저장된 곡으로 이어가요", true)
+    }
+
+    /** 신호가 약해서 12초 넘게 멈춰 있으면 */
+    private val stall = Runnable {
+        val p = exo ?: return@Runnable
+        if (p.playbackState == Player.STATE_BUFFERING && p.playWhenReady && prefs.getBoolean("weak_hop", true) && (!DataGuard.isSaved(this, item0Url(p)) || (p.duration != C.TIME_UNSET && p.duration - p.currentPosition < 2000L)))
+            hop("신호가 약해서 저장된 곡으로 이어가요", false)
+    }
+
+    /** 순서상 다음에 있는 저장된 곡으로. 대기열에 없으면 내 목록에서 저장된 곡을 골라 이어 붙여요 */
+    private fun hop(why: String, must: Boolean) {
+        val p = exo ?: return
+        val tl = p.currentTimeline
+        val loop = if (p.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+        val from = p.currentMediaItemIndex
+        var i = from
+        var hit = -1
+        for (k in 0 until p.mediaItemCount) {
+            i = tl.getNextWindowIndex(i, loop, p.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET || i == from) break
+            val m = p.getMediaItemAt(i)
+            if (DataGuard.isSaved(this, urlOf(m.mediaId)) && !Blocked.has(urlOf(m.mediaId)) && !Blocked.hasArtist(m.mediaMetadata.artist)) { hit = i; break }
+        }
+        if (hit < 0) {
+            val here = (0 until p.mediaItemCount).map { urlOf(p.getMediaItemAt(it).mediaId) }.toSet()
+            val add = Store.load(prefs).flatMap { l -> l.tracks.map { l.id to it } }.distinctBy { it.second.url }
+                .filter { (_, t) -> t.url !in here && !Blocked.has(t.url) && !Blocked.hasArtist(t.artist) && DataGuard.isSaved(this, t.url) }.shuffled().take(40)
+            if (add.isEmpty()) {
+                if (must) { p.pause(); PlaybackEvents.messages.tryEmit("저장된 곡이 없어요. 와이파이에서 목록을 저장해 두면 여기서도 들을 수 있어요") }
+                return
+            }
+            hit = p.mediaItemCount
+            expectAppend = true
+            p.addMediaItems(add.map { (id, t) -> t.toMediaItem(id) })
+        }
+        lastItemUrl = ""
+        p.seekTo(hit, 0L)
+        p.prepare()
+        val now = SystemClock.elapsedRealtime()
+        if (now - hopNoteAt > 5 * 60_000L || !must) { hopNoteAt = now; PlaybackEvents.messages.tryEmit(why) }
+    }
+
     // ---------------- 완전 무작위 셔플 ----------------
     /** 지금 곡을 맨 앞에 두고 나머지는 매번 새로 섞어요 */
     private fun freshShuffle(p: ExoPlayer) {
@@ -532,6 +621,12 @@ class PlaybackService : MediaLibraryService() {
             if (p.hasNextMediaItem()) return
         }
         if (radioBusy) return
+        // 데이터·오프라인: 추천을 받지 않고, 대기열이 끝나면 저장된 곡으로 이어요
+        if (DataGuard.savedOnly) {
+            if (force) prefs.edit().putBoolean("radio_force", false).apply()
+            if (atEnd) hop("저장된 곡으로 이어가요", false)
+            return
+        }
         val item = p.currentMediaItem ?: return
         val url = urlOf(item.mediaId)
         if (videoIdOf(url) == null) return
@@ -540,7 +635,7 @@ class PlaybackService : MediaLibraryService() {
         val existing = (0 until p.mediaItemCount).map { urlOf(p.getMediaItemAt(it).mediaId) }.toSet()
         io.execute {
             val tracks = runCatching { YtRepo.related(url) }.getOrDefault(emptyList())
-                .filter { it.url !in existing }
+                .filter { it.url !in existing && !Blocked.has(it.url) && !Blocked.hasArtist(it.artist) }
                 .distinctBy { it.url }
                 .take(12)
             handler.post {
@@ -674,6 +769,17 @@ class PlaybackService : MediaLibraryService() {
         val pos = p.currentPosition
         val dur = p.duration
 
+        // 0) 다음 곡이 저장 안 된 곡이면, 끝나기 직전에 저장된 곡으로 바로 이어요 (빈 곡을 기다리며 멈추지 않게)
+        if (DataGuard.savedOnly && p.isPlaying && dur != C.TIME_UNSET && dur - pos in 0L..350L && p.repeatMode != Player.REPEAT_MODE_ONE && !SleepTimer.endOfTrack) {
+            val n = p.nextMediaItemIndex
+            if (n != C.INDEX_UNSET && !DataGuard.isSaved(this, urlOf(p.getMediaItemAt(n).mediaId))) {
+                SongPrefs.markDone(item0Url(p))
+                SleepTimer.onSongDone()
+                hop("데이터라서 저장된 곡만 재생해요".takeIf { DataGuard.saving } ?: "인터넷이 없어서 저장된 곡으로 이어가요", true)
+                return
+            }
+        }
+
         // 1) 뮤직비디오의 음악 아닌 구간 건너뛰기
         if (prefs.getBoolean("skip_offtopic", true)) {
             val seg = segments.firstOrNull { pos >= it.first && pos < it.last - 500 }
@@ -741,7 +847,8 @@ class PlaybackService : MediaLibraryService() {
                 val r = (now - alarmRampStart) / 40_000f
                 if (r >= 1f) alarmRampStart = 0L else v = min(v, 0.08f + 0.92f * r)
             }
-            v = v.coerceIn(0f, 1f)
+            PlayerHolder.gain = Loudness.gain(item0Url(p)) * NightVolume.gain(this, prefs)
+            v = (v * PlayerHolder.gain).coerceIn(0f, 1f)
             if (abs(p.volume - v) > 0.01f) p.volume = v
         }
     }
@@ -827,7 +934,7 @@ class PlaybackService : MediaLibraryService() {
         if (!prefs.getBoolean("skip_offtopic", true)) return
         io.execute {
             val s = SponsorBlock.fetch(id)
-            handler.post { if (segmentsFor == id) segments = s }
+            handler.post { if (segmentsFor == id) { segments = s; if (s.isEmpty() && DataGuard.savedOnly) segmentsFor = "" } }
         }
     }
 
@@ -881,7 +988,7 @@ class PlaybackService : MediaLibraryService() {
     private fun schedulePrefetch() {
         prefetchWriter?.cancel()
         val p = exo ?: return
-        if (!prefs.getBoolean("prefetch", true)) return
+        if (!prefs.getBoolean("prefetch", true) || DataGuard.savedOnly) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val net = cm.activeNetwork ?: return
         val caps = cm.getNetworkCapabilities(net) ?: return
@@ -931,6 +1038,7 @@ class PlaybackService : MediaLibraryService() {
         AudioFx.release()
         SoundFx.release()
         handler.removeCallbacks(extraTick)
+        Loudness.songDone(lastItemUrl)
         getSystemService(NotificationManager::class.java)?.cancel(LYRIC_NOTIF)
         session?.run {
             player.release()

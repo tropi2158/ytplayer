@@ -90,6 +90,9 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStart() { super.onStart(); Nearby.open(this) }
+    override fun onStop() { super.onStop(); Nearby.close() }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -99,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: Intent?) {
         if (i == null) return
         val data = i.data
+        // "Playlist에서 아이유 틀어줘"
+        if (i.action == "android.media.action.MEDIA_PLAY_FROM_SEARCH") { vm.playSpoken(i.getStringExtra(android.app.SearchManager.QUERY).orEmpty()); return }
         if (i.action == Intent.ACTION_VIEW && data?.scheme == "playlist" && data.host == "import") {
             vm.importShared(data.toString())
             return
@@ -279,6 +284,10 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "home" -> goTab(AppTab.LIBRARY)
                 r == "listen" -> goTab(AppTab.HOME)
                 r == "trash" -> MoreUi.trash = true
+                r == "shorts" -> MoreUi.shorts = true
+                r == "import" -> MoreUi.importText = true
+                r == "nearby" -> if (hasCurrent) MoreUi.nearby = true else vm.toast("곡을 재생하면 넘길 수 있어요")
+                r == "blocked" -> MoreUi.blocked = true
                 r == "rule" -> MoreUi.rule = SmartRule()
                 r == "add" -> showAdd = true
                 r == "features" -> showFeatures = true
@@ -286,6 +295,13 @@ fun PlayerScreen(vm: MainViewModel) {
             }
         }
         // 가수 이름을 누르면 어디서든 가수 화면으로
+        LaunchedEffect(ListUi.versions) {
+            val v = ListUi.versions ?: return@LaunchedEffect
+            ListUi.versions = null
+            val id = videoIdOf(v.url) ?: return@LaunchedEffect
+            openId = "yt:ver:$id:${SongMatch.names(v.artist).firstOrNull().orEmpty()}:${TitleClean.title(v.title, v.artist)}"
+            scope.launch { expand.animateTo(0f, panelSpring) }
+        }
         LaunchedEffect(ListUi.artist) {
             val a = ListUi.artist ?: return@LaunchedEffect
             ListUi.artist = null
@@ -541,6 +557,15 @@ fun PlayerScreen(vm: MainViewModel) {
         Tool.SYNC -> SyncSheet(vm) { tool = null }
         else -> Unit
     }
+    if (vm.swapPid != null) SwapSheet(vm)
+    if (MoreUi.importText) ImportSheet(vm) { MoreUi.importText = false }
+    if (MoreUi.chapters) ChapterSheet(vm) { MoreUi.chapters = false }
+    if (MoreUi.nearby) NearbySheet(vm) { MoreUi.nearby = false }
+    OfferDialog(vm)
+    if (MoreUi.shorts) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { MoreUi.shorts = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) { ShortsScreen(vm, onArtist = { ListUi.artist = it }) { MoreUi.shorts = false } }
     if (MoreUi.blocked) BlockedSheet(vm) { MoreUi.blocked = false }
     MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }
     if (tool == Tool.KARAOKE) androidx.compose.ui.window.Dialog(

@@ -339,11 +339,7 @@ fun TrackMenuSheet(
                 Spacer(Modifier.height(8.dp))
                 MenuRow(Icons.Default.Radio, "이 곡으로 라디오 시작") { vm.startRadio(t); onDismiss() }
                 if (t.artist.isNotBlank()) MenuRow(Icons.Default.PersonSearch, "가수 페이지") { ListUi.artist = t.artist; onDismiss() }
-                MenuRow(Icons.Default.LibraryMusic, "다른 버전 찾기 (커버·라이브·원곡)") {
-                    vm.search(TitleClean.title(t.title, t.artist))
-                    vm.requestSearchSheet()
-                    onDismiss()
-                }
+                MenuRow(Icons.Default.LibraryMusic, "다른 버전 (라이브·커버·연주)") { ListUi.versions = t; onDismiss() }
                 if (owner != null && index >= 0) MenuRow(Icons.Default.CheckCircle, "이 곡부터 여러 곡 고르기") { ListUi.pickFrom = pid to index; onDismiss() }
                 MenuRow(Icons.Default.Info, "곡 정보") { onInfo(t); onDismiss() }
                 MenuRow(Icons.Default.OpenInNew, "유튜브에서 열기") {
@@ -358,6 +354,10 @@ fun TrackMenuSheet(
                 MenuGap()
                 val off = Blocked.has(t.url)
                 MenuRow(Icons.Default.Block, if (off) "다시 듣기 (막기 풀기)" else "이 곡 다시 안 듣기") { vm.block(t, !off); onDismiss() }
+                if (t.artist.isNotBlank()) {
+                    val who = Blocked.hasArtist(t.artist)
+                    MenuRow(Icons.Default.PersonOff, if (who) "이 가수 다시 듣기" else "이 가수 안 듣기") { vm.blockArtist(t.artist, !who); onDismiss() }
+                }
                 if (canRemove) {
                     MenuRow(Icons.Default.RemoveCircleOutline, "이 목록에서 빼기") {
                         if (pid == FAV_ID) vm.toggleFavorite(t) else vm.removeFromPlaylist(pid, index)
@@ -658,6 +658,14 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 SwitchRow("조용한 구간 건너뛰기", "곡 앞뒤의 빈 시간을 넘겨서 끊김 없이 이어져요", vm.skipSilence, vm::updateSkipSilence)
                 SwitchRow("목록마다 듣던 자리 기억", "다른 목록을 듣다 돌아와도 멈춘 곡과 위치부터 이어져요", vm.listSpot, vm::updateListSpot)
                 SwitchRow("알아서 물어보기", "앞부분을 자꾸 넘기거나 같은 곳을 되돌려 들으면, 필요한 기능을 한 번 물어봐요", vm.suggestOn, vm::updateSuggest)
+                SwitchRow("밤에는 작게", "정한 시간에는 폰 음량을 올려도 정한 크기까지만 나와요", vm.nightVol) { vm.updateNightVol(on = it) }
+                if (vm.nightVol) {
+                    HourStepper("시작", vm.nightVolFrom) { vm.updateNightVol(from = it) }
+                    HourStepper("끝", vm.nightVolTo) { vm.updateNightVol(to = it) }
+                    val caps = listOf(20, 30, 40, 50, 60)
+                    Text("가장 큰 소리", style = MaterialTheme.typography.titleSmall)
+                    Segmented(caps.map { "$it%" }, caps.indexOf(vm.nightVolMax), { tick(); vm.updateNightVol(max = caps[it]) })
+                }
                 SwitchRow("귀 쉬기 알림", "이어폰으로 한 시간을 이어 들으면 잠깐 쉬라고 알려줘요", vm.earBreak, vm::updateEarBreak)
                 Text("크로스페이드 (곡 전환 페이드)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
                 Text(
@@ -679,7 +687,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 )
             }
             SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 신곡 알림 · 새 곡 확인", initiallyOpen = false) {
-                if (Blocked.songs.isNotEmpty()) InsetRow(Icons.Default.Block, "다시 안 듣는 곡 ${Blocked.songs.size}", "눌러서 다시 듣기로 바꿔요", divider = false) { MoreUi.blocked = true }
+                if (Blocked.songs.isNotEmpty() || Blocked.artists.isNotEmpty()) InsetRow(Icons.Default.Block, "다시 안 듣는 곡 ${Blocked.songs.size} · 가수 ${Blocked.artists.size}", "눌러서 다시 듣기로 바꿔요", divider = false) { MoreUi.blocked = true }
                 SwitchRow("같은 가수 띄엄띄엄", "셔플할 때 한 가수가 연달아 나오지 않게 섞어요", vm.artistGap, vm::updateArtistGap)
                 SwitchRow("신곡 알림", "자주 듣는 가수가 새 노래를 올리면 알려줘요 (하루 두 번 확인)", vm.releaseAlert, vm::updateReleaseAlert)
                 SwitchRow(
@@ -705,12 +713,18 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     vm.lockLyrics, vm::updateLockLyrics
                 )
             }
-            SettingsGroup("데이터·저장", Icons.Default.Storage, "미리 받기 · 데이터 절약 · 오프라인 · 백업", initiallyOpen = false) {
+            SettingsGroup("데이터·저장", Icons.Default.Storage, "데이터에서는 저장된 곡만 · 오프라인 · 백업", initiallyOpen = false) {
+                SwitchRow(
+                    "데이터에서는 저장된 곡만",
+                    "모바일 데이터일 때 저장된 곡만 재생하고, 커버·가사·추천도 새로 받지 않아요. 직접 찾을 때만 글자를 조금 받아요",
+                    DataGuard.enabled, vm::updateDataSaved
+                )
+                SwitchRow("신호가 약하면 저장된 곡으로", "와이파이가 약해서 12초 넘게 멈추면 저장된 곡으로 이어가요", vm.weakHop, vm::updateWeakHop)
                 SwitchRow("다음 곡 미리 받기", "곡 사이 끊김이 줄고, 인터넷이 끊겨도 다음 곡까지 들을 수 있어요", vm.prefetch, vm::updatePrefetch)
                 if (vm.prefetch) {
                     SwitchRow("와이파이에서만 미리 받기", "모바일 데이터를 아껴요", vm.prefetchWifi, vm::updatePrefetchWifi)
                 }
-                SwitchRow(
+                if (!DataGuard.enabled) SwitchRow(
                     "데이터 절약 음질",
                     "모바일 데이터일 때만 낮은 음질로 받아요. Wi-Fi에선 그대로 (새로 재생하는 곡부터 적용)",
                     vm.lowQuality, vm::updateLowQuality
@@ -785,7 +799,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                     }
                 }
             }
-            SettingsGroup("앱 정보", Icons.Default.Info, "버전 · 연락처 · 기록 지우기", initiallyOpen = false) {
+            SettingsGroup("앱 정보", Icons.Default.Info, "새 버전 · 연락처 · 기록 지우기", initiallyOpen = false) {
                 val ctx = LocalContext.current
                 val clipboard = LocalClipboardManager.current
                 val version = remember {
@@ -794,6 +808,15 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), strong = true) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Playlist $version", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val v = vm.newVersion
+                        val p = Updater.progress
+                        if (p != null) {
+                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(3.dp))
+                            Text("새 버전을 받는 중 ${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        } else if (v != null) {
+                            if (v.note.isNotBlank()) Text(v.note, style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = vm::installUpdate, modifier = Modifier.fillMaxWidth()) { Text("${v.name} 설치") }
+                        } else OutlinedButton(onClick = vm::lookForUpdate, modifier = Modifier.fillMaxWidth()) { Text("새 버전 확인") }
                         Text(
                             "이 앱은 유튜브 공식 API가 아니라 공개 라이브러리(NewPipeExtractor)로 유튜브 정보를 읽어요. " +
                                 "그래서 유튜브가 구조를 바꾸면 갑자기 플레이리스트를 못 불러오거나 재생이 안 될 수 있어요.",
@@ -926,7 +949,7 @@ private fun countLabel(n: Long): String = when {
 @Composable
 fun TrackInfoSheet(vm: MainViewModel, t: Track, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    LaunchedEffect(t.url) { vm.loadInfo(t.url) }
+    LaunchedEffect(t.url) { vm.loadInfo(t.url); vm.loadMakers(t) }
     val (plays, ms) = remember(t.url) { vm.playCountOf(t.url) }
     val info = vm.info
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
@@ -949,6 +972,15 @@ fun TrackInfoSheet(vm: MainViewModel, t: Track, onDismiss: () -> Unit) {
                 InfoTile("길이", fmtTime(t.durationSec * 1000), Modifier.weight(1f))
                 InfoTile("내가 들은 횟수", "${plays}회", Modifier.weight(1f))
                 InfoTile("들은 시간", "${ms / 60_000}분", Modifier.weight(1f))
+            }
+            // 만든 사람: 누르면 그 사람이 만든 다른 노래
+            vm.makers?.takeIf { it.isNotEmpty() }?.let { l ->
+                InsetGroup {
+                    val rows = l.groupBy { it.name }.entries.toList().take(10)
+                    rows.forEachIndexed { i, (who, r) ->
+                        InsetRow(Icons.Default.Edit, who, r.joinToString(" · ") { it.role }, divider = i < rows.lastIndex) { vm.search(who, Ytm.Find.SONG); vm.requestSearchSheet(); onDismiss() }
+                    }
+                }
             }
             when {
                 vm.infoError != null -> Text(vm.infoError ?: "", color = MaterialTheme.colorScheme.error)

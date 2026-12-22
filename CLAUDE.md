@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 45 / "6.1.1"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 46 / "6.2"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -38,6 +38,8 @@
 - **애플식 움직임**(5.9): `Moves.kt` — 누름은 물결 대신 `SpringPress`(앱 전체 `LocalIndication`)·`springClick`(칸 통째로), 끝은 `rubberBand`(`fadeUnderStatusBar`에 포함), 누른 커버에서 자라나는 화면 `Zoom`, 재생 막대·옆판이 그대로 커지는 재생 화면 `RectMorph`+`ArtMorph.bar`, 아이콘 `popOn`·`rememberSlideKick`. 뒤로 밀기는 손가락을 따라와요(`PredictiveBackHandler`, `SeekableTransitionState`)
 - **일반 음악 앱**(6.0, 사용자: "플레이리스트보다도 일반 음악 앱처럼"): 탭은 홈·찾기·보관함(`AppTab.bar`), 설정은 톱니바퀴. `Ytm.kt`(YouTube Music 비공식 통로: 홈·차트·검색·라디오·가수/앨범. `YTM_LIVE=1 gradle testDebugUnitTest`로 실제 서버 시험), `Listen.kt`(홈 `ListenHome`, 가수·앨범 `RemoteScreen`), 보관함은 `Simple.kt`의 `HomeScreen`. 화면 id가 `yt:<id>`면 원격 화면이고 `NavStack`에 쌓여요. 추천은 `YtRepo.related`→음악 라디오만(일반 영상으로 채우지 않기). 가수 구독은 `follows`+`NewReleases.checkFollows`
 - **6.1**: 장르·분위기(`Ytm.genres`/`genre`, 화면 id `yt:genre:<값>:<이름>`), 나만의 믹스(`homeMixes`, `yt:mix:<영상>:<이름>`), 다시 듣기(`again`), 앨범 통째로 오프라인(`saveOffline`), 가수 모든 노래(`Page.allId`). **사용자와 정해서 뺀 기능(다시 넣지 말 것)**: 인트로 퀴즈, 색으로 둘러보기, 청취 달력, 작년 오늘, 집중 모드, 곡 메모, 흔들어 넘기기, 베이스 진동, 스탠바이, 운전 모드, 분위기 셔플, 파형 비주얼라이저, 섞어 듣기
+- **6.2 데이터 규칙**(사용자: "데이터 환경에서는 저장된 곡만 재생, 저장된 곡은 데이터를 쓰지 않게"): `DataGuard.kt` — 데이터에서는 `savedOnly`. 저절로 하는 요청을 새로 넣으면 **꼭 `if (DataGuard.savedOnly) return`**을 먼저. 스트림은 `YtResolver`가, 그림은 `DataGuard.Images`가 막고, 저장 안 된 곡은 `PlaybackService.hop`이 저장된 곡으로 넘겨요. 저장할 때 커버·가사(`lrc/`)·건너뛸 구간도 같이 받아요(`PinnedDownloader.extras`)
+- **6.2 기능**: `Shorts.kt`(훑어듣기: 쇼츠처럼 위로 넘기기, 후렴 자리는 `Hook`), `SongTools.kt`(`SongMatch` 같은 노래 찾기·`Chapters` 긴 영상 구간·`Credits` 만든 사람·`Spoken` 말로 틀기), `SongSheets.kt`(곡 바꾸기·목록 옮기기·기기 넘기기 시트, `FitRows`), `Loudness.kt`(곡마다 음량, `NightVolume`), `Nearby.kt`(같은 와이파이 기기 `Nearby`, 앱 안 업데이트 `Updater` — 릴리스 설명의 versionCode를 읽으니 build.yml의 NOTES 형식을 지키기). 유튜브 목록 새로고침은 `mergeRemote`로(내가 넣고 뺀 곡·사라진 곡 지키기). 화면 id `yt:ver:<영상>:<가수>:<제목>`은 다른 버전
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

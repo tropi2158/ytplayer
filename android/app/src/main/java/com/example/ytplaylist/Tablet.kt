@@ -121,6 +121,7 @@ fun NowSide(
                             TitleClean.artist(vm.nowArtist), style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onArtist)
                         )
+                        ChapterLine(vm)
                     }
                     val fav = vm.isFavorite(vm.playingUrl)
                     IconButton(onClick = { longTick(); vm.toggleFavoriteCurrent() }) { Icon(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "좋아요", tint = if (fav) AlbumAccent.color else on) }

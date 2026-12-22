@@ -233,7 +233,7 @@ fun PlaylistScreen(
                             cached = cached,
                             pinned = pinned,
                             favorite = false,
-                            dimmed = !vm.online && !cached && !pinned,
+                            dimmed = DataGuard.savedOnlyUi && !cached && !pinned,
                             onClick = {
                                 val s0 = picks
                                 if (s0 == null) vm.playIn(pl.id, i) else picks = if (i in s0) s0 - i else s0 + i
@@ -248,6 +248,7 @@ fun PlaylistScreen(
                         )
                     }
                 }
+                if (!isAutoId(pl.id) && pl.tracks.size >= 3 && picks == null && query.isBlank()) item(key = "__fit__") { FitRows(vm, pl) { t -> onTrackMenu(t, SEARCH_PID, -1) } }
             }
             }
                 CompositionLocalProvider(LocalBackdrop provides over) {
@@ -317,6 +318,12 @@ fun PlaylistScreen(
                     }
                     if (pl.url.isNotBlank()) line(Icons.Default.Refresh, "새로고침") { vm.refreshPlaylist(pl.id) }
                     if (vm.duplicateCount(pl.id) > 0) line(Icons.Default.CleaningServices, "중복 곡 정리") { vm.removeDuplicates(pl.id) }
+                    if (!auto && pl.tracks.isNotEmpty()) {
+                        val on = if (pl.id == FAV_ID) vm.autoSaveFav else pl.id in vm.autoSave
+                        line(if (on) Icons.Default.CheckCircle else Icons.Default.CloudDownload, if (on) "새 곡 자동 저장 끄기" else "새 곡 자동 저장") { if (pl.id == FAV_ID) vm.updateAutoSaveFav(!on) else vm.toggleAutoSave(pl.id) }
+                        if (pl.tracks.any(SongMatch::isVideo)) line(Icons.Default.MusicNote, "음원 버전으로 바꾸기") { vm.startSwap(pl.id, false) }
+                        line(Icons.Default.Healing, "사라진 곡 찾기") { vm.startSwap(pl.id, true) }
+                    }
                     // 저장한 곡이 있을 때만
                     if (downloading == null && pl.tracks.any { it.url in vm.pinnedUrls }) line(Icons.Default.DeleteSweep, "저장한 곡 지우기") { vm.removeOffline(pl.id) }
                     if (!auto) {

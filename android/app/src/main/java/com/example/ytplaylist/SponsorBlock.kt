@@ -10,11 +10,17 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object SponsorBlock {
     private val cache = ConcurrentHashMap<String, List<LongRange>>()
+    private var store: android.content.SharedPreferences? = null
+    fun load(p: android.content.SharedPreferences) { store = p }
 
     fun fetch(videoId: String): List<LongRange> {
         cache[videoId]?.let { return it }
+        // 저장한 곡은 데이터 없이도 건너뛸 수 있게 남겨 둔 것부터
+        store?.getString(videoId, null)?.let { v -> return SongPrefs.parseCuts(v).also { cache[videoId] = it } }
+        if (DataGuard.savedOnly) return emptyList()
         val cats = URLEncoder.encode("[\"music_offtopic\"]", "UTF-8")
         val body = Net.get("https://sponsor.ajay.app/api/skipSegments?videoID=$videoId&categories=$cats")
+        if (body != null) store?.let { p -> if (p.all.size > 3000) p.edit().clear().apply() }
         val list = if (body == null) emptyList() else runCatching {
             val arr = JSONArray(body)
             (0 until arr.length()).mapNotNull { i ->
@@ -25,6 +31,7 @@ object SponsorBlock {
             }
         }.getOrDefault(emptyList())
         cache[videoId] = list
+        if (body != null) store?.edit()?.putString(videoId, list.joinToString(",") { "${it.first}-${it.last}" })?.apply()
         return list
     }
 }

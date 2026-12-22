@@ -131,7 +131,7 @@ fun CoverItem(vm: MainViewModel, x: Ytm.Item, modifier: Modifier, onOpen: (Strin
 /** 홈: 플레이리스트가 없어도 바로 들을 수 있는 화면 */
 @Composable
 fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onTrackMenu: (Track) -> Unit, onSettings: () -> Unit) {
-    LaunchedEffect(vm.online) { vm.refreshAutoLists(); vm.loadHome() }
+    LaunchedEffect(vm.online, DataGuard.savedOnlyUi) { vm.refreshAutoLists(); vm.loadHome() }
     val hold: (String) -> Unit = { id -> if (isAutoId(id)) onOpen(id) else onPlaylistMenu(id) }
     // 자주 가는 곳: 좋아요 · 최근 들은 곡 · 내 목록 몇 개
     val quick = vm.playlists.filter { it.id == FAV_ID } + vm.autoLists.filter { it.id == AUTO_RECENT } + vm.playlists.filter { it.id != FAV_ID }.take(5)
@@ -139,8 +139,11 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
         item(key = "head") {
             Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("홈", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                GlassIconButton(Icons.Default.Swipe, "훑어듣기", { MoreUi.shorts = true }, iconSize = 22.dp)
+                Spacer(Modifier.width(10.dp))
                 GlassIconButton(Icons.Default.Settings, "설정", onSettings, iconSize = 21.dp)
             }
+            if (DataGuard.metered && DataGuard.enabled && !DataGuard.offline) Text("데이터라서 저장된 곡만 재생해요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = EDGE))
             Spacer(Modifier.height(14.dp))
         }
         item(key = "quick") { HomeTiles(vm, quick, EDGE, onOpen, hold) }
@@ -166,6 +169,7 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
         if (vm.homeSongs.isEmpty() && vm.homeChart.isEmpty()) item(key = "wait") {
             when {
                 vm.homeBusy -> SkeletonList(Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 10.dp, vertical = 24.dp))
+                DataGuard.metered && DataGuard.enabled && !DataGuard.offline -> EmptyState(Icons.Default.WifiOff, "추천은 와이파이에서 새로 받아요", "데이터에서는 보관함에 저장한 곡을 들을 수 있어요")
                 !vm.online -> EmptyState(Icons.Default.WifiOff, "오프라인이에요", "보관함에서 저장한 곡을 들을 수 있어요")
                 else -> EmptyState(Icons.Default.Refresh, "추천을 불러오지 못했어요", vm.homeWhy.ifBlank { "잠시 뒤에 다시 해 주세요" }, action = { Button(onClick = { vm.loadHome(true) }) { Text("다시 불러오기") } })
             }
@@ -207,14 +211,14 @@ fun RemoteScreen(vm: MainViewModel, id: String, bottomInset: Dp, onBack: () -> U
                         PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { if (artist) vm.playArtist(p, true) else vm.playShelf(p.tracks, id, p.title, p.tracks.indices.random(), shuffle = true) }
                     }
                     val on = if (artist) vm.isFollowing(p.id) else vm.isSaved(p.id)
-                    if (!id.startsWith("mix:")) PillButton(
+                    if (!id.startsWith("mix:") && !id.startsWith("ver:")) PillButton(
                         if (artist) (if (on) Icons.Default.NotificationsActive else Icons.Default.PersonAdd) else if (on) Icons.Default.Check else Icons.Default.Add,
                         if (artist) (if (on) "구독 중" else "구독") else if (on) "담음" else "담기", Modifier.weight(1f).popOn(on, on)
                     ) { val x = Ytm.Item(p.kind, p.id, p.title, if (artist) p.sub else p.artist.ifBlank { p.sub }, p.art); if (artist) vm.toggleFollow(x) else vm.toggleSaved(x) }
                 }
             }
             item(key = "head") {
-                if (id.startsWith("genre:")) Text(p.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = EDGE))
+                if (id.startsWith("genre:") || id.startsWith("ver:")) Text(if (id.startsWith("ver:")) "${p.title}, 다른 버전" else p.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = EDGE))
                 else if (artist) Column {
                     Box(Modifier.fillMaxWidth().height(if (tablet) 340.dp else 320.dp), contentAlignment = Alignment.BottomStart) {
                         // 사진이 아래로 갈수록 배경에 스며들어요
@@ -250,7 +254,7 @@ fun RemoteScreen(vm: MainViewModel, id: String, bottomInset: Dp, onBack: () -> U
             itemsIndexed(p.tracks, key = { i, t -> "$i${t.url}" }) { i, t ->
                 SongLine(vm, t, Modifier.padding(horizontal = EDGE - 6.dp), number = if (p.kind == Ytm.Kind.ALBUM) i + 1 else null, art = p.kind != Ytm.Kind.ALBUM, onMenu = { onTrackMenu(t) }) { if (artist) vm.startRadio(t, quiet = true) else play(i) }
             }
-            if (!artist && p.tracks.isEmpty() && p.shelves.isEmpty()) item(key = "none") { EmptyState(Icons.Default.MusicOff, "들을 수 있는 곡이 없어요", null) }
+            if (!artist && p.tracks.isEmpty() && p.shelves.isEmpty()) item(key = "none") { EmptyState(Icons.Default.MusicOff, if (id.startsWith("ver:")) "다른 버전을 찾지 못했어요" else "들을 수 있는 곡이 없어요", null) }
             p.shelves.forEachIndexed { n, s -> item(key = "s$n" + s.title) { ShelfHead(if (s.title == "동영상") "뮤직비디오" else s.title); CoverShelf(vm, s.items, onOpen, onTrackMenu) } }
             if (artist) {
                 val have = vm.songsBy(p.title)
@@ -268,9 +272,11 @@ fun RemoteScreen(vm: MainViewModel, id: String, bottomInset: Dp, onBack: () -> U
                 GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
                 Spacer(Modifier.weight(1f))
                 if (p != null && p.tracks.isNotEmpty()) Box {
+                    val off = artist && Blocked.hasArtist(p.title)
                     GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menu = true })
                     DropdownMenu(menu, { menu = false }) {
                         if (!artist) DropdownMenuItem({ Text("오프라인에 저장") }, { menu = false; vm.saveOffline(p) }, leadingIcon = { Icon(Icons.Default.Download, null) })
+                        if (artist) DropdownMenuItem({ Text(if (off) "이 가수 다시 듣기" else "이 가수 안 듣기") }, { menu = false; vm.blockArtist(p.title, !off) }, leadingIcon = { Icon(Icons.Default.Block, null) })
                         DropdownMenuItem({ Text("내 플레이리스트로 저장") }, { menu = false; vm.saveTracksAsPlaylist(p.title, p.tracks) }, leadingIcon = { Icon(Icons.Default.LibraryAdd, null) })
                         DropdownMenuItem({ Text("대기열에 모두 추가") }, { menu = false; p.tracks.forEach { vm.addToQueue(it, "yt:$id", quiet = true) }; vm.toast("${p.tracks.size}곡을 대기열에 넣었어요") }, leadingIcon = { Icon(Icons.Default.QueueMusic, null) })
                     }
