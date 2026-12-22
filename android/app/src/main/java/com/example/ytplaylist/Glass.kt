@@ -23,10 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.abs
@@ -40,6 +36,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameMillis
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -204,13 +205,7 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
     val c0 = animateColorAsState(colors.getOrElse(0) { cs.primary }, tween(1800), label = "bg0")
     val c1 = animateColorAsState(colors.getOrElse(1) { cs.secondary }, tween(1800), label = "bg1")
     val c2 = animateColorAsState(colors.getOrElse(2) { cs.primary }, tween(1800), label = "bg2")
-    val drift = rememberInfiniteTransition(label = "drift")
-    val phase = drift.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing)),
-        label = "phase"
-    )
+    val phase = rememberDrift()
     val k = when {
         deep && dark -> 0.95f
         dark -> 0.62f
@@ -277,13 +272,7 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < 0.5f
     val base = if (dark) Color(0xFF050507) else cs.background
-    val drift = rememberInfiniteTransition(label = "artDrift")
-    val phase = drift.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing)),
-        label = "artPhase"
-    )
+    val phase = rememberDrift()
     Box(modifier.fillMaxSize().drawBehind { drawRect(base) }) {
         androidx.compose.animation.AnimatedContent(
             targetState = art,
@@ -392,6 +381,23 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
 private fun DrawScope.glassRim(outline: Outline, dark: Boolean) {
     if (size.width < 2f || size.height < 2f) return
     drawOutline(outline, Color.White.copy(alpha = if (dark) 0.09f else 0.30f), style = Stroke(width = 1.6f * density))
+}
+
+
+/**
+ * 배경이 떠다니는 박자 (9초에 한 바퀴). 흐린 배경이라 1초에 20번이면 충분히 부드럽고,
+ * 배경이 움직일 때마다 그 위의 유리도 전부 다시 그려지므로 매 프레임 돌 때보다 훨씬 가벼워요.
+ */
+@Composable
+private fun rememberDrift(): State<Float> {
+    val v = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillis { v.floatValue = (it % 9_000L) / 9_000f * (2.0 * PI).toFloat() }
+            delay(42)
+        }
+    }
+    return v
 }
 
 

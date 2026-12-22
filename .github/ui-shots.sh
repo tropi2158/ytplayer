@@ -25,6 +25,8 @@ shot 00-onboarding 6
 for _ in 1 2 3 4; do tap 540 2177; sleep 1; done
 BAR=2203
 shot 01-home 3
+perf() { adb shell dumpsys gfxinfo $PKG reset >/dev/null; sleep 6; { echo "== $1"; adb shell dumpsys gfxinfo $PKG | grep -E "Total frames|50th|90th|50th gpu|90th gpu"; } | tee -a shots/perf.txt; }
+perf home
 # 여기서 이미 꺼졌으면 로그만 남기고 바로 끝내요
 if ! adb shell pidof $PKG >/dev/null; then adb logcat -d -b crash > shots/crash.txt; adb logcat -d | grep -E "ActivityManager|DEBUG|libc|AndroidRuntime|HWUI|OpenGLRenderer|skia" | tail -300 > shots/system.txt; exit 1; fi
 tap 968 178; shot 02-home-menu
@@ -42,11 +44,13 @@ adb shell "am start -a android.intent.action.VIEW -d 'playlist://import?n=Test&v
 sleep 10
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 09-mini 4
+perf mini
 tap 735 $BAR; shot 09b-mini-settings
 tap 160 $BAR; sleep 1
 tap 828 750; shot 12-list 3; shot 12b-list-later 8
 adb shell input keyevent BACK; sleep 1
 tap 400 2030; shot 13-player 3; shot 13b-player-later 8
+perf player
 adb shell input keyevent BACK; sleep 2
 # ----- 리퀴드 글래스: 렌즈, 접히는 막대, 메뉴, 시트, 여러 곡 고르기 -----
 hold() { adb shell input motionevent DOWN "$1" "$2"; }

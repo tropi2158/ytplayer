@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -287,9 +286,8 @@ half4 main(float2 fc) {
         col = pick(base + d);
     }
 
-    // 뒤 화면의 평균 밝기에 맞춰 스스로 짙어지기
-    float bg = (lumaOf(pick(uPad + hs)) + lumaOf(pick(uPad + hs + float2(hs.x * 0.6, 0.0)))
-        + lumaOf(pick(uPad + hs - float2(hs.x * 0.6, 0.0)))) / 3.0;
+    // 뒤가 밝은(라이트에서는 어두운) 곳일수록 스스로 짙어져 글자가 읽히게. 이미 읽은 색만 써서 공짜예요
+    float bg = lumaOf(col);
     float need = mix(1.0 - smoothstep(0.2, 0.6, bg), smoothstep(0.35, 0.85, bg), uDark);
     float ta = clamp(uTint.a + uAdapt * need, 0.0, 0.92);
 
@@ -482,7 +480,7 @@ fun Modifier.gelShape(gel: Gel, grow: Dp = 7.dp): Modifier = graphicsLayer {
 fun Modifier.glassShadow(shape: Shape, radius: Dp, alpha: Float, visible: () -> Float = { 1f }): Modifier = drawBehind {
     val v = visible().coerceIn(0f, 1f)
     if (v <= 0.01f || size.width < 1f || radius.value <= 0f) return@drawBehind
-    val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) }
+    val outline = shape.createOutline(size, layoutDirection, this)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.Black.copy(alpha = alpha * v).toArgb()
         maskFilter = BlurMaskFilter(radius.toPx() * 0.6f, BlurMaskFilter.Blur.NORMAL)
@@ -490,7 +488,12 @@ fun Modifier.glassShadow(shape: Shape, radius: Dp, alpha: Float, visible: () -> 
     drawIntoCanvas { c ->
         c.save()
         c.translate(0f, radius.toPx() * 0.22f)
-        c.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+        // 둥근 사각형으로 그리면 GPU가 흐림을 식으로 바로 계산해요 (경로로 그리면 매번 CPU가 그려서 느려요)
+        val n = c.nativeCanvas
+        when (outline) {
+            is Outline.Rounded -> outline.roundRect.let { n.drawRoundRect(it.left, it.top, it.right, it.bottom, it.topLeftCornerRadius.x, it.topLeftCornerRadius.x, paint) }
+            else -> outline.bounds.let { n.drawRect(it.left, it.top, it.right, it.bottom, paint) }
+        }
         c.restore()
     }
 }
