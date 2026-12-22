@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
@@ -375,7 +376,7 @@ object GlassSpecs {
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
     fun lens(dark: Boolean) = GlassSpec(
         blur = 0.dp, bevel = 12.dp, bend = 16.dp, tint = Color.White.copy(alpha = if (dark) 0.04f else 0.10f),
-        dispersion = 0.22f, adapt = 0f, saturation = 1.15f, highlight = 0.7f, zoom = 1.12f, shadow = 12.dp, shadowAlpha = 0.24f
+        dispersion = 0.22f, adapt = 0f, saturation = 1.15f, highlight = 0.7f, zoom = 1f, shadow = 12.dp, shadowAlpha = 0.24f
     )
 }
 
@@ -540,7 +541,7 @@ fun Modifier.liquidGlass(
 
     if (!usable || !liquidSupported || Build.VERSION.SDK_INT < 33) {
         // 셰이더가 없으면: 찍어 둔 화면이 있을 땐 확대해서 흐리게, 아니면 불투명에 가까운 판
-        return this.onGloballyPositioned { pos.value = it.positionOnScreen() }.drawBehind {
+        return this.onGloballyPositioned { pos.value = it.unscaledOnScreen() }.drawBehind {
             val v = visible().coerceIn(0f, 1f)
             if (v <= 0.01f || size.width < 1f) return@drawBehind
             val outline = shape.createOutline(size, layoutDirection, this)
@@ -557,7 +558,7 @@ fun Modifier.liquidGlass(
     val layer = inner?.layer ?: own
     val fx = remember { LiquidFx() }
     return this
-        .onGloballyPositioned { pos.value = it.positionOnScreen() }
+        .onGloballyPositioned { pos.value = it.unscaledOnScreen() }
         .drawBehind {
             val box = area?.invoke(size) ?: Rect(Offset.Zero, size)
             val w = box.width
@@ -612,6 +613,12 @@ fun Modifier.liquidGlass(
                 clipPath(Path().apply { addOutline(outline) }) { translate(-pad, -pad) { drawLayer(layer) } }
             } else translate(box.left - pad, box.top - pad) { drawLayer(layer) }
         }
+}
+
+/** 부풀거나 늘어난 유리도 풍경이 밀리지 않게, 가운데를 기준으로 잰 원래 크기의 왼쪽 위 */
+private fun LayoutCoordinates.unscaledOnScreen(): Offset {
+    val half = Offset(size.width / 2f, size.height / 2f)
+    return localToScreen(half) - half
 }
 
 internal fun DrawScope.drawBackdrop(b: Backdrop, at: Offset) {
