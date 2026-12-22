@@ -209,6 +209,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast("시작 지점을 지웠어요")
     }
 
+    // ================= 조건 목록 =================
+    var rules by mutableStateOf(SmartRule.load(prefs))
+        private set
+
+    fun saveRule(r: SmartRule) {
+        val n = r.copy(id = r.id.ifEmpty { Store.newId() }, name = r.name.trim().ifBlank { "조건 목록" })
+        rules = if (rules.any { it.id == n.id }) rules.map { if (it.id == n.id) n else it } else rules + n
+        SmartRule.save(prefs, rules)
+        refreshAutoLists()
+    }
+
+    fun deleteRule(id: String) {
+        rules = rules.filterNot { it.id == id }
+        SmartRule.save(prefs, rules)
+        refreshAutoLists()
+    }
+
+    fun countRule(r: SmartRule): Int {
+        val all = playlists.flatMap { it.tracks }.distinctBy { it.url }
+        return r.pick(all, statsSnapshot().tracks.associateBy { it.url }, favUrls, System.currentTimeMillis()).size
+    }
+
+    // ================= 신곡 알림 =================
+    var releaseAlert by mutableStateOf(prefs.getBoolean("release_alert", true))
+        private set
+    fun updateReleaseAlert(v: Boolean) { releaseAlert = v; putBool("release_alert", v); NewReleases.schedule(getApplication(), v) }
+
+    /** 홈에서 끌어서 순서 바꾸기: id를 target 자리로. '좋아요'는 늘 맨 앞 */
+    fun movePlaylist(id: String, target: String) {
+        if (id == target || id == FAV_ID || target == FAV_ID) return
+        val l = playlists.toMutableList()
+        val from = l.indexOfFirst { it.id == id }
+        val to = l.indexOfFirst { it.id == target }
+        if (from < 0 || to < 0) return
+        l.add(to, l.removeAt(from))
+        updatePlaylists(l)
+    }
+
     // ================= 자동 플레이리스트 =================
     fun refreshAutoLists() {
         viewModelScope.launch {
@@ -224,7 +262,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val fresh = lib.filter { now - SongPrefs.addedTime(it.url) < 14L * 86_400_000L }
                 .sortedByDescending { SongPrefs.addedTime(it.url) }.take(50)
             val lately = recent.map { it.track }.distinctBy { it.url }
-            autoLists = listOfNotNull(
+            val favs = playlists.firstOrNull { it.id == FAV_ID }?.tracks.orEmpty()
+            val all = (lib + favs).distinctBy { it.url }
+            val favSet = favs.map { it.url }.toSet()
+            val byUrl = all.associateBy { it.url }
+            val memory = withContext(Dispatchers.IO) { memoryOf(now) }?.let { (n, urls) ->
+                Playlist(AUTO_MEMORY, n, "", urls.mapNotNull { u -> byUrl[u] ?: statByUrl[u]?.let(::trackOf) })
+            }?.takeIf { it.tracks.size >= 3 }
+            val rel = NewReleases.load(prefs)
+            val ruled = rules.map { r -> Playlist(AUTO_RULE + r.id, r.name.ifBlank { "조건 목록" }, "", r.pick(all, statByUrl, favSet, now)) }
+            autoLists = ruled + listOfNotNull(
+                Playlist(AUTO_RELEASE, "새로 나온 노래", "", rel).takeIf { rel.isNotEmpty() },
+                memory,
                 Playlist(AUTO_RECENT, "최근 들은 곡", "", lately).takeIf { lately.size >= 3 },
                 Playlist(AUTO_TOP, "많이 들은 곡", "", top).takeIf { top.size >= 3 },
                 Playlist(AUTO_NEW, "새로 들어온 곡", "", fresh).takeIf { fresh.isNotEmpty() },
@@ -469,9 +518,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 최근 찾은 말 (찾기 탭에 칩으로) */
     var recentQueries by mutableStateOf((prefs.getString("recent_q", "") ?: "").split("\n").filter { it.isNotBlank() })
     fun clearQueries() { recentQueries = emptyList(); prefs.edit().remove("recent_q").apply() }
-    fun clearSearch() { searchResults = emptyList(); searchError = null; lastQuery = "" }
+    fun clearSearch() { lyricHits = emptyList(); searchResults = emptyList(); searchError = null; lastQuery = "" }
+
+    /** 가사 한 줄로 찾기: 들어 본 곡의 저장된 가사 → 유튜브 */
+    var lyricHits by mutableStateOf<List<Track>>(emptyList())
+        private set
+
+    fun searchByLyric(line: String) {
+        search("$line 가사")
+        viewModelScope.launch {
+            lyricHits = withContext(Dispatchers.IO) {
+                val ids = Lyrics.find(line)
+                if (ids.isEmpty()) emptyList() else (playlists.flatMap { it.tracks } + Stats.snapshot(prefs).tracks.map { Track(it.url, it.title, it.artist, it.thumb, 0L) })
+                    .distinctBy { it.url }.filter { videoIdOf(it.url) in ids }.take(10)
+            }
+        }
+    }
 
     fun search(q: String) {
+        lyricHits = emptyList()
         val query = q.trim()
         if (query.isEmpty()) return
         lastQuery = query

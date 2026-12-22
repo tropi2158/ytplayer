@@ -10,5 +10,7 @@ class YtApp : Application() {
         super.onCreate()
         NewPipe.init(NewPipeDownloader(), Localization("ko", "KR"), ContentCountry("KR"))
         AudioFx.load(this)
+        Lyrics.dir = java.io.File(filesDir, "lyrics")
+        NewReleases.schedule(this, getSharedPreferences("yt", MODE_PRIVATE).getBoolean("release_alert", true))
     }
 }

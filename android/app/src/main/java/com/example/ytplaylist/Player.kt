@@ -178,7 +178,7 @@ private fun PlayerPanel(
             },
             label = "artOrLyrics"
         ) { lyricsOn ->
-            if (lyricsOn) LyricsView(vm, Modifier.fillMaxSize()) else ArtPager(vm, Modifier.fillMaxSize(), wide)
+            if (lyricsOn) LyricsView(vm, Modifier.fillMaxSize()) else if (MoreUi.video) VideoPane(vm, Modifier.fillMaxSize()) else ArtPager(vm, Modifier.fillMaxSize(), wide)
         }
 
     }
@@ -999,6 +999,7 @@ private fun PlayerMoreSheet(
                 MoreTile(Icons.Default.StickyNote2, if (SongPrefs.notes.containsKey(vm.playingUrl)) "메모 보기" else "메모", go {
                     ListUi.noteFor = Track(vm.playingUrl, vm.nowTitle, vm.nowArtist, vm.nowArt, vm.durationMs / 1000)
                 })
+                MoreTile(Icons.Default.Movie, if (MoreUi.video) "커버로 보기" else "뮤직비디오 보기", go { MoreUi.video = !MoreUi.video })
                 MoreTile(Icons.Default.OndemandVideo, "유튜브에서 보기", go(onYoutube))
             }
             MoreGroup("소리") {

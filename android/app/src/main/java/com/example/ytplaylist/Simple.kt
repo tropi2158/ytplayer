@@ -22,6 +22,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -132,13 +136,21 @@ fun HomeScreen(
     var tag by rememberSaveable { mutableStateOf("") }
     val tags = vm.tags
     LaunchedEffect(tags) { if (tag.isNotEmpty() && tag !in tags) tag = "" }
+    // 자동 목록을 길게 누르면: 조건 목록은 고치기, 나머지는 열기
+    val hold: (String) -> Unit = { id ->
+        when {
+            id.startsWith(AUTO_RULE) -> MoreUi.rule = vm.rules.firstOrNull { AUTO_RULE + it.id == id }
+            isAutoId(id) -> onOpen(id)
+            else -> onPlaylistMenu(id)
+        }
+    }
     val lists = if (tag.isEmpty()) vm.playlists else vm.playlists.filter { it.tag == tag }
     val row: @Composable (Playlist, Modifier) -> Unit = { p, m ->
         val down = PinnedDownloader.progress[p.id]
         PlainRow(
             p.shownName(), if (down != null) "저장 중 ${down.first}/${down.second}" else "${p.tracks.size}곡", m,
             on = selected == p.id, live = if (vm.playingPid == p.id) vm.isPlaying else null,
-            onClick = { onOpen(p.id) }, onLongClick = { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
+            onClick = { onOpen(p.id) }, onLongClick = { hold(p.id) }
         ) { PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).size(60.dp), 12.dp) }
     }
     val pane = onSearch != null // 태블릿 왼쪽 목록
@@ -151,6 +163,7 @@ fun HomeScreen(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
                     if (pane) DropdownMenuItem(text = { Text("새 플레이리스트") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = item(onAdd))
+                    DropdownMenuItem(text = { Text("조건 목록 만들기") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = item { MoreUi.rule = SmartRule() })
                     DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
                     if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
                     tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
@@ -179,8 +192,9 @@ fun HomeScreen(
         return
     }
     // 폰: 큰 커버 두 줄. 커버를 누르면 열리고, 커버 위 유리 버튼을 누르면 바로 재생
+    val drag = remember { GridDrag() }
     val card: @Composable (Playlist, Modifier) -> Unit = { p, m ->
-        CoverCard(vm, p, m, s, a, { onOpen(p.id) }) { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
+        CoverCard(vm, p, m, s, a, { onOpen(p.id) }) { if (tag.isEmpty() && !isAutoId(p.id)) drag.begin(p.id) else hold(p.id) }
     }
     val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
     // 줄 전체를 쓰는 칸은 그리드 여백을 되돌려서 다른 화면과 같은 위치에 맞춰요
@@ -191,17 +205,83 @@ fun HomeScreen(
     }
     val pad = pagePad(bottomInset)
     LazyVerticalGrid(
-        GridCells.Adaptive(150.dp), Modifier.fillMaxSize().fadeUnderStatusBar(),
+        GridCells.Adaptive(150.dp),
+        Modifier.fillMaxSize().fadeUnderStatusBar().onGloballyPositioned { drag.grid = it }.pointerInput(Unit) {
+            // 길게 눌러 집은 뒤: 끌면 옮기기, 그대로 떼면 메뉴
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                drag.at = down.position
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    drag.at = c.position
+                    val id = drag.id
+                    if (id != null) {
+                        if (!drag.moved && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) drag.moved = true
+                        if (drag.moved) drag.over()?.let { t -> vm.movePlaylist(id, t) }
+                        c.consume()
+                    }
+                    if (!c.pressed) {
+                        if (id != null && !drag.moved) hold(id)
+                        break
+                    }
+                }
+                drag.id = null
+            }
+        },
         contentPadding = PaddingValues(start = SIDE, end = SIDE, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "head", span = full) { Column(bleed) { head() } }
-        gridItems(lists, key = { it.id }) { p -> card(p, Modifier.animateItem()) }
+        gridItems(lists, key = { it.id }) { p ->
+            val held = drag.id == p.id
+            card(
+                p, (if (held) Modifier.zIndex(1f) else Modifier.animateItem())
+                    .onGloballyPositioned { drag.spots[p.id] = it }
+                    .graphicsLayer {
+                        if (held) {
+                            val o = drag.shift(p.id)
+                            translationX = o.x; translationY = o.y; scaleX = 1.05f; scaleY = 1.05f; alpha = 0.94f
+                        }
+                    }
+            )
+        }
         if (!vm.hasUserPlaylists) item(key = "none", span = full) { none() }
         if (tag.isEmpty() && vm.autoLists.isNotEmpty()) {
             item(key = "autoT", span = full) { Box(bleed) { Caption("자동으로 모은 목록") } }
             gridItems(vm.autoLists, key = { it.id }) { p -> card(p, Modifier.animateItem()) }
         }
+    }
+}
+
+/** 홈 커버를 끌어 옮기는 동안의 상태 */
+private class GridDrag {
+    var id by mutableStateOf<String?>(null)
+    var at by mutableStateOf(Offset.Zero)
+    var moved = false
+    var grid: androidx.compose.ui.layout.LayoutCoordinates? = null
+    val spots = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+    private var grab = Offset.Zero
+    private var lastSwap = 0L
+
+    private fun spot(id: String): Offset? {
+        val g = grid?.takeIf { it.isAttached } ?: return null
+        return spots[id]?.takeIf { it.isAttached }?.let { g.localPositionOf(it, Offset.Zero) }
+    }
+
+    fun begin(p: String) { moved = false; grab = at - (spot(p) ?: return); id = p }
+
+    /** 손가락을 따라가도록 원래 자리에서 옮길 거리 */
+    fun shift(p: String): Offset = if (!moved) Offset.Zero else spot(p)?.let { at - grab - it } ?: Offset.Zero
+
+    /** 손가락 밑의 다른 목록 (자리가 바뀌는 동안 왔다 갔다 하지 않게 잠깐 쉬어요) */
+    fun over(): String? {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastSwap < 260) return null
+        val t = spots.entries.firstOrNull { (k, c) ->
+            k != id && c.isAttached && spot(k)?.let { o -> androidx.compose.ui.geometry.Rect(o, Size(c.size.width.toFloat(), c.size.height.toFloat())).contains(at) } == true
+        }?.key ?: return null
+        lastSwap = now
+        return t
     }
 }
 
@@ -245,6 +325,12 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
     }
     val feats = remember(text) { Features.match(text, 3) }
     val results = vm.searchResults
+    // 내 목록과 유튜브를 한 번에: 내 곡은 쓰는 동안 바로 떠요
+    val mine = remember(text, vm.playlists) {
+        val q = text.trim()
+        if (q.isEmpty()) emptyList() else vm.playlists.flatMap { p -> p.tracks.map { p.id to it } }.distinctBy { it.second.url }
+            .filter { (_, t) -> t.title.contains(q, true) || t.artist.contains(q, true) }.take(6)
+    }
     val showing = text.isNotEmpty() && (vm.searching || vm.searchError != null || results.isNotEmpty())
     val thumb: @Composable (Track) -> Unit = { t ->
         AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
@@ -262,10 +348,30 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(text) }),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE)
                 )
+                if (text.trim().length >= 6 && text.trim().contains(' ') && extractUrl(text) == null) Row(
+                    Modifier.fillMaxWidth().clickable { keyboard?.hide(); vm.searchByLyric(text.trim()) }.padding(horizontal = SIDE, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Lyrics, null, Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("이 문장을 가사로 찾기", fontWeight = FontWeight.SemiBold)
+                }
                 feats.forEach { f -> Box(Modifier.padding(horizontal = SIDE)) { FeatureRow(f, { FeatureNav.open(f.open) }) } }
             }
         }
+        if (mine.isNotEmpty()) {
+            item(key = "mineT") { Caption("내 목록에서") }
+            items(mine, key = { "m" + it.second.url }) { (pid, t) ->
+                PlainRow(t.shownTitle, t.shownArtist, live = if (t.url == vm.playingUrl) vm.isPlaying else null, onClick = { vm.playTrackIn(pid, t.url) }, onLongClick = { onTrackMenu(t, pid, -1) }) { thumb(t) }
+            }
+        }
+        if (vm.lyricHits.isNotEmpty()) {
+            item(key = "lyT") { Caption("이 가사가 들어간 내 곡") }
+            items(vm.lyricHits, key = { "l" + it.url }) { t ->
+                PlainRow(t.shownTitle, t.shownArtist, onClick = { vm.playList(vm.lyricHits, SEARCH_PID, vm.lyricHits.indexOf(t).coerceAtLeast(0)) }, onLongClick = { onTrackMenu(t, SEARCH_PID, -1) }) { thumb(t) }
+            }
+        }
         if (showing) {
+            if (mine.isNotEmpty() || vm.lyricHits.isNotEmpty()) item(key = "ytT") { Caption("유튜브에서") }
             when {
                 vm.searching -> item(key = "wait") { SkeletonList(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
                 vm.searchError != null -> item(key = "err") { EmptyState(Icons.Default.SearchOff, "검색하지 못했어요", vm.searchError) }

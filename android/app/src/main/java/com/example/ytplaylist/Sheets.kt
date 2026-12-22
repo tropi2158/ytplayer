@@ -332,6 +332,7 @@ fun EqualizerSheet(onDismiss: () -> Unit) {
                 Text("이퀄라이저", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Switch(checked = AudioFx.fxOn, onCheckedChange = { AudioFx.updateOn(it) })
             }
+            SwitchRow("기기마다 따로 기억", "지금 기기: ${AudioFx.device} · 이어폰과 스피커를 바꾸면 그 설정으로 돌아와요", AudioFx.perDevice) { AudioFx.updatePerDevice(it) }
             if (!AudioFx.available) {
                 Text(
                     "곡을 재생하면 사용할 수 있어요. 일부 기기는 지원하지 않아요",
@@ -578,6 +579,7 @@ fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, on
                 )
             }
             SettingsGroup("셔플·추천", Icons.Default.Shuffle, "건너뛴 곡 기억 · 분위기 섞기 · 새 곡 확인", initiallyOpen = false) {
+                SwitchRow("신곡 알림", "자주 듣는 가수가 새 노래를 올리면 알려줘요 (하루 두 번 확인)", vm.releaseAlert, vm::updateReleaseAlert)
                 SwitchRow(
                     "건너뛴 곡 기억",
                     "자주 넘기는 곡은 셔플에서 덜 나오고, 끝까지 듣는 곡은 더 자주 나와요",

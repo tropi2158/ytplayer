@@ -34,6 +34,7 @@ object AudioFx {
         val p = ctx.applicationContext.getSharedPreferences("yt", Context.MODE_PRIVATE)
         prefs = p
         fxOn = p.getBoolean("fx_enabled", false)
+        perDevice = p.getBoolean("fx_per_device", true)
         bass = p.getInt("fx_bass", 0)
         boost = p.getInt("fx_boost", 0)
         savedLevels = (p.getString("fx_levels", "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
@@ -99,14 +100,54 @@ object AudioFx {
         } catch (e: Throwable) {}
     }
 
+    // ---------------- 기기별 소리 설정 ----------------
+    var perDevice by mutableStateOf(true)
+        private set
+    /** 지금 소리가 나가는 기기 이름 (화면에 보여줘요) */
+    var device by mutableStateOf("스피커")
+        private set
+    private var deviceKey = ""
+
+    fun updatePerDevice(v: Boolean) { perDevice = v; prefs?.edit()?.putBoolean("fx_per_device", v)?.apply(); if (v) saveDevice() }
+
+    private fun saveDevice() {
+        if (!perDevice || deviceKey.isEmpty()) return
+        val l = if (levels.isNotEmpty()) levels.toList() else savedLevels
+        prefs?.edit()?.putString("fx_dev_$deviceKey", "$fxOn;$bass;$boost;${l.joinToString(",")}")?.apply()
+    }
+
+    /** 이어폰·스피커가 바뀌면 그 기기에서 쓰던 설정으로 */
+    fun onDevicesChanged(ctx: Context) {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return
+        val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+        fun of(vararg t: Int) = outs.firstOrNull { it.type in t }
+        val bt = of(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */)
+        val wired = of(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+        val name = when { bt != null -> bt.productName?.toString()?.ifBlank { null } ?: "블루투스"; wired != null -> "유선 이어폰"; else -> "스피커" }
+        val key = when { bt != null -> "bt_$name"; wired != null -> "wired"; else -> "speaker" }
+        if (key == deviceKey) return
+        if (deviceKey.isNotEmpty()) saveDevice()
+        deviceKey = key
+        device = name
+        if (!perDevice) return
+        val v = prefs?.getString("fx_dev_$key", null)?.split(";") ?: return
+        if (v.size < 4) return
+        fxOn = v[0] == "true"; bass = v[1].toIntOrNull() ?: 0; boost = v[2].toIntOrNull() ?: 0
+        savedLevels = v[3].split(",").mapNotNull { it.toIntOrNull() }
+        savedLevels.forEachIndexed { i, x -> if (i in levels.indices) levels[i] = x }
+        save()
+        applyAll()
+    }
+
     private fun save() {
-        savedLevels = levels.toList()
+        savedLevels = levels.toList().ifEmpty { savedLevels }
         prefs?.edit()
             ?.putBoolean("fx_enabled", fxOn)
             ?.putInt("fx_bass", bass)
             ?.putInt("fx_boost", boost)
-            ?.putString("fx_levels", levels.joinToString(","))
+            ?.putString("fx_levels", savedLevels.joinToString(","))
             ?.apply()
+        saveDevice()
     }
 
     fun updateOn(v: Boolean) { fxOn = v; save(); applyAll() }

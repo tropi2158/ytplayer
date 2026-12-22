@@ -61,7 +61,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.IOException
@@ -105,9 +107,9 @@ object PlaybackEvents {
     val favChangedByUi = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 }
 
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
     private var exo: ExoPlayer? = null
     private var errorStreak = 0
     private val resolver by lazy { YtResolver { prefs.getBoolean("low_quality", false) && isMetered() } }
@@ -191,7 +193,10 @@ class PlaybackService : MediaSessionService() {
 
     /** 이어폰/블루투스가 연결되면 자동 재생 */
     private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = AudioFx.onDevicesChanged(this@PlaybackService)
+
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            AudioFx.onDevicesChanged(this@PlaybackService)
             if (!deviceReady) {
                 deviceReady = true // 등록 직전에 이미 연결돼 있던 기기는 무시
                 return
@@ -223,12 +228,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** 앱이 꺼져 있을 때 알림/위젯/블루투스에서 '재생'을 누르면 마지막 곡부터 이어서 */
-    private val sessionCallback = object : MediaSession.Callback {
+    private val sessionCallback = object : MediaLibrarySession.Callback {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
-            val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(favCommand).build()
+            val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(favCommand).build()
             return MediaSession.ConnectionResult.accept(cmds, MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
         }
 
@@ -243,6 +248,54 @@ class PlaybackService : MediaSessionService() {
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        }
+
+        // ----- 안드로이드 오토: 플레이리스트 → 곡 -----
+        private fun folder(id: String, name: String, art: String?, playlist: Boolean) = androidx.media3.common.MediaItem.Builder().setMediaId(id).setMediaMetadata(
+            MediaMetadata.Builder().setTitle(name).setIsBrowsable(true).setIsPlayable(false)
+                .setMediaType(if (playlist) MediaMetadata.MEDIA_TYPE_PLAYLIST else MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                .setArtworkUri(art?.let { Uri.parse(it) }).build()
+        ).build()
+
+        private fun song(t: Track, pid: String) = t.toMediaItem(pid).let { m ->
+            m.buildUpon().setMediaMetadata(m.mediaMetadata.buildUpon().setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
+        }
+
+        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?) =
+            Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Playlist", null, false), params))
+
+        override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<androidx.media3.common.MediaItem>> {
+            val pid = pidOf(mediaId)
+            val t = Store.load(prefs).firstOrNull { it.id == pid }?.tracks?.firstOrNull { it.url == urlOf(mediaId) }
+            return Futures.immediateFuture(if (t != null) LibraryResult.ofItem(song(t, pid), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<androidx.media3.common.MediaItem>>> {
+            val lists = Store.load(prefs)
+            val all = if (parentId == "root") lists.filter { it.tracks.isNotEmpty() }.map { folder(it.id, it.shownName(), it.tracks.first().thumb, true) }
+            else lists.firstOrNull { it.id == parentId }?.let { p -> p.tracks.map { song(it, p.id) } }.orEmpty()
+            val part = all.drop((page.toLong() * pageSize).coerceIn(0, all.size.toLong()).toInt()).take(pageSize)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(part), params))
+        }
+
+        /** 차에서 곡 하나를 고르면 그 플레이리스트 전체를 이어서 재생해요. 앱에서 보낸 목록은 그대로 */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<androidx.media3.common.MediaItem>, startIndex: Int, startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val one = mediaItems.singleOrNull()
+            if (one != null && one.localConfiguration == null) {
+                val lists = Store.load(prefs)
+                val said = one.requestMetadata.searchQuery
+                val pl = if (said != null) lists.firstOrNull { it.shownName().contains(said, true) } ?: lists.firstOrNull { p -> p.tracks.any { it.title.contains(said, true) || it.artist.contains(said, true) } }
+                else lists.firstOrNull { it.id == pidOf(one.mediaId) }
+                if (pl != null && pl.tracks.isNotEmpty()) {
+                    val i = if (said != null) pl.tracks.indexOfFirst { it.title.contains(said, true) || it.artist.contains(said, true) } else pl.tracks.indexOfFirst { it.url == urlOf(one.mediaId) }
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(pl.tracks.map { it.toMediaItem(pl.id) }, i.coerceAtLeast(0), 0L))
+                }
+            }
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
 
         override fun onPlaybackResumption(
@@ -465,8 +518,7 @@ class PlaybackService : MediaSessionService() {
         SoundFx.attach(player.audioSessionId)
         handler.post(extraTick)
 
-        session = MediaSession.Builder(this, player)
-            .setCallback(sessionCallback)
+        session = MediaLibrarySession.Builder(this, player, sessionCallback)
             .build()
 
         runCatching { getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(deviceCallback, handler) }
@@ -904,7 +956,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player

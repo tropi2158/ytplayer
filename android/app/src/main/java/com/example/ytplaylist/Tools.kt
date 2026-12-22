@@ -60,6 +60,7 @@ import java.util.Locale
 enum class Tool(val label: String, val desc: String) {
     FOCUS("집중 모드", "뽀모도로 타이머 + 배경 소리"),
     STANDBY("스탠바이 화면", "큰 시계와 앨범 아트"),
+    DRIVE("운전 모드", "큰 버튼 세 개만 보여요"),
     RECAP("나만의 결산", "많이 들은 곡·가수·시간"),
     CALENDAR("청취 달력", "날마다 얼마나 들었는지"),
     COLORS("색으로 둘러보기", "앨범 색깔별로 골라 듣기"),
@@ -71,6 +72,7 @@ enum class Tool(val label: String, val desc: String) {
 private fun toolIcon(t: Tool) = when (t) {
     Tool.FOCUS -> Icons.Default.Timer
     Tool.STANDBY -> Icons.Default.Bedtime
+    Tool.DRIVE -> Icons.Default.DirectionsCar
     Tool.RECAP -> Icons.Default.AutoAwesome
     Tool.CALENDAR -> Icons.Default.CalendarMonth
     Tool.COLORS -> Icons.Default.Palette
@@ -86,7 +88,7 @@ fun ToolsPage(bottomInset: androidx.compose.ui.unit.Dp, onBack: () -> Unit, onPi
     TabPage("도구 모음", bottomInset, onBack) {
         // 듣기 / 기록 / 관리로 나눠 담아요
         listOf(
-            "듣기" to listOf(Tool.FOCUS, Tool.STANDBY, Tool.COLORS, Tool.QUIZ),
+            "듣기" to listOf(Tool.FOCUS, Tool.DRIVE, Tool.STANDBY, Tool.COLORS, Tool.QUIZ),
             "기록" to listOf(Tool.RECAP, Tool.CALENDAR),
             "관리" to listOf(Tool.STORAGE, Tool.SYNC)
         ).forEach { (title, tools) ->

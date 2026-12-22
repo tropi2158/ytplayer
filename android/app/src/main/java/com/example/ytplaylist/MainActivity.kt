@@ -174,7 +174,6 @@ fun PlayerScreen(vm: MainViewModel) {
                     expand.value > (if (rest[0] == 1f) 0.8f else 0.2f) -> 1f
                     else -> 0f
                 }
-                android.util.Log.d("PlaylistPanel", "settle v=$v at=${expand.value} rest=${rest[0]} -> $target")
                 expand.animateTo(target, panelSpring, initialVelocity = -v / heightPx)
             }
         }
@@ -205,6 +204,8 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "tools" -> { goTab(AppTab.SETTINGS); sub = "tools" }
                 r == "standby" -> standby = true
                 r == "search" -> goTab(AppTab.SEARCH)
+                r == "home" -> goTab(AppTab.HOME)
+                r == "rule" -> MoreUi.rule = SmartRule()
                 r == "add" -> showAdd = true
                 r == "features" -> showFeatures = true
                 r.startsWith("tool:") -> runCatching { Tool.valueOf(r.removePrefix("tool:")) }.getOrNull()?.let { tool = it }
@@ -432,6 +433,11 @@ fun PlayerScreen(vm: MainViewModel) {
             delay(5000L)
         }
     }
+    MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }
+    if (tool == Tool.DRIVE) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { tool = null },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) { DriveScreen(vm) { tool = null } }
     if (standby) {
         androidx.activity.compose.BackHandler { standby = false }
         androidx.compose.ui.window.Dialog(

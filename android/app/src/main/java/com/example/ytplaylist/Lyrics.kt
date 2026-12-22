@@ -20,6 +20,24 @@ sealed interface LyricsState {
 object Lyrics {
     private val cache = ConcurrentHashMap<String, LyricsState>()
 
+    /** 한 번 찾은 가사는 글자만 저장해 둬요 (가사로 곡 찾기) */
+    @Volatile var dir: java.io.File? = null
+
+    private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun keep(url: String, st: LyricsState) {
+        val text = when (st) { is LyricsState.Synced -> st.lines.joinToString("\n") { it.text }; is LyricsState.Plain -> st.text; else -> return }
+        val id = videoIdOf(url) ?: return
+        runCatching { dir?.let { d -> d.mkdirs(); java.io.File(d, id).writeText(text) } }
+    }
+
+    /** 이 말이 가사에 들어간 곡의 영상 id들 */
+    fun find(line: String): Set<String> {
+        val q = squash(line)
+        if (q.length < 3) return emptySet()
+        return dir?.listFiles()?.filter { f -> runCatching { squash(f.readText()).contains(q) }.getOrDefault(false) }?.map { it.name }?.toSet() ?: emptySet()
+    }
+
     private val noise = Regex(
         "(?i)\\b(official|music video|m/?v|lyrics?|lyric video|audio|visualizer|performance video|4k|hd|hq|special clip|teaser)\\b"
     )
@@ -91,6 +109,7 @@ object Lyrics {
             break
         }
         cache[url] = result
+        keep(url, result)
         return result
     }
 }

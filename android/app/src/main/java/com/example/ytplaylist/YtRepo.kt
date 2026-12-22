@@ -167,6 +167,23 @@ object YtRepo {
             }
     }
 
+    /** 가수(채널) 이름 → 채널 id. 이름이 똑같은 채널만 */
+    fun channelIdOf(name: String): String? {
+        val svc = ServiceList.YouTube
+        val info = SearchInfo.getInfo(svc, svc.searchQHFactory.fromQuery(name, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), ""))
+        return info.relatedItems.filterIsInstance<StreamInfoItem>().firstOrNull { it.uploaderName == name }
+            ?.uploaderUrl?.let { Regex("/channel/(UC[\\w-]+)").find(it)?.groupValues?.get(1) }
+    }
+
+    /** 뮤직비디오용 영상 주소 (소리 없음, 720p 이하) */
+    fun resolveVideoUrl(videoUrl: String): String? {
+        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        fun h(r: String?) = r?.substringBefore('p')?.toIntOrNull() ?: 0
+        return (info.videoOnlyStreams + info.videoStreams)
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && h(it.getResolution()) in 1..720 }
+            .sortedWith(compareBy({ it.format != MediaFormat.MPEG_4 }, { -h(it.getResolution()) })).firstOrNull()?.content
+    }
+
     /** 영상 URL -> 재생 가능한 오디오 스트림 URL (몇 시간 뒤 만료됨). */
     fun resolveAudioUrl(videoUrl: String, low: Boolean = false): String {
         val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
