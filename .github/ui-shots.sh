@@ -57,11 +57,11 @@ adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PK
 shot 03-list-mini 9
 [ "${1:-}" = perf ] && finish
 drag 540 1500 540 1150 700; shot 04-list-cover-under 4
+tap 981 195; shot 04d-menu 3; adb shell input keyevent 4; sleep 2
 tap 115 $BAR; sleep 2; shot 04b-unfolded 1
 # 접히는 도중(유리가 이어지는 모습): 애니메이션을 늦춰서 찍어요
-adb shell settings put global animator_duration_scale 10; sleep 1; drag 540 1500 540 1150 700; for i in 1 2 3 4; do adb exec-out screencap -p > shots/04c-fold-$i.png; done
-adb shell settings put global animator_duration_scale 1; sleep 2; tap 115 $BAR; sleep 2
-tap 1000 640; shot 04d-menu 3; adb shell input keyevent 4; sleep 1
+adb shell settings put global animator_duration_scale 30; sleep 1; drag 540 1500 540 1150 700; for i in 1 2 3 4; do adb exec-out screencap -p > shots/04c-fold-$i.png; done
+adb shell settings put global animator_duration_scale 1; sleep 12; tap 115 $BAR; sleep 2
 tap 208 $BAR; shot 05-home-mini 4
 drag 540 1500 540 1000 600; shot 06-home-scrolled 4
 tap 115 $BAR; sleep 2
