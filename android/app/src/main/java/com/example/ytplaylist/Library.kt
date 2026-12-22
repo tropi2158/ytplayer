@@ -111,12 +111,9 @@ fun PlaylistScreen(
             // 태블릿·가로 화면: 왼쪽에 커버·버튼 고정, 오른쪽에 곡 목록
             val twoPane = maxWidth >= 840.dp
             val coverSize = if (twoPane) 280.dp else (maxWidth * 0.56f).coerceIn(180.dp, 260.dp)
-            // 커버 색이 위에서 번져요 (스크롤하면 목록과 함께 올라가며 옅어짐)
-            val cover = when {
-                pl.id == FAV_ID -> Color(0xFFC93A72)
-                !vm.useArtColor -> null
-                else -> rememberCoverColor(pl.tracks.firstOrNull()?.thumb)
-            }
+            // 커버 색이 위에서 번져요 (스크롤하면 목록과 함께 올라가며 옅어짐). 태블릿은 맨 뒤 배경이 화면 전체에 칠해요
+            val cover = listTone(vm, pl)
+            val tablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
             val headGone by remember { derivedStateOf { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f) } }
             val headContent: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp)) {
@@ -205,7 +202,7 @@ fun PlaylistScreen(
                 },
                 modifier = Modifier.fillMaxSize().backdropSource(listDrop)
             ) {
-            WashBackground(cover, Modifier.graphicsLayer { alpha = 1f - headGone; translationY = -size.height * 0.25f * headGone }, reach = 0.62f, strength = 0.95f)
+            if (!tablet) WashBackground(cover, Modifier.graphicsLayer { alpha = 1f - headGone; translationY = -size.height * 0.25f * headGone }, reach = 0.62f, strength = 0.95f)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fadeUnderStatusBar().fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),

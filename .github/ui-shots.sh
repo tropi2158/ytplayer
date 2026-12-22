@@ -78,7 +78,7 @@ shot 20-tab-home 4
 t 150 495; shot 21-tab-list 4
 t 150 211; shot 22-tab-library 4
 t 150 149; shot 23-tab-search 4
-t 150 86; sleep 2; t 480 900; shot 24-tab-player 6
+t 150 86; sleep 2; t 150 861; shot 24-tab-player 6
 back 3
 adb shell wm size 1000x1600; sleep 8; shot 25-tab-portrait 4
 finish

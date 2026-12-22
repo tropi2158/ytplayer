@@ -75,6 +75,8 @@ fun toneOf(c: Color, dark: Boolean): Color {
     val f = FloatArray(3)
     android.graphics.Color.colorToHSV(android.graphics.Color.rgb((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()), f)
     if (f[1] > 0.12f) f[1] = if (dark) f[1].coerceIn(0.40f, 0.72f) else f[1].coerceIn(0.22f, 0.38f)
+    // 노랑·연두는 어둡게 하면 탁한 올리브색이 돼요 → 노랑은 호박색, 연두는 초록 쪽으로
+    if (dark && f[0] in 38f..62f) f[0] = 34f else if (dark && f[0] in 62f..100f) f[0] = 130f
     f[2] = if (dark) 0.46f else 0.93f
     return Color(android.graphics.Color.HSVToColor(f))
 }
@@ -98,6 +100,17 @@ fun rememberCoverColor(url: String?): Color? {
         }?.also { toneCache[url] = it }
     }
     return c
+}
+
+/** 플레이리스트 화면에 번질 색 */
+@Composable
+fun listTone(vm: MainViewModel, p: Playlist?): Color? {
+    val c = rememberCoverColor(p?.tracks?.firstOrNull()?.thumb)
+    return when {
+        p == null || !vm.useArtColor -> null
+        p.id == FAV_ID -> Color(0xFFC93A72)
+        else -> c
+    }
 }
 
 /**

@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,9 @@ import kotlin.math.roundToInt
  * expand(0=접힘, 1=펼침) 값을 손가락이 직접 움직이고, 놓으면 속도에 맞춰 스프링으로 이어서 움직여요.
  * 미니 플레이어에서 끌어올린 동작이 그대로 이 패널로 이어져요.
  */
+/** 재생 화면을 아래로 끌어 접어도 되는 순간인지 (안쪽 스크롤이 맨 위일 때) */
+private object PlayerPull { var ready: () -> Boolean = { false } }
+
 @Composable
 fun PlayerOverlay(
     vm: MainViewModel,
@@ -97,32 +102,38 @@ fun PlayerOverlay(
     val cs = MaterialTheme.colorScheme
     BackHandler { onCollapse() }
 
-    // 스크롤이 맨 위에 닿은 채 더 내리면 그대로 화면이 접혀요
-    val pull = remember(heightPx) {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            private fun by(dy: Float) = scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
-            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (expand.value >= 1f || available.y >= 0f) return Offset.Zero
-                by(available.y)
-                return Offset(0f, available.y)
-            }
-            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
-                by(available.y)
-                return Offset(0f, available.y)
-            }
-            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (expand.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
-                onSettle(available.y)
-                return available
-            }
-        }
-    }
     // 바깥 상자: 제스처 + 뒤 화면 어둡게 (움직이지 않음)
     Box(
         Modifier
             .fillMaxSize()
-            .nestedScroll(pull)
+            // 내용이 맨 위에 있을 때 아래로 끌면 접혀요. 패널은 손가락과 함께 움직이니 꼭 여기(고정된 상자)에서 재요
+            .pointerInput(heightPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!PlayerPull.ready()) return@awaitEachGesture
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    var mine = false
+                    while (true) {
+                        val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(c.uptimeMillis, c.position)
+                        if (!mine) {
+                            val d = c.position - down.position
+                            if (!c.pressed) return@awaitEachGesture
+                            if (d.getDistance() > viewConfiguration.touchSlop) {
+                                // 가로(곡 넘기기·재생 바)나 위로(가사 카드 보기)는 안쪽에 맡겨요
+                                if (d.y > abs(d.x)) mine = true else return@awaitEachGesture
+                            }
+                        } else {
+                            val dy = c.position.y - c.previousPosition.y
+                            scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) }
+                        }
+                        if (mine) c.consume()
+                        if (!c.pressed) break
+                    }
+                    if (mine) onSettle(tracker.calculateVelocity().y)
+                }
+            }
             .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * expand.value)) }
             .draggable(
                 orientation = Orientation.Vertical,
@@ -396,6 +407,10 @@ private fun PlayerPanel(
             val firstH = maxHeight - if (card) 54.dp else 0.dp
             val scroll = rememberScrollState()
             LaunchedEffect(card, vm.playingUrl) { if (!card) scroll.scrollTo(0) }
+            DisposableEffect(showLyrics) {
+                PlayerPull.ready = { !showLyrics && scroll.value == 0 }
+                onDispose { PlayerPull.ready = { false } }
+            }
             Column(Modifier.fillMaxSize().then(if (showLyrics) Modifier else Modifier.verticalScroll(scroll))) {
             Column(
                 Modifier.height(firstH).fillMaxWidth(),
