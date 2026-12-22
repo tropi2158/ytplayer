@@ -392,7 +392,7 @@ object GlassSpecs {
 
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
     fun lens(dark: Boolean) = GlassSpec(
-        blur = 0.dp, bevel = 16.dp, bend = 22.dp, tint = Color.White.copy(alpha = if (dark) 0.05f else 0.10f),
+        blur = 0.dp, bevel = 11.dp, bend = 9.dp, tint = Color.White.copy(alpha = if (dark) 0.05f else 0.10f),
         dispersion = 0.12f, adapt = 0f, saturation = 1.15f, highlight = 0.9f, zoom = 1.06f, shadow = 12.dp, shadowAlpha = 0.20f
     )
 }

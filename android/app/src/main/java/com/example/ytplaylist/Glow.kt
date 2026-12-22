@@ -71,8 +71,9 @@ half4 main(float2 fc) {
     float glow = inside * (mist + body * (0.60 * f1 + 0.45 * f2)) * (1.0 - uThin);
 
     // 가장자리를 따라 도는 가는 빛
-    float ang = atan(p.y / hs.y, p.x / hs.x);
-    float run = 0.55 + 0.45 * sin(ang * 2.0 - t * 0.9 + 1.4 * sin(ang + t * 0.3));
+    float2 v = normalize(p / hs + float2(0.0001, 0.00013));   // 각도를 직접 구하면 왼쪽 끝에 금이 가서 방향으로 계산해요
+    float ph = t * 0.9 - 1.4 * (v.y * cos(t * 0.3) + v.x * sin(t * 0.3));
+    float run = 0.55 + 0.45 * (2.0 * v.x * v.y * cos(ph) - (v.x * v.x - v.y * v.y) * sin(ph));
     float w = (1.3 + 1.4 * uLevel) * uPx;
     float line = exp(-abs(sd + 0.8 * uPx) / w);
     float halo = exp(-max(sd, 0.0) / (3.6 * uPx)) * step(0.0, sd) * 0.30 + exp(min(sd, 0.0) / (5.0 * uPx)) * inside * 0.32;
