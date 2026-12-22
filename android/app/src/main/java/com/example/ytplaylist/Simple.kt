@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,11 +64,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /*
- * 심플 UI (2026-12-22): 흑백 + 커버 사진만. 홈은 목록 하나, 아래에는 유리 막대 하나.
+ * 심플 UI (2026-12-22): 흑백 + 커버 사진만. 홈은 큰 커버 두 줄(커버 위 유리 재생 버튼), 아래에는 재생 막대와 탭 세 개.
  * 색 번짐·추천 카드·칩·구분선은 일부러 넣지 않아요. 새 요소를 더할 때는 먼저 ⋯ 메뉴에 넣을 수 있는지 보세요.
  */
 
-private val SIDE = 24.dp
+private val SIDE = 20.dp
 
 /** 바탕: 색 없는 아주 옅은 명암 하나 (위가 살짝 밝아서 유리 가장자리에 빛이 맺혀요) */
 @Composable
@@ -137,36 +141,92 @@ fun HomeScreen(
             onClick = { onOpen(p.id) }, onLongClick = { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
         ) { PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).size(60.dp), 12.dp) }
     }
-    LazyColumn(Modifier.fillMaxSize().fadeUnderStatusBar(), contentPadding = pagePad(bottomInset)) {
-        item(key = "head") {
-            PageHead(if (tag.isEmpty()) "Playlist" else "#$tag") {
-                if (onSearch != null) GlassIconButton(Icons.Default.Search, "찾기", onSearch, iconSize = 21.dp)
-                Box {
-                    GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menu = true }, iconSize = 21.dp)
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
-                        DropdownMenuItem(text = { Text("새 플레이리스트") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = item(onAdd))
-                        DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
-                        if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
-                        tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
-                        DropdownMenuItem(text = { Text("설정") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = item { FeatureNav.open("settings") })
-                    }
+    val pane = onSearch != null // 태블릿 왼쪽 목록
+    val head: @Composable () -> Unit = {
+        PageHead(if (tag.isEmpty()) "내 음악" else "#$tag") {
+            if (onSearch != null) GlassIconButton(Icons.Default.Search, "찾기", onSearch, iconSize = 21.dp)
+            else GlassIconButton(Icons.Default.Add, "새 플레이리스트", onAdd, iconSize = 23.dp)
+            Box {
+                GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menu = true }, iconSize = 21.dp)
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
+                    if (pane) DropdownMenuItem(text = { Text("새 플레이리스트") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = item(onAdd))
+                    DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
+                    if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
+                    tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
+                    if (pane) DropdownMenuItem(text = { Text("설정") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = item { FeatureNav.open("settings") })
                 }
             }
-            if (!vm.online) Text("오프라인이에요. 저장한 곡만 재생돼요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
-            Spacer(Modifier.height(10.dp))
         }
-        items(lists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
-        if (!vm.hasUserPlaylists) item(key = "none") {
-            EmptyState(
-                Icons.Default.LibraryMusic, "플레이리스트를 가져와 보세요", "유튜브 플레이리스트 링크를 넣으면 바로 들을 수 있어요",
-                action = { Button(onClick = onAdd) { Text("플레이리스트 추가") } }
-            )
+        if (!vm.online) Text("오프라인이에요. 저장한 곡만 재생돼요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
+    }
+    val none: @Composable () -> Unit = {
+        EmptyState(
+            Icons.Default.LibraryMusic, "플레이리스트를 가져와 보세요", "유튜브 플레이리스트 링크를 넣으면 바로 들을 수 있어요",
+            action = { Button(onClick = onAdd) { Text("플레이리스트 추가") } }
+        )
+    }
+    if (pane) {
+        LazyColumn(Modifier.fillMaxSize().fadeUnderStatusBar(), contentPadding = pagePad(bottomInset)) {
+            item(key = "head") { Column { head(); Spacer(Modifier.height(10.dp)) } }
+            items(lists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
+            if (!vm.hasUserPlaylists) item(key = "none") { none() }
+            if (tag.isEmpty() && vm.autoLists.isNotEmpty()) {
+                item(key = "autoT") { Caption("자동으로 모은 목록") }
+                items(vm.autoLists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
+            }
         }
+        return
+    }
+    // 폰: 큰 커버 두 줄. 커버를 누르면 열리고, 커버 위 유리 버튼을 누르면 바로 재생
+    val card: @Composable (Playlist, Modifier) -> Unit = { p, m ->
+        CoverCard(vm, p, m, s, a, { onOpen(p.id) }) { if (isAutoId(p.id)) onOpen(p.id) else onPlaylistMenu(p.id) }
+    }
+    val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+    // 줄 전체를 쓰는 칸은 그리드 여백을 되돌려서 다른 화면과 같은 위치에 맞춰요
+    val bleed = Modifier.layout { me, c ->
+        val e = SIDE.roundToPx()
+        val pl = me.measure(c.copy(minWidth = c.maxWidth + e * 2, maxWidth = c.maxWidth + e * 2))
+        layout(c.maxWidth, pl.height) { pl.place(-e, 0) }
+    }
+    val pad = pagePad(bottomInset)
+    LazyVerticalGrid(
+        GridCells.Adaptive(150.dp), Modifier.fillMaxSize().fadeUnderStatusBar(),
+        contentPadding = PaddingValues(start = SIDE, end = SIDE, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item(key = "head", span = full) { Column(bleed) { head() } }
+        gridItems(lists, key = { it.id }) { p -> card(p, Modifier.animateItem()) }
+        if (!vm.hasUserPlaylists) item(key = "none", span = full) { none() }
         if (tag.isEmpty() && vm.autoLists.isNotEmpty()) {
-            item(key = "autoT") { Caption("자동으로 모은 목록") }
-            items(vm.autoLists, key = { it.id }) { p -> row(p, Modifier.animateItem()) }
+            item(key = "autoT", span = full) { Box(bleed) { Caption("자동으로 모은 목록") } }
+            gridItems(vm.autoLists, key = { it.id }) { p -> card(p, Modifier.animateItem()) }
         }
+    }
+}
+
+/** 커버 한 장 + 그 위에 뜬 유리 재생 버튼 + 이름 */
+@Composable
+private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, onOpen: () -> Unit, onMenu: () -> Unit) {
+    val tick = rememberTick()
+    val longTick = rememberLongTick()
+    val drop = rememberBackdrop()
+    val mine = vm.playingPid == p.id
+    val down = PinnedDownloader.progress[p.id]
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { tick(); onOpen() }, onLongClick = { longTick(); onMenu() }).backdropSource(drop)
+            ) { PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).fillMaxSize(), 22.dp) }
+            if (p.tracks.isNotEmpty()) CompositionLocalProvider(LocalBackdrop provides drop) {
+                GlassSurface(
+                    Modifier.align(Alignment.BottomEnd).padding(9.dp).size(46.dp), shape = CircleShape, inkOver = true,
+                    onClick = { if (mine) vm.togglePlay() else vm.playAllIn(p.id) }
+                ) { PlayPauseIcon(mine && vm.isPlaying, 25.dp) }
+            }
+        }
+        Text(p.shownName(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 3.dp, top = 9.dp))
+        Text(if (down != null) "저장 중 ${down.first}/${down.second}" else "${p.tracks.size}곡", style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), modifier = Modifier.padding(start = 3.dp))
     }
 }
 
@@ -237,22 +297,27 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
 
 // ======================= 아래 유리 막대 =======================
 
-val DOCK_HEIGHT = BAR_COMPACT_HEIGHT
+val DOCK_HEIGHT = 60.dp
 
-/** 폰 아래: 지금 곡 유리 막대 + 찾기 동그라미. 재생 중이 아니면 '찾기' 막대 하나 */
+/** 폰 아래: 지금 곡 유리 막대 + 그 밑에 늘 보이는 탭 세 개 (엄지로 한 번에) */
 @Composable
-fun Dock(searching: Boolean, onSearch: () -> Unit, modifier: Modifier, player: (@Composable () -> Unit)?) {
-    Row(modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        val icon = if (searching) Icons.Default.Home else Icons.Default.Search
-        val label = if (searching) "홈" else "찾기"
-        if (player != null) {
-            Box(Modifier.weight(1f)) { player() }
-            GlassSurface(Modifier.size(DOCK_HEIGHT), shape = CircleShape, strong = true, onClick = onSearch) { Icon(icon, label, Modifier.size(23.dp)) }
-        } else GlassSurface(Modifier.weight(1f).height(DOCK_HEIGHT), shape = CircleShape, strong = true, onClick = onSearch) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, Modifier.size(21.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(label, fontWeight = FontWeight.SemiBold)
+fun Dock(selected: AppTab?, onTab: (AppTab) -> Unit, player: (@Composable () -> Unit)?) {
+    val tick = rememberTick()
+    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (player != null) player()
+        GlassSurface(Modifier.fillMaxWidth().height(DOCK_HEIGHT), shape = CircleShape, strong = true) {
+            Row(Modifier.fillMaxSize().padding(5.dp)) {
+                AppTab.entries.forEach { t ->
+                    val on = t == selected
+                    val ink = MaterialTheme.colorScheme.onSurface
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) ink.copy(alpha = 0.13f) else Color.Transparent).clickable { tick(); onTab(t) },
+                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(t.icon, null, Modifier.size(23.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
+                        Text(t.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f))
+                    }
+                }
             }
         }
     }

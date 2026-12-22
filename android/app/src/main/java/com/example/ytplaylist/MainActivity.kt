@@ -131,7 +131,7 @@ fun PlayerScreen(vm: MainViewModel) {
     // 태블릿: 왼쪽에 목록, 오른쪽에 내용, 아래에 긴 재생 막대
     val tablet = conf.smallestScreenWidthDp >= 600
     val sideW = if (!tablet) 0.dp else if (conf.screenWidthDp < 1000) 290.dp else 350.dp
-    val bottomInset = if (tablet) (if (hasCurrent) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else DOCK_HEIGHT + 24.dp
+    val bottomInset = if (tablet) (if (hasCurrent) WIDE_BAR_HEIGHT + 24.dp else 12.dp) else DOCK_HEIGHT + 22.dp + (if (hasCurrent) 88.dp else 0.dp)
     val open: (String) -> Unit = { id ->
         vm.select(id)
         openId = id
@@ -262,7 +262,7 @@ fun PlayerScreen(vm: MainViewModel) {
                                 AppTab.SETTINGS -> when (inner) {
                                     "stats" -> StatsPage(vm, bottomInset) { sub = null }
                                     "tools" -> ToolsPage(bottomInset, { sub = null }) { if (it == Tool.STANDBY) standby = true else tool = it }
-                                    else -> SettingsPage(vm, bottomInset) { tab = AppTab.HOME }
+                                    else -> SettingsPage(vm, bottomInset, if (tablet) ({ tab = AppTab.HOME }) else null)
                                 }
                             }
                         }
@@ -312,12 +312,11 @@ fun PlayerScreen(vm: MainViewModel) {
                 if (tablet) {
                     if (hasCurrent) WideBar(vm, onOpen = openPlayer, onQueue = { showQueue = true })
                 } else {
-                    val searching = tab == AppTab.SEARCH && openId == null
-                    Dock(searching, { openId = null; tab = if (searching) AppTab.HOME else AppTab.SEARCH }, Modifier, if (!hasCurrent) null else ({
+                    Dock(if (openId == null) tab else AppTab.HOME, { openId = null; sub = null; tab = it }, if (!hasCurrent) null else ({
                         MiniPlayer(
                             vm, onOpen = openPlayer,
                             onVerticalDrag = { dy -> scope.launch { expand.snapTo((expand.value - dy / heightPx).coerceIn(0f, 1f)) } },
-                            onVerticalEnd = settle, compact = 1f
+                            onVerticalEnd = settle
                         )
                     }))
                 }

@@ -101,7 +101,7 @@ fun GlassChip(label: String, selected: Boolean = false, icon: ImageVector? = nul
 @Composable
 private fun TrackRowContent(
     t: Track, selected: Boolean, playing: Boolean, cached: Boolean, pinned: Boolean, favorite: Boolean,
-    isNew: Boolean = false, picked: Boolean? = null
+    isNew: Boolean = false, picked: Boolean? = null, onMore: (() -> Unit)? = null
 ) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.animation.AnimatedVisibility(picked != null) {
@@ -174,7 +174,9 @@ private fun TrackRowContent(
                 Spacer(Modifier.width(6.dp))
             }
         }
-        Spacer(Modifier.width(12.dp))
+        if (picked == null && onMore != null) IconButton(onClick = onMore) {
+            Icon(Icons.Default.MoreHoriz, "${t.shownTitle} 메뉴", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
+        } else Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -283,11 +285,11 @@ fun TrackRow(
 
         if (selected) {
             Box(dragModifier.clip(shape).then(click)) {
-                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew, picked)
+                TrackRowContent(t, true, playing, cached, pinned, favorite, isNew, picked, onLongClick)
             }
         } else {
             Box(dragModifier.clip(shape).then(click)) {
-                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew, picked)
+                TrackRowContent(t, false, playing, cached, pinned, favorite, isNew, picked, onLongClick)
             }
         }
     }

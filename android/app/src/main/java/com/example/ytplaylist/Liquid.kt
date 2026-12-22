@@ -643,7 +643,7 @@ internal fun DrawScope.drawBackdrop(b: Backdrop, at: Offset) {
  * 뒤 화면을 아주 작게(24x8) 찍어 평균 밝기를 재요. 1초에 두 번이라 가벼워요. 어두운 테마에서만 써요.
  */
 @Composable
-fun rememberGlassInk(backdrop: Backdrop?, enabled: Boolean, lift: Float): Pair<Modifier, Boolean> {
+fun rememberGlassInk(backdrop: Backdrop?, enabled: Boolean, lift: Float, still: Boolean = false): Pair<Modifier, Boolean> {
     if (!enabled || backdrop == null) return Modifier to false
     var bright by remember { mutableStateOf(false) }
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -651,8 +651,10 @@ fun rememberGlassInk(backdrop: Backdrop?, enabled: Boolean, lift: Float): Pair<M
     val density = androidx.compose.ui.platform.LocalDensity.current
     val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
     androidx.compose.runtime.LaunchedEffect(backdrop) {
+        var n = 0
         while (true) {
-            kotlinx.coroutines.delay(500)
+            // 멈춰 있는 커버 위에서는 처음 몇 번만 재고 거의 쉬어요
+            kotlinx.coroutines.delay(if (still && n++ > 4) 8000 else 500)
             val c = place[0]?.takeIf { it.isAttached && it.size.width > 1 && it.size.height > 1 } ?: continue
             val luma = runCatching {
                 val at = c.unscaledOnScreen()

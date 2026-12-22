@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 31
-        versionName = "5.0.1"
+        versionName = "5.1"
     }
 
     // 서명 키는 저장소에 넣지 않아요. CI는 GitHub Secrets에서 키 파일과 비밀번호를 받아요.

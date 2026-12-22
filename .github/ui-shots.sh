@@ -48,27 +48,23 @@ adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; 
 # 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 로그로 확인)
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
-BAR=2237
-# 아래 유리 막대: 왼쪽 재생 막대 / 오른쪽 찾기 동그라미(963)
+BAR=2234
+# 아래 탭: 홈 208 · 찾기 540 · 설정 871 / 그 위 재생 막대 2030
 shot 01-home 10
-tap 400 627; shot 02-list 4
+tap 790 540; shot 02-list 4
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
-shot 03-list-mini 8
+shot 03-list-mini 9
 [ "${1:-}" = perf ] && finish
-drag 540 1700 540 800 500; shot 04-list-scrolled 3
-drag 540 800 540 2000 200; sleep 2
-tap 975 200; shot 05-list-menu 7
-back 2; drag 540 1500 540 1120 700; shot 05b-cover-under-buttons 4; back 2; shot 06-home-mini 3
-tap 958 231; shot 07-home-menu 3
-back 2; tap 963 $BAR; shot 08-search 5
-tap 963 $BAR; sleep 2
-tap 400 $BAR; shot 09-player 7
-tap 433 2200; shot 10-lyrics 5
-tap 433 2200; sleep 2
-drag 540 800 540 2000 900; shot 11-player-closed 3; adb logcat -d -s PlaylistPanel:D > shots/panel.txt
-adb shell cmd uimode night no; shot 12-light-home 5
-tap 400 627; shot 13-light-list 4
-tap 400 $BAR; shot 14-light-player 5
+drag 540 1500 540 1150 700; shot 04-list-cover-under 4
+tap 208 $BAR; shot 05-home-mini 4
+drag 540 1500 540 1000 600; shot 06-home-scrolled 4
+tap 540 $BAR; shot 07-search 5
+tap 871 $BAR; shot 08-settings 4
+tap 400 2030; shot 09-player 7
+drag 540 800 540 2000 900; shot 10-player-closed 4; adb logcat -d -s PlaylistPanel:D > shots/panel.txt
+tap 208 $BAR; sleep 2
+adb shell cmd uimode night no; shot 11-light-home 6
+tap 400 2030; shot 12-light-player 5
 back 3; adb shell cmd uimode night yes; sleep 3
 # ----- 태블릿 (1280x800dp 가로 / 800x1280dp 세로) -----
 t() { adb shell input tap $1 $2; }

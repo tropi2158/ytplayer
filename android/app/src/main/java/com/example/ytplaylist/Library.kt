@@ -277,6 +277,10 @@ fun PlaylistScreen(
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
             Spacer(Modifier.weight(1f))
+            if (pl.tracks.size > 8) {
+                GlassIconButton(Icons.Default.Search, "이 목록에서 찾기", { finding = !finding; if (!finding) query = ""; scope.launch { listState.animateScrollToItem(0) } }, iconSize = 21.dp)
+                Spacer(Modifier.width(10.dp))
+            }
             Box {
                 GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menuOpen = true })
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
@@ -295,11 +299,6 @@ fun PlaylistScreen(
                         onClick = { menuOpen = false; onAddSongs() }
                     )
                     if (pl.tracks.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("이 목록에서 찾기") },
-                            leadingIcon = { Icon(Icons.Default.Search, null) },
-                            onClick = { menuOpen = false; finding = true; scope.launch { listState.animateScrollToItem(0) } }
-                        )
                         DropdownMenuItem(
                             text = { Text("정렬") },
                             leadingIcon = { Icon(Icons.Default.Sort, null) },

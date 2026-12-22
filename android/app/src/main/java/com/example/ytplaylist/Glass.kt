@@ -103,6 +103,8 @@ fun GlassSurface(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     pressScale: Float = 0.95f,
+    /** 멈춰 있는 그림(커버) 위에 뜬 버튼: 그림이 밝으면 아이콘을 검정으로 */
+    inkOver: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -132,7 +134,7 @@ fun GlassSurface(
         val gel = rememberGel()
         val self = rememberBackdrop()
         // 목록이나 커버 위에 떠 있는 유리만 글자색을 바꿔요
-        val (inkMod, flip) = rememberGlassInk(backdrop, dark && tint == null && (strong || backdrop is StackBackdrop), spec.tint.alpha)
+        val (inkMod, flip) = rememberGlassInk(backdrop, dark && tint == null && (strong || inkOver || backdrop is StackBackdrop), spec.tint.alpha, still = inkOver)
         val ink = animateColorAsState(if (flip) Color(0xFF141416) else cs.onSurface, tween(260), label = "ink")
         Box(
             modifier = modifier.then(inkMod)

@@ -238,36 +238,40 @@ private fun PlayerPanel(
 
     }
     val controlBlock: @Composable ColumnScope.() -> Unit = {
-        // ----- 이전 · 재생(유리) · 다음 -----
+        // ----- 셔플 · 이전 · 재생(유리) · 다음 · 반복 -----
         val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
         val on = MaterialTheme.colorScheme.onSurface
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            PlainControl(48.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(23.dp), tint = if (vm.shuffle) on else dim) }
             PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
             GlassSurface(Modifier.size(84.dp), shape = CircleShape, onClick = vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 46.dp)
                 if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }
             PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(40.dp), tint = on) }
+            PlainControl(48.dp, vm::cycleRepeat) {
+                Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(23.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+            }
         }
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
         if (vm.showWave) {
             AudioVisualizer(vm, expand)
             Spacer(Modifier.height(10.dp))
         }
-        // ----- 유리 막대 하나: 셔플 · 가사 · 대기열 · 반복 (수면 타이머는 ⋯ 안에) -----
-        Row(
-            Modifier.widthIn(max = 320.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(horizontal = 14.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-        ) {
-            PlainControl(50.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(22.dp), tint = if (vm.shuffle) on else dim) }
-            PlainControl(50.dp, { showLyrics = !showLyrics }) { Icon(Icons.Default.FormatQuote, "가사", Modifier.size(25.dp), tint = if (showLyrics) on else dim) }
-            PlainControl(50.dp, onOpenQueue) { Icon(Icons.Default.QueueMusic, "대기열", Modifier.size(25.dp), tint = dim) }
-            PlainControl(50.dp, vm::cycleRepeat) {
-                Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(22.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+        // ----- 유리 막대: 가사 · 타이머 · 대기열 (이름이 보여서 바로 알아봐요) -----
+        val tool: @Composable RowScope.(androidx.compose.ui.graphics.vector.ImageVector, String, Boolean, () -> Unit) -> Unit = { icon, label, active, f ->
+            Column(
+                Modifier.weight(1f).height(52.dp).clip(CircleShape).background(if (active) on.copy(alpha = 0.13f) else Color.Transparent).clickable { f() },
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(icon, null, Modifier.size(23.dp), tint = if (active) on else on.copy(alpha = 0.75f))
+                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (active) on else on.copy(alpha = 0.75f), maxLines = 1)
             }
+        }
+        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(5.dp)) {
+            tool(Icons.Default.Lyrics, "가사", showLyrics) { showLyrics = !showLyrics }
+            tool(Icons.Default.Bedtime, if (!SleepTimer.active) "타이머" else if (SleepTimer.endOfTrack) "곡 끝" else fmtTime(SleepTimer.remainingMs), SleepTimer.active) { showSleep = true }
+            tool(Icons.Default.QueueMusic, "대기열", false, onOpenQueue)
         }
         Spacer(Modifier.height(12.dp))
     }

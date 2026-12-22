@@ -450,7 +450,7 @@ private fun SettingsGroup(
 }
 
 @Composable
-fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBack: () -> Unit) {
+fun SettingsPage(vm: MainViewModel, bottomInset: androidx.compose.ui.unit.Dp, onBack: (() -> Unit)?) {
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     val dynamicOn = vm.dynamicColor && dynamicAvailable
     val glass = LocalGlass.current
