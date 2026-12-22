@@ -52,7 +52,7 @@ adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PK
 shot 03-list-mini 8
 perf list
 [ "${1:-}" = perf ] && finish
-tap 735 450; sleep 1
+sleep 3
 hold 540 1700; for y in 1600 1500 1400 1300 1200 1100 1000; do move 540 $y; done; sleep 1; shot 04-folded 1; up 540 1000
 hold 540 1200; for y in 1300 1400 1500 1600; do move 540 $y; done; sleep 1; up 540 1600; shot 05-unfolded 2
 drag 540 700 540 2000 200; sleep 2

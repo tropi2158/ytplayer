@@ -374,8 +374,8 @@ object GlassSpecs {
 @RequiresApi(33)
 private class LiquidFx {
     private val shader = RuntimeShader(LIQUID_SRC)
-    private val now = FloatArray(24)
-    private val last = FloatArray(24) { Float.NaN }
+    private val now = FloatArray(23)
+    private val last = FloatArray(23) { Float.NaN }
     private var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun get(
@@ -389,7 +389,6 @@ private class LiquidFx {
         v[12] = if (dark) 1f else 0f; v[13] = s.adapt; v[14] = s.saturation; v[15] = s.highlight
         v[16] = 1.3f * px; v[17] = light.x; v[18] = light.y
         v[19] = touch.x; v[20] = touch.y; v[21] = glow; v[22] = glowR.coerceAtLeast(1f)
-        v[23] = s.blur.value * px
         effect?.let { if (v.contentEquals(last)) return it }
         v.copyInto(last)
         shader.setFloatUniform("uSize", v[0], v[1])
@@ -407,11 +406,16 @@ private class LiquidFx {
         shader.setFloatUniform("uRim", v[16])
         shader.setFloatUniform("uLight", v[17], v[18])
         shader.setFloatUniform("uTouch", v[19], v[20], v[21], v[22])
-        val lens = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
-        val e = if (v[23] > 0.5f) android.graphics.RenderEffect.createChainEffect(
-            lens, android.graphics.RenderEffect.createBlurEffect(v[23], v[23], Shader.TileMode.CLAMP)
-        ) else lens
-        return e.asComposeRenderEffect().also { effect = it }
+        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect().also { effect = it }
+    }
+
+    private var soft: androidx.compose.ui.graphics.RenderEffect? = null
+    private var softR = -1f
+
+    fun blur(r: Float): androidx.compose.ui.graphics.RenderEffect {
+        soft?.let { if (r == softR) return it }
+        softR = r
+        return android.graphics.RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect().also { soft = it }
     }
 }
 
@@ -535,6 +539,7 @@ fun Modifier.liquidGlass(
     }
 
     val own = rememberGraphicsLayer()
+    val low = rememberGraphicsLayer()
     val layer = inner?.layer ?: own
     val fx = remember { LiquidFx() }
     return this
@@ -557,7 +562,20 @@ fun Modifier.liquidGlass(
             val uneven = outline is Outline.Rounded && outline.roundRect.bottomLeftCornerRadius.x != radius
             val gh = if (uneven) h + radius * 2f else h
             inner?.origin = at - Offset(pad, pad)
-            layer.record(IntSize(ceil(w + pad * 2).toInt(), ceil(gh + pad * 2).toInt())) {
+            val blurPx = spec.blur.toPx()
+            val lw = w + pad * 2
+            val lh = gh + pad * 2
+            if (blurPx > 1f) {
+                // 어차피 흐릴 그림이라 작게 그려 흐린 뒤 키워요. 유리마다 뒤 화면을 다시 그리는 값이 1/4~1/9로 줄어요
+                val k = if (blurPx >= 5.dp.toPx()) 1f / 3f else 0.5f
+                low.record(IntSize(ceil(lw * k).toInt(), ceil(lh * k).toInt())) {
+                    scale(k, k, Offset.Zero) { translate(pad, pad) { drawBackdrop(backdrop!!, at) } }
+                }
+                low.renderEffect = fx.blur(blurPx * k)
+                layer.record(IntSize(ceil(lw).toInt(), ceil(lh).toInt())) {
+                    scale(1f / k, 1f / k, Offset.Zero) { drawLayer(low) }
+                }
+            } else layer.record(IntSize(ceil(lw).toInt(), ceil(lh).toInt())) {
                 translate(pad, pad) { drawBackdrop(backdrop!!, at) }
             }
             val p = gel?.press?.value?.coerceIn(0f, 1.2f) ?: 0f
