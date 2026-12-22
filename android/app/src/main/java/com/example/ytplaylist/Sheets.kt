@@ -311,7 +311,7 @@ fun TrackMenuSheet(
     val canRemove = owner != null
     var pickTarget by remember { mutableStateOf(false) }
     // 직접 만든 목록 + 유튜브에서 가져온 목록 모두 (지금 목록은 제외)
-    val targets = vm.playlists.filter { it.id != FAV_ID && it.id != pid }
+    val targets = matchLists(vm.playlists.filter { it.id != FAV_ID && it.id != pid }, listOf(t))
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -382,7 +382,7 @@ fun TrackMenuSheet(
                     val has = p.tracks.any { it.url == t.url }
                     MenuRow(
                         if (has) Icons.Default.CheckCircle else if (p.url.isBlank()) Icons.Default.LibraryMusic else Icons.Default.SmartDisplay,
-                        "${p.name} · ${p.tracks.size}곡" + if (has) " (이미 있음)" else ""
+                        "${p.name} · ${p.tracks.size}곡" + if (has) " (이미 있음)" else matchNote(p, listOf(t))
                     ) { vm.copyTo(t, p.id); onDismiss() }
                 }
                 if (targets.isEmpty()) {

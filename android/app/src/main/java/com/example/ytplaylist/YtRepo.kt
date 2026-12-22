@@ -121,8 +121,31 @@ object YtRepo {
         )
     }
 
-    /** 이 곡과 비슷한 곡 (유튜브 추천 영상 중 1~15분 길이) */
+    /**
+     * 이 곡과 비슷한 곡. 음악만 나오는 라디오에서 가져와요.
+     * 음악이 아닌 영상에서 시작했으면 제목으로 노래를 찾아 이어가고, 못 찾으면 빈 목록 (일반 영상으로 채우지 않아요).
+     */
     fun related(videoUrl: String): List<Track> {
+        val id = videoIdOf(videoUrl) ?: return emptyList()
+        try {
+            Ytm.radio(id).takeIf { it.isNotEmpty() }?.let { return it }
+            val t = runCatching { trackOf(videoUrl) }.getOrNull() ?: return emptyList()
+            val name = TitleClean.title(t.title, t.artist)
+            val hit = Ytm.search("$name ${TitleClean.artist(t.artist)}", Ytm.Find.SONG).firstNotNullOfOrNull { it.track }?.takeIf { sameSong(t.title, it.title) } ?: return emptyList()
+            return listOf(hit) + Ytm.radio(videoIdOf(hit.url) ?: return listOf(hit))
+        } catch (e: IOException) {
+            // 음악 쪽 통로가 막혔을 때만: 예전 추천에서 음악처럼 보이는 것만 골라요
+            return relatedVideos(videoUrl).filter(::looksMusic)
+        }
+    }
+
+    private fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    internal fun sameSong(video: String, song: String): Boolean { val v = plain(video); val g = plain(song.substringBefore('(')); return g.length >= 2 && v.contains(g) }
+
+    private val MUSIC = Regex("""m/?v\b|official|audio|lyric|가사|뮤직비디오|feat\.|ft\.|live clip|performance""", RegexOption.IGNORE_CASE)
+    internal fun looksMusic(t: Track) = t.artist.endsWith("- Topic") || t.artist.endsWith("VEVO", true) || MUSIC.containsMatchIn(t.title)
+
+    private fun relatedVideos(videoUrl: String): List<Track> {
         val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
         return info.relatedItems.filterIsInstance<StreamInfoItem>()
             .filter { it.url.isNotBlank() && it.duration in 60..900 }

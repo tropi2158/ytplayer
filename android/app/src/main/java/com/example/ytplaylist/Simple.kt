@@ -146,9 +146,10 @@ private fun Caption(text: String, modifier: Modifier = Modifier) =
 @Composable
 fun HomeScreen(
     vm: MainViewModel, s: SharedTransitionScope?, a: AnimatedVisibilityScope?, bottomInset: Dp, tablet: Boolean = false,
-    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onMix: () -> Unit
+    onOpen: (String) -> Unit, onPlaylistMenu: (String) -> Unit, onAdd: () -> Unit, onMix: () -> Unit, onSettings: () -> Unit, onTrackMenu: (Track) -> Unit
 ) {
     LaunchedEffect(Unit) { vm.refreshAutoLists() }
+    var part by rememberSaveable { mutableIntStateOf(0) } // 플레이리스트 · 가수 · 앨범 · 노래
     var menu by remember { mutableStateOf(false) }
     var tag by rememberSaveable { mutableStateOf("") }
     val tags = vm.tags
@@ -163,7 +164,7 @@ fun HomeScreen(
     }
     val lists = if (tag.isEmpty()) vm.playlists else vm.playlists.filter { it.tag == tag }
     val head: @Composable () -> Unit = {
-        PageHead(if (tag.isEmpty()) "내 음악" else "#$tag") {
+        PageHead(if (tag.isEmpty()) "보관함" else "#$tag") {
             GlassIconButton(Icons.Default.Add, "새 플레이리스트", onAdd, iconSize = 23.dp)
             Box {
                 GlassIconButton(Icons.Default.MoreHoriz, "메뉴", { menu = true }, iconSize = 21.dp)
@@ -171,11 +172,14 @@ fun HomeScreen(
                     fun item(f: () -> Unit): () -> Unit = { menu = false; f() }
                     DropdownMenuItem(text = { Text("조건 목록 만들기") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = item { MoreUi.rule = SmartRule() })
                     DropdownMenuItem(text = { Text("모두 섞어 듣기") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) }, onClick = item(onMix))
+                    DropdownMenuItem(text = { Text("휴지통") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = item { MoreUi.trash = true })
                     if (tag.isNotEmpty()) DropdownMenuItem(text = { Text("전체 보기") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = item { tag = "" })
                     tags.filter { it != tag }.forEach { t -> DropdownMenuItem(text = { Text("#$t") }, leadingIcon = { Icon(Icons.Default.Label, null) }, onClick = item { tag = t }) }
                 }
             }
+            GlassIconButton(Icons.Default.Settings, "설정", onSettings, iconSize = 21.dp)
         }
+        Segmented(listOf("목록", "가수", "앨범", "노래"), part, { part = it }, Modifier.widthIn(max = 460.dp).padding(horizontal = SIDE, vertical = 8.dp))
         if (!vm.online) Text("오프라인이에요. 저장한 곡만 재생돼요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
     }
     val none: @Composable () -> Unit = {
@@ -184,6 +188,7 @@ fun HomeScreen(
             action = { Button(onClick = onAdd) { Text("플레이리스트 추가") } }
         )
     }
+    val songs = remember(vm.playlists, part) { if (part != 3) emptyList() else vm.playlists.flatMap { it.tracks }.distinctBy { it.url }.sortedBy { it.shownTitle.lowercase() } }
     // 태블릿: 좋아요와 저절로 모인 목록은 위에 작은 칸으로, 아래에는 내 커버만
     val tiles = tablet && tag.isEmpty()
     // 폰: 큰 커버 두 줄. 커버를 누르면 열리고, 커버 위 유리 버튼을 누르면 바로 재생
@@ -227,6 +232,27 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "head", span = full) { Column(bleed) { head() } }
+        if (part == 1) {
+            // 구독한 가수 먼저, 그다음 내 목록에 두 곡 넘게 있는 가수
+            val known = vm.follows.map { it.title.lowercase() }.toSet()
+            val local = vm.playlists.flatMap { it.tracks }.distinctBy { it.url }.groupBy { it.shownArtist }.filter { (n, l) -> n.isNotBlank() && l.size >= 2 && n.lowercase() !in known }
+                .entries.sortedByDescending { it.value.size }.take(60).map { (n, l) -> Ytm.Item(Ytm.Kind.ARTIST, "artist:$n", n, "${l.size}곡", l.first().thumb) }
+            if (vm.follows.isEmpty() && local.isEmpty()) item(key = "noA", span = full) { EmptyState(Icons.Default.PersonAdd, "구독한 가수가 없어요", "찾기에서 가수를 찾아 구독해 보세요") }
+            gridItems(vm.follows, key = { "f" + it.id }) { x -> CoverItem(vm, x, Modifier.animateItem(), onOpen, onTrackMenu) }
+            gridItems(local, key = { "l" + it.id }) { x -> CoverItem(vm, x, Modifier.animateItem(), onOpen, onTrackMenu) }
+            return@LazyVerticalGrid
+        }
+        if (part == 2) {
+            if (vm.saved.isEmpty()) item(key = "noB", span = full) { EmptyState(Icons.Default.Album, "담은 앨범이 없어요", "앨범 화면에서 '담기'를 누르면 여기에 모여요") }
+            gridItems(vm.saved, key = { "b" + it.id }) { x -> CoverItem(vm, x, Modifier.animateItem(), onOpen, onTrackMenu) }
+            return@LazyVerticalGrid
+        }
+        if (part == 3) {
+            if (songs.isEmpty()) item(key = "noC", span = full) { EmptyState(Icons.Default.MusicNote, "아직 곡이 없어요", "좋아요를 누르거나 목록에 담은 곡이 모두 모여요") }
+            else item(key = "allS", span = full) { Box(bleed) { ShelfHead("${songs.size}곡") { vm.playShelf(songs, "songs", "내 노래", 0) } } }
+            items(songs.size, key = { "s" + songs[it].url }, span = { full() }) { i -> Box(bleed) { SongLine(vm, songs[i], Modifier.padding(horizontal = SIDE - 6.dp), onMenu = { onTrackMenu(songs[i]) }) { vm.playShelf(songs, "songs", "내 노래", i) } } }
+            return@LazyVerticalGrid
+        }
         if (tiles) item(key = "tiles", span = full) { Box(bleed) { HomeTiles(vm, lists.filter { it.id == FAV_ID } + vm.autoLists, SIDE, onOpen, hold) } }
         gridItems(if (tiles) lists.filter { it.id != FAV_ID } else lists, key = { it.id }) { p ->
             val held = drag.id == p.id
@@ -310,7 +336,7 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
 // ======================= 찾기 =======================
 
 @Composable
-fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, Int) -> Unit) {
+fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onTrackMenu: (Track, String, Int) -> Unit) {
     LaunchedEffect(vm.playingUrl, vm.online) { vm.loadRecs() }
     var text by rememberSaveable { mutableStateOf(vm.lastQuery) }
     LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
@@ -321,14 +347,14 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
         if (extractUrl(q) != null) { vm.handleSharedText(q); text = "" } else { text = q; vm.search(q) }
     }
     val feats = remember(text) { Features.match(text, 3) }
-    val results = vm.searchResults
+    val results = vm.searchItems
     // 내 목록과 유튜브를 한 번에: 내 곡은 쓰는 동안 바로 떠요
     val mine = remember(text, vm.playlists) {
         val q = text.trim()
         if (q.isEmpty()) emptyList() else vm.playlists.flatMap { p -> p.tracks.map { p.id to it } }.distinctBy { it.second.url }
             .filter { (_, t) -> t.title.contains(q, true) || t.artist.contains(q, true) }.take(6)
     }
-    val showing = text.isNotEmpty() && (vm.searching || vm.searchError != null || results.isNotEmpty())
+    val showing = text.isNotEmpty() && vm.suggestions.isEmpty() && (vm.searching || vm.searchError != null || results.isNotEmpty())
     val thumb: @Composable (Track) -> Unit = { t ->
         AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
     }
@@ -337,14 +363,26 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PageHead("찾기")
                 TextField(
-                    value = text, onValueChange = { text = it; if (it.isEmpty()) vm.clearSearch() },
-                    placeholder = { Text("곡, 가수, 유튜브 링크") },
+                    value = text, onValueChange = { text = it; if (it.isEmpty()) vm.clearSearch() else vm.suggest(it) },
+                    placeholder = { Text("노래, 가수, 앨범, 유튜브 링크") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { text = ""; vm.clearSearch() }) { Icon(Icons.Default.Close, "지우기") } },
                     singleLine = true, glass = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(text) }),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE)
                 )
+                if (showing) Segmented(
+                    Ytm.Find.entries.map { it.label } + "유튜브 전체", vm.find?.ordinal ?: Ytm.Find.entries.size, { keyboard?.hide(); vm.findAs(Ytm.Find.entries.getOrNull(it)) },
+                    Modifier.widthIn(max = 620.dp).padding(horizontal = SIDE)
+                )
+                // 쓰는 동안 이어질 말
+                vm.suggestions.forEach { q ->
+                    Row(Modifier.fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = subtle(0.5f))
+                        Spacer(Modifier.width(14.dp))
+                        Text(q, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (text.trim().length >= 6 && text.trim().contains(' ') && extractUrl(text) == null) Row(
                     Modifier.fillMaxWidth().clickable { keyboard?.hide(); vm.searchByLyric(text.trim()) }.padding(horizontal = SIDE, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -368,16 +406,16 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onTrackMenu: (Track, String, 
             }
         }
         if (showing) {
-            if (mine.isNotEmpty() || vm.lyricHits.isNotEmpty()) item(key = "ytT") { Caption("유튜브에서") }
+            if (mine.isNotEmpty() || vm.lyricHits.isNotEmpty()) item(key = "ytT") { Caption("찾은 음악") }
             when {
                 vm.searching -> item(key = "wait") { SkeletonList(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
                 vm.searchError != null -> item(key = "err") { EmptyState(Icons.Default.SearchOff, "검색하지 못했어요", vm.searchError) }
-                else -> itemsIndexed(results, key = { i, t -> "$i${t.url}" }) { i, t ->
-                    val cur = vm.playingPid == SEARCH_PID && t.url == vm.playingUrl
-                    PlainRow(
-                        t.shownTitle, t.shownArtist, Modifier.animateItem().padding(top = if (i == 0) 10.dp else 0.dp), live = if (cur) vm.isPlaying else null,
-                        onClick = { vm.playList(results, SEARCH_PID, i) }, onLongClick = { onTrackMenu(t, SEARCH_PID, i) }
-                    ) { thumb(t) }
+                else -> itemsIndexed(results, key = { i, x -> "$i${x.id}" }) { _, x ->
+                    val t = x.track
+                    if (t != null) SongLine(vm, t, Modifier.animateItem().padding(horizontal = SIDE - 6.dp), onMenu = { onTrackMenu(t, SEARCH_PID, -1) }) { vm.startRadio(t, quiet = true) }
+                    else PlainRow(x.title, x.sub, Modifier.animateItem(), onClick = { onOpen("yt:" + x.id) }, onLongClick = { onOpen("yt:" + x.id) }) {
+                        AsyncImage(model = x.art, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(56.dp).clip(if (x.kind == Ytm.Kind.ARTIST) CircleShape else RoundedCornerShape(10.dp)))
+                    }
                 }
             }
             return@LazyColumn
@@ -467,7 +505,7 @@ fun TopTabs(selected: AppTab?, onTab: (AppTab) -> Unit, modifier: Modifier = Mod
     val glass = rememberBackdrop()
     val pair = remember { GlassPair() }
     val gel = rememberGel()
-    Box(modifier.width(300.dp).height(46.dp)) {
+    Box(modifier.width(270.dp).height(46.dp)) {
         if (liquid) Box(Modifier.fillMaxSize().onSizeChanged { pair.a = Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) }.liquidPair(behind!!, pair, spec, dark, glass, gel))
         LensTabs(selected, onTab, { 0f }, {}, if (liquid) glass else null, gel, inline = true)
     }
@@ -483,7 +521,7 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
     val dark = cs.background.luminance() < 0.5f
     val tick = rememberTick()
     val scope = rememberCoroutineScope()
-    val tabs = AppTab.entries
+    val tabs = AppTab.bar
     val behind = LocalBackdrop.current
     val lensSpec = remember(dark) { GlassSpecs.lens(dark) }
     val home = (selected ?: AppTab.HOME).ordinal
@@ -616,7 +654,7 @@ val WIDE_BAR_HEIGHT = 84.dp
 
 /** 태블릿 아래 재생 막대: 왼쪽 지금 곡 · 가운데 조작과 재생 바 · 오른쪽 대기열/펼치기 */
 @Composable
-fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier: Modifier = Modifier) {
+fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier: Modifier = Modifier, onSide: (() -> Unit)? = null) {
     val slow = rememberSlowClock(vm.isPlaying)
     GlassSurface(modifier.fillMaxWidth().height(WIDE_BAR_HEIGHT).onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 24f) }.liveGlow(vm, 24.dp, thin = true), shape = RoundedCornerShape(24.dp), strong = true) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -676,6 +714,7 @@ fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier
                     Icon(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "좋아요", tint = if (fav) AlbumAccent.color else MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton(onClick = onQueue) { Icon(Icons.Default.QueueMusic, "대기열") }
+                if (onSide != null) IconButton(onClick = onSide) { Icon(Icons.Default.ViewSidebar, "옆판 펴기") }
                 IconButton(onClick = onOpen) { Icon(Icons.Default.OpenInFull, "재생 화면 펼치기", Modifier.size(20.dp)) }
             }
         }

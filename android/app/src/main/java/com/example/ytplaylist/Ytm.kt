@@ -1,0 +1,198 @@
+package com.example.ytplaylist
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+/**
+ * 음악만 나오는 YouTube Music 쪽 정보 (홈 추천·차트·가수·앨범·검색·라디오).
+ * 공식으로 공개된 통로가 아니라 바뀔 수 있어요. 막히면 IOException 을 던지고, 부르는 쪽이 예전 방식으로 대신해요.
+ * 네트워크 작업이라 IO 스레드에서 불러 주세요.
+ */
+object Ytm {
+    enum class Kind { SONG, ALBUM, ARTIST, LIST }
+
+    /** 화면에 놓이는 것 하나. 노래면 track, 나머지는 id 로 화면을 열어요 */
+    data class Item(val kind: Kind, val id: String, val title: String, val sub: String, val art: String?, val track: Track? = null) {
+        fun json(): JSONObject = JSONObject().put("k", kind.name).put("id", id).put("t", title).put("s", sub).put("i", art ?: "").also { o -> track?.let { o.put("tr", Store.trackToJson(it)) } }
+
+        companion object {
+            fun of(o: JSONObject): Item? = runCatching {
+                Item(
+                    Kind.valueOf(o.getString("k")), o.getString("id"), o.optString("t"), o.optString("s"), o.optString("i").ifBlank { null },
+                    o.optJSONObject("tr")?.let { Store.parseTracks(JSONArray().put(it)).firstOrNull() }
+                )
+            }.getOrNull()
+
+            fun list(s: String?): List<Item> = runCatching { JSONArray(s ?: "[]").let { a -> (0 until a.length()).mapNotNull { of(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
+            fun save(l: List<Item>): String = JSONArray().apply { l.forEach { put(it.json()) } }.toString()
+        }
+    }
+
+    data class Shelf(val title: String, val items: List<Item>)
+
+    data class Page(val id: String, val kind: Kind, val title: String, val sub: String, val art: String?, val tracks: List<Track>, val shelves: List<Shelf>, val artist: String = "")
+
+    // ---------------- 요청 ----------------
+    private fun post(path: String, body: JSONObject, query: String = ""): JSONObject {
+        val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20241106.01.00").put("hl", "ko").put("gl", "KR")
+        body.put("context", JSONObject().put("client", client))
+        val r = Net.post("https://music.youtube.com/youtubei/v1/$path?prettyPrint=false$query", body.toString(), mapOf("Origin" to "https://music.youtube.com", "Referer" to "https://music.youtube.com/", "User-Agent" to "Mozilla/5.0"))
+            ?: throw IOException("음악 정보를 읽지 못했어요")
+        return JSONObject(r)
+    }
+
+    private fun walk(o: Any?, key: String, out: MutableList<Any>, max: Int) {
+        if (out.size >= max) return
+        when (o) {
+            is JSONObject -> for (k in o.keys()) { val v = o.get(k); if (k == key) { out += v; if (out.size >= max) return } else walk(v, key, out, max) }
+            is JSONArray -> for (i in 0 until o.length()) walk(o.get(i), key, out, max)
+        }
+    }
+
+    private fun all(o: Any?, key: String, max: Int = Int.MAX_VALUE): List<Any> = ArrayList<Any>().also { walk(o, key, it, max) }
+    private fun objs(o: Any?, key: String): List<JSONObject> = all(o, key).filterIsInstance<JSONObject>()
+    private fun one(o: Any?, key: String): Any? = all(o, key, 1).firstOrNull()
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+    private fun runs(o: JSONObject?): List<JSONObject> = o?.optJSONArray("runs")?.objects().orEmpty()
+    private fun text(o: JSONObject?): String = runs(o).joinToString("") { it.optString("text") }
+
+    private val SIZE = Regex("=w\\d+-h\\d+.*$")
+
+    /** 가장 큰 그림. 정사각형 앨범 그림은 544 크기로 통일 */
+    private fun art(o: Any?, wide: Boolean = false): String? {
+        val a = one(o, "thumbnails") as? JSONArray ?: return null
+        val u = a.objects().lastOrNull()?.optString("url")?.ifBlank { null } ?: return null
+        return when {
+            u.contains("i.ytimg.com") -> u.substringBefore('?')
+            wide -> SIZE.replace(u, "=w1600-h900-p-l90-rj")
+            else -> SIZE.replace(u, "=w544-h544-l90-rj")
+        }
+    }
+
+    private fun kindOf(id: String): Kind? = when {
+        id.startsWith("MPRE") -> Kind.ALBUM
+        id.startsWith("UC") || id.startsWith("MPLA") -> Kind.ARTIST
+        id.startsWith("VL") -> Kind.LIST
+        else -> null // 팟캐스트 등은 다루지 않아요
+    }
+
+    private val TIME = Regex("^\\d{1,2}(:\\d\\d){1,2}$")
+    internal fun seconds(s: String): Long = if (!TIME.matches(s)) 0L else s.split(':').fold(0L) { a, p -> a * 60 + p.toLong() }
+    private val SKIP = setOf("노래", "동영상", "앨범", "싱글", "EP", "아티스트", "재생목록", "•", "&", "")
+
+    private fun artistOf(l: List<JSONObject>): String {
+        val linked = l.filter { (one(it, "browseId") as? String)?.let { b -> kindOf(b) == Kind.ARTIST } == true }.map { it.optString("text") }
+        if (linked.isNotEmpty()) return linked.joinToString(", ")
+        return l.map { it.optString("text").trim() }.firstOrNull { it !in SKIP && !TIME.matches(it) && it != "•" }?.trim().orEmpty()
+    }
+
+    private fun song(vid: String, title: String, artist: String, art: String?, sec: Long, sub: String = artist) = Item(
+        Kind.SONG, vid, title, sub, art, Track("https://www.youtube.com/watch?v=$vid", title, artist, art ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg", sec)
+    )
+
+    private fun notMusic(o: Any?) = (one(o, "musicVideoType") as? String)?.contains("PODCAST") == true
+
+    /** 가로로 긴 줄 (검색 결과, 앨범·목록의 곡, 차트) */
+    private fun line(r: JSONObject, dArt: String? = null, dArtist: String = ""): Item? {
+        if (notMusic(r)) return null
+        val cols = r.optJSONArray("flexColumns")?.objects().orEmpty().map { it.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text") }
+        val title = text(cols.getOrNull(0)).ifBlank { return null }
+        val by = runs(cols.getOrNull(1))
+        val pic = art(r.optJSONObject("thumbnail")) ?: dArt
+        val open = r.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+        if (open.isNotEmpty()) return kindOf(open)?.let { k -> Item(k, open, title, by.joinToString("") { it.optString("text") }, pic) }
+        val vid = r.optJSONObject("playlistItemData")?.optString("videoId")?.ifBlank { null } ?: one(r.optJSONObject("overlay"), "videoId") as? String ?: return null
+        val times = r.optJSONArray("fixedColumns")?.objects().orEmpty().map { text(it.optJSONObject("musicResponsiveListItemFixedColumnRenderer")?.optJSONObject("text")) } + by.map { it.optString("text") }
+        return song(vid, title, artistOf(by).ifBlank { dArtist }, pic, times.firstNotNullOfOrNull { t -> seconds(t.trim()).takeIf { it > 0 } } ?: 0L)
+    }
+
+    /** 커버 아래 두 줄 글자가 있는 칸 */
+    private fun cover(r: JSONObject): Item? {
+        val title = text(r.optJSONObject("title")).ifBlank { return null }
+        val sub = r.optJSONObject("subtitle")
+        val nav = r.optJSONObject("navigationEndpoint")
+        val pic = art(r)
+        nav?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.isNotBlank() }?.let { b -> return kindOf(b)?.let { Item(it, b, title, text(sub), pic) } }
+        val vid = nav?.optJSONObject("watchEndpoint")?.optString("videoId")?.ifBlank { null } ?: return null
+        return if (notMusic(nav)) null else song(vid, title, artistOf(runs(sub)), pic, 0L, artistOf(runs(sub)))
+    }
+
+    private fun shelves(j: Any?): List<Shelf> = objs(j, "musicCarouselShelfRenderer").mapNotNull { s ->
+        val title = text(s.optJSONObject("header")?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")?.optJSONObject("title"))
+        val items = s.optJSONArray("contents")?.objects().orEmpty().mapNotNull { c -> c.optJSONObject("musicTwoRowItemRenderer")?.let(::cover) ?: c.optJSONObject("musicResponsiveListItemRenderer")?.let { line(it) } }.distinctBy { it.kind.name + it.id }
+        if (title.isBlank() || items.isEmpty() || title.contains("팟캐스트") || title.contains("에피소드")) null else Shelf(title, items)
+    }
+
+    private fun browse(id: String) = post("browse", JSONObject().put("browseId", id))
+
+    // ---------------- 홈 ----------------
+    fun home(): List<Shelf> {
+        val j = browse("FEmusic_home")
+        val more = (objs(j, "nextContinuationData").firstOrNull()?.optString("continuation"))?.takeIf { it.isNotBlank() }?.let { c ->
+            runCatching { shelves(post("browse", JSONObject(), "&ctoken=$c&continuation=$c&type=next")) }.getOrNull()
+        }.orEmpty()
+        return (shelves(j) + more).distinctBy { it.title }
+    }
+
+    fun newAlbums(): List<Item> = shelves(browse("FEmusic_new_releases")).firstOrNull { s -> s.items.all { it.kind == Kind.ALBUM } }?.items.orEmpty()
+
+    /** 한국 인기 차트 */
+    fun chart(): List<Track> {
+        val j = post("browse", JSONObject().put("browseId", "FEmusic_charts").put("formData", JSONObject().put("selectedValues", JSONArray().put("KR"))))
+        val lists = shelves(j).flatMap { it.items }.filter { it.kind == Kind.LIST && !it.title.contains("라이브") }
+        val id = (lists.firstOrNull { it.title.contains("Top") && it.title.contains("100") } ?: lists.firstOrNull())?.id ?: return emptyList()
+        return page(id).tracks
+    }
+
+    // ---------------- 찾기 ----------------
+    private const val TAIL = "AWoKEAkQBRAKEAMQBA%3D%3D"
+    enum class Find(val label: String, val code: String) { SONG("노래", "EgWKAQII"), ARTIST("가수", "EgWKAQIg"), ALBUM("앨범", "EgWKAQIY"), VIDEO("뮤비·커버", "EgWKAQIQ") }
+
+    fun search(q: String, f: Find): List<Item> =
+        objs(post("search", JSONObject().put("query", q).put("params", f.code + TAIL)), "musicResponsiveListItemRenderer").mapNotNull { line(it) }.distinctBy { it.id }
+
+    fun suggest(q: String): List<String> =
+        objs(post("music/get_search_suggestions", JSONObject().put("input", q)), "searchSuggestionRenderer").map { text(it.optJSONObject("suggestion")) }.filter { it.isNotBlank() }
+
+    fun artistId(name: String): String? {
+        val l = search(name, Find.ARTIST)
+        return (l.firstOrNull { it.title.equals(name, true) } ?: l.firstOrNull())?.id
+    }
+
+    // ---------------- 비슷한 곡 ----------------
+    private fun mix(vid: String): List<JSONObject> =
+        objs(post("next", JSONObject().put("videoId", vid).put("playlistId", "RDAMVM$vid").put("isAudioOnly", true)), "playlistPanelVideoRenderer")
+
+    /** 이 곡에서 이어지는 음악 라디오. 음악이 아닌 영상이면 빈 목록 */
+    fun radio(vid: String): List<Track> = mix(vid).filterNot(::notMusic).mapNotNull { r ->
+        val id = r.optString("videoId")
+        val t = text(r.optJSONObject("title"))
+        val sec = seconds(text(r.optJSONObject("lengthText")).trim())
+        if (id.isBlank() || id == vid || t.isBlank() || (sec != 0L && sec !in 45..900)) null else song(id, t, artistOf(runs(r.optJSONObject("longBylineText"))), art(r), sec).track
+    }.distinctBy { it.url }
+
+    /** 이 영상이 음악인지 (새 노래 알림에서 예고편·브이로그를 걸러요) */
+    fun isMusic(vid: String): Boolean = mix(vid).firstOrNull { it.optString("videoId") == vid }?.let { !notMusic(it) } ?: false
+
+    // ---------------- 가수 · 앨범 · 목록 ----------------
+    fun page(id: String): Page {
+        val j = browse(id)
+        val kind = kindOf(id) ?: Kind.LIST
+        if (kind == Kind.ARTIST) {
+            val h = j.optJSONObject("header")?.let { it.optJSONObject("musicImmersiveHeaderRenderer") ?: it.optJSONObject("musicVisualHeaderRenderer") }
+            val name = text(h?.optJSONObject("title"))
+            val pic = art(h, wide = true)
+            val top = objs(j, "musicShelfRenderer").firstOrNull()?.optJSONArray("contents")?.objects().orEmpty()
+                .mapNotNull { c -> c.optJSONObject("musicResponsiveListItemRenderer")?.let { line(it, pic, name) } }.mapNotNull { it.track }
+            val fans = text(h?.optJSONObject("monthlyListenerCount")).ifBlank { (one(h, "subscriberCountText") as? JSONObject)?.let { "구독자 " + text(it) }.orEmpty() }
+            return Page(id, kind, name, fans, pic, top, shelves(j))
+        }
+        val h = objs(j, "musicResponsiveHeaderRenderer").firstOrNull() ?: objs(j, "musicDetailHeaderRenderer").firstOrNull()
+        val pic = art(h)
+        val by = text(h?.optJSONObject("straplineTextOne"))
+        val body = objs(j, "musicPlaylistShelfRenderer").firstOrNull() ?: objs(j, "musicShelfRenderer").firstOrNull()
+        val tracks = body?.optJSONArray("contents")?.objects().orEmpty().mapNotNull { c -> c.optJSONObject("musicResponsiveListItemRenderer")?.let { line(it, pic, by) } }.mapNotNull { it.track }
+        return Page(id, kind, text(h?.optJSONObject("title")), text(h?.optJSONObject("subtitle")), pic, tracks, shelves(j), by)
+    }
+}

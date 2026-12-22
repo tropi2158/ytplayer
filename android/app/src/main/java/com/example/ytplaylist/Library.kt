@@ -393,8 +393,8 @@ fun PickTargetSheet(vm: MainViewModel, from: String, tracks: List<Track>, onDism
                 }
             }
             line(Icons.Default.Add, "새 플레이리스트 만들기") { naming = true }
-            vm.playlists.filter { it.id != from }.forEach { p ->
-                line(if (p.id == FAV_ID) Icons.Default.Favorite else Icons.Default.LibraryMusic, "${if (p.id == FAV_ID) "좋아요" else p.name} · ${p.tracks.size}곡") {
+            (vm.playlists.filter { it.id == FAV_ID && it.id != from } + matchLists(vm.playlists.filter { it.id != FAV_ID && it.id != from }, tracks)).forEach { p ->
+                line(if (p.id == FAV_ID) Icons.Default.Favorite else Icons.Default.LibraryMusic, "${if (p.id == FAV_ID) "좋아요" else p.name} · ${p.tracks.size}곡" + matchNote(p, tracks)) {
                     vm.copyMany(tracks, p.id)
                     onDone()
                 }

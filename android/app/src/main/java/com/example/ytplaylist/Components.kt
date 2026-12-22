@@ -276,11 +276,10 @@ fun TrackRow(
             }
             .alpha(if (dimmed) 0.4f else 1f)
 
-        val click = Modifier.combinedClickable(
+        val click = (if (picked == null) Modifier.dragSong(t, onLongClick) else Modifier).combinedClickable(
             interactionSource = source,
             indication = LocalIndication.current,
-            onClick = { tick(); onClick() },
-            onLongClick = { longTick(); onLongClick() }
+            onClick = { tick(); onClick() }
         )
 
         if (selected) {

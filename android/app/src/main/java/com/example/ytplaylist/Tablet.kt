@@ -3,6 +3,8 @@ package com.example.ytplaylist
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 
 /*
  * 태블릿 배치 (5.8, 사용자가 고른 시안 B)
@@ -67,7 +70,7 @@ fun HomeTiles(vm: MainViewModel, lists: List<Playlist>, side: androidx.compose.u
 /** 오른쪽 옆판: 커버 · 제목 · 재생 바 · 조작 · 다음 곡/가사. 커버를 누르면 큰 재생 화면 */
 @Composable
 fun NowSide(
-    vm: MainViewModel, modifier: Modifier, onOpen: () -> Unit, onQueue: () -> Unit, onEq: () -> Unit, onArtist: () -> Unit, onInfo: () -> Unit
+    vm: MainViewModel, modifier: Modifier, onOpen: () -> Unit, onQueue: () -> Unit, onEq: () -> Unit, onArtist: () -> Unit, onInfo: () -> Unit, onFold: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val on = cs.onSurface
@@ -81,7 +84,18 @@ fun NowSide(
     LaunchedEffect(lyrics, vm.playingUrl) { if (lyrics) vm.loadLyrics() }
     val shape = RoundedCornerShape(28.dp)
     val drop = rememberBackdrop()
-    BoxWithConstraints(modifier.onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 28f) }.clip(shape)) {
+    // 오른쪽으로 밀면 접혀요
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val far = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.toPx() }
+    BoxWithConstraints(
+        modifier.onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 28f); DragHub.spots["side"] = it.boundsInRoot() }.graphicsLayer { translationX = slide.value }
+            .draggable(
+                rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d).coerceAtLeast(0f)) } }, androidx.compose.foundation.gestures.Orientation.Horizontal,
+                onDragStopped = { v -> if (slide.value > far || v > 1400f) onFold() else slide.animateTo(0f, androidx.compose.animation.core.spring(0.75f, 400f)) }
+            ).clip(shape)
+    ) {
+        DisposableEffect(Unit) { onDispose { DragHub.spots.remove("side") } }
         // 낮은 화면(작은 태블릿)에서는 커버를 작게 해서 다음 곡이 보이게
         val low = maxHeight < 660.dp
         Box(Modifier.fillMaxSize().backdropSource(drop)) {
@@ -132,6 +146,7 @@ fun NowSide(
                     SideIcon(Icons.Default.GraphicEq, "소리", soundLabel(vm.speed).isNotEmpty()) { sound = true }
                     SideIcon(Icons.Default.Bedtime, "타이머", SleepTimer.active) { sleep = true }
                     SideIcon(Icons.Default.QueueMusic, "대기열 고치기", false, onQueue)
+                    SideIcon(Icons.Default.KeyboardDoubleArrowRight, "옆판 접기", false, onFold)
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {

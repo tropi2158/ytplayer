@@ -57,6 +57,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("yt", Context.MODE_PRIVATE)
 
     init {
+        Trash.load(prefs)
         // 5.0 심플 UI: 처음 한 번만 흑백으로 맞춰요. 그 뒤에 설정에서 색을 켜면 그대로 둬요
         if (!prefs.getBoolean("simple_ui", false)) prefs.edit().putBoolean("simple_ui", true)
             .putInt("accent", ACCENTS.indexOfFirst { it.second == MONO }.coerceAtLeast(0)).putBoolean("dynamic", false).putBoolean("art_color", false).apply()
@@ -548,7 +549,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 최근 찾은 말 (찾기 탭에 칩으로) */
     var recentQueries by mutableStateOf((prefs.getString("recent_q", "") ?: "").split("\n").filter { it.isNotBlank() })
     fun clearQueries() { recentQueries = emptyList(); prefs.edit().remove("recent_q").apply() }
-    fun clearSearch() { lyricHits = emptyList(); searchResults = emptyList(); searchError = null; lastQuery = "" }
+    fun clearSearch() { searchJob?.cancel(); searching = false; suggestions = emptyList(); searchItems = emptyList(); lyricHits = emptyList(); searchResults = emptyList(); searchError = null; lastQuery = "" }
 
     /** 가사 한 줄로 찾기: 들어 본 곡의 저장된 가사 → 유튜브 */
     var lyricHits by mutableStateOf<List<Track>>(emptyList())
@@ -565,25 +566,224 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun search(q: String) {
+    /** 무엇을 찾을지: 노래 · 가수 · 앨범 · 뮤비·커버, null 이면 유튜브 전체 */
+    var find by mutableStateOf<Ytm.Find?>(Ytm.Find.SONG)
+        private set
+    var searchItems by mutableStateOf<List<Ytm.Item>>(emptyList())
+        private set
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var searchJob: kotlinx.coroutines.Job? = null
+    private var suggestJob: kotlinx.coroutines.Job? = null
+
+    fun suggest(q: String) {
+        suggestJob?.cancel()
+        if (q.isBlank() || !online || extractUrl(q) != null) { suggestions = emptyList(); return }
+        suggestJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(180)
+            suggestions = runCatching { withContext(Dispatchers.IO) { Ytm.suggest(q) } }.getOrDefault(emptyList()).take(7)
+        }
+    }
+
+    fun findAs(f: Ytm.Find?) { find = f; if (lastQuery.isNotEmpty()) search(lastQuery, f) }
+
+    fun search(q: String, kind: Ytm.Find? = find) {
         lyricHits = emptyList()
+        suggestJob?.cancel()
+        suggestions = emptyList()
         val query = q.trim()
         if (query.isEmpty()) return
+        find = kind
         lastQuery = query
         recentQueries = (listOf(query) + recentQueries.filterNot { it.equals(query, ignoreCase = true) }).take(10)
         prefs.edit().putString("recent_q", recentQueries.joinToString("\n")).apply()
         searching = true
         searchError = null
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             try {
-                searchResults = withContext(Dispatchers.IO) { YtRepo.search(query) }
-                if (searchResults.isEmpty()) searchError = "검색 결과가 없어요"
+                val r = withContext(Dispatchers.IO) { if (kind == null) null else Ytm.search(query, kind) }
+                    ?: withContext(Dispatchers.IO) { YtRepo.search(query) }.map { Ytm.Item(Ytm.Kind.SONG, it.url, it.title, it.artist, it.thumb, it) }
+                searchItems = r
+                searchResults = r.mapNotNull { it.track }
+                if (r.isEmpty()) searchError = "'$query' 결과가 없어요"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 searchError = friendlyError(e)
             }
             searching = false
         }
     }
+
+    // ================= 음악 앱 홈 (6.0) =================
+    var homeSongs by mutableStateOf<List<Track>>(emptyList())
+        private set
+    /** homeSongs 가 들은 기록으로 고른 곡이면 true, 누구에게나 같은 추천이면 false */
+    var homeMine by mutableStateOf(false)
+        private set
+    var homeChart by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var homeNew by mutableStateOf<List<Ytm.Item>>(emptyList())
+        private set
+    var homeShelves by mutableStateOf<List<Ytm.Shelf>>(emptyList())
+        private set
+    var homeBusy by mutableStateOf(false)
+        private set
+    private var homeAt = 0L
+
+    private fun tracksJson(l: List<Track>) = org.json.JSONArray().apply { l.forEach { put(Store.trackToJson(it)) } }
+
+    /** 저장해 둔 홈을 먼저 보여주고, 3시간이 지났으면 새로 불러와요 */
+    fun loadHome(force: Boolean = false) {
+        if (homeAt == 0L && homeSongs.isEmpty()) runCatching {
+            val o = org.json.JSONObject(prefs.getString("home_cache", null) ?: return@runCatching)
+            homeSongs = Store.parseTracks(o.getJSONArray("songs")); homeMine = o.optBoolean("mine")
+            homeChart = Store.parseTracks(o.getJSONArray("chart"))
+            homeNew = Ytm.Item.list(o.getJSONArray("new").toString())
+            homeShelves = o.getJSONArray("shelves").let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Ytm.Shelf(it.getString("t"), Ytm.Item.list(it.getJSONArray("l").toString())) } } }
+            homeAt = o.getLong("at")
+        }
+        if (homeBusy || !online || (!force && System.currentTimeMillis() - homeAt < 3 * 3600_000L)) return
+        homeBusy = true
+        viewModelScope.launch {
+            // 묶음마다 따로 불러서, 하나가 안 돼도 나머지는 보여요
+            val feed = async(Dispatchers.IO) { runCatching { Ytm.home() }.getOrDefault(emptyList()) }
+            val chart = async(Dispatchers.IO) { runCatching { Ytm.chart() }.getOrDefault(emptyList()) }
+            val fresh = async(Dispatchers.IO) { runCatching { Ytm.newAlbums() }.getOrDefault(emptyList()) }
+            val mine = async(Dispatchers.IO) { runCatching { forMe() }.getOrDefault(emptyList()) }
+            val my = mine.await().filterNot { Blocked.has(it.url) }
+            val shelves = feed.await()
+            val songs = my.ifEmpty { shelves.firstOrNull { s -> s.items.all { it.track != null } }?.items?.mapNotNull { it.track }.orEmpty() }
+            if (songs.isNotEmpty()) { homeSongs = songs; homeMine = my.isNotEmpty() }
+            chart.await().take(40).let { if (it.isNotEmpty()) homeChart = it }
+            fresh.await().let { if (it.isNotEmpty()) homeNew = it }
+            shelves.filter { s -> s.items.all { it.kind == Ytm.Kind.LIST } }.take(3).let { if (it.isNotEmpty()) homeShelves = it }
+            if (songs.isNotEmpty() || homeChart.isNotEmpty()) {
+                homeAt = System.currentTimeMillis()
+                val o = org.json.JSONObject().put("at", homeAt).put("mine", homeMine).put("songs", tracksJson(homeSongs)).put("chart", tracksJson(homeChart)).put("new", org.json.JSONArray(Ytm.Item.save(homeNew)))
+                    .put("shelves", org.json.JSONArray().apply { homeShelves.forEach { put(org.json.JSONObject().put("t", it.title).put("l", org.json.JSONArray(Ytm.Item.save(it.items)))) } })
+                prefs.edit().putString("home_cache", o.toString()).apply()
+            }
+            homeBusy = false
+        }
+    }
+
+    /** 요즘 자주 들은 곡 셋에서 이어지는 라디오를 번갈아 섞어요 */
+    private fun forMe(): List<Track> {
+        val now = System.currentTimeMillis()
+        val heard = Stats.snapshot(prefs).tracks.filter { videoIdOf(it.url) != null }
+        val seeds = (heard.filter { now - it.last < 45 * 86_400_000L }.sortedByDescending { it.count }.take(12).ifEmpty { heard.sortedByDescending { it.count }.take(12) }.map { it.url }
+            .ifEmpty { playlists.flatMap { it.tracks }.map { it.url } }).shuffled().take(3)
+        val rows = seeds.map { u -> runCatching { Ytm.radio(videoIdOf(u)!!) }.getOrDefault(emptyList()) }
+        return (0 until 12).flatMap { i -> rows.mapNotNull { it.getOrNull(i) } }.distinctBy { it.url }.take(24)
+    }
+
+    /** 홈·가수·앨범 화면의 곡 묶음을 통째로 재생 */
+    fun playShelf(list: List<Track>, id: String, name: String, index: Int, shuffle: Boolean = false) {
+        val c = controller ?: return
+        if (index !in list.indices) return
+        rememberQueue("yt:$id", name, list)
+        c.shuffleModeEnabled = false
+        playList(list, "yt:$id", index)
+        if (shuffle) c.shuffleModeEnabled = true
+    }
+
+    /** 가수 재생: 인기곡 뒤로 그 가수에서 이어지는 라디오 */
+    fun playArtist(p: Ytm.Page, shuffle: Boolean = false) {
+        val list = if (shuffle) p.tracks.shuffled() else p.tracks
+        playShelf(list, p.id, p.title, 0)
+        prefs.edit().putBoolean("radio_force", true).apply()
+    }
+
+    /** 플레이리스트가 아닌 묶음도 앱을 다시 열면 이어 듣게 */
+    var queueName by mutableStateOf(prefs.getString("rq_name", "") ?: "")
+        private set
+    private fun rememberQueue(pid: String, name: String, list: List<Track>) {
+        queueName = name
+        prefs.edit().putString("rq_pid", pid).putString("rq_name", name).putString("rq_tracks", tracksJson(list.take(300)).toString()).apply()
+    }
+
+    // ----- 가수·앨범 화면 -----
+    val pages = androidx.compose.runtime.mutableStateMapOf<String, Ytm.Page>()
+    val pageErrors = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    private val pageLoading = HashSet<String>()
+
+    /** id = 유튜브 뮤직 id, 또는 "artist:이름" */
+    fun loadPage(id: String, force: Boolean = false) {
+        if ((!force && pages.containsKey(id)) || !pageLoading.add(id)) return
+        pageErrors.remove(id)
+        viewModelScope.launch {
+            try {
+                val p = withContext(Dispatchers.IO) {
+                    val real = if (id.startsWith("artist:")) Ytm.artistId(id.removePrefix("artist:")) ?: throw java.io.IOException("이 가수를 찾지 못했어요") else id
+                    Ytm.page(real)
+                }
+                if (pages.size > 40) pages.clear()
+                if (p.title.isBlank()) pageErrors[id] = "내용이 비어 있어요" else pages[id] = p
+            } catch (e: Exception) {
+                pageErrors[id] = if (!online) "인터넷에 연결되어 있지 않아요" else e.message ?: "잠시 뒤에 다시 해 주세요"
+            }
+            pageLoading.remove(id)
+        }
+    }
+
+    // ----- 구독 · 담은 앨범 -----
+    var follows by mutableStateOf(Ytm.Item.list(prefs.getString("follows", null)))
+        private set
+    var saved by mutableStateOf(Ytm.Item.list(prefs.getString("saved_items", null)))
+        private set
+    var followNew by mutableStateOf(Ytm.Item.list(prefs.getString("follow_new", null)))
+        private set
+    fun isFollowing(id: String) = follows.any { it.id == id }
+    fun isSaved(id: String) = saved.any { it.id == id }
+
+    fun toggleFollow(x: Ytm.Item) {
+        val on = !isFollowing(x.id)
+        val before = follows
+        fun put(l: List<Ytm.Item>) {
+            follows = l
+            prefs.edit().putString("follows", Ytm.Item.save(l)).apply()
+            // 홈의 '구독한 가수의 새 음악'도 바로 맞춰요
+            viewModelScope.launch {
+                runCatching { withContext(Dispatchers.IO) { NewReleases.checkFollows(getApplication()) } }
+                followNew = Ytm.Item.list(prefs.getString("follow_new", null))
+            }
+        }
+        put(if (on) listOf(x) + follows else follows.filterNot { it.id == x.id })
+        if (on && !releaseAlert) updateReleaseAlert(true)
+        if (on) toast("${x.title}을(를) 구독했어요. 새 음악이 나오면 알려줄게요") else toast("구독을 취소했어요") { put(before) }
+    }
+
+    fun toggleSaved(x: Ytm.Item) {
+        val on = !isSaved(x.id)
+        val before = saved
+        fun put(l: List<Ytm.Item>) { saved = l; prefs.edit().putString("saved_items", Ytm.Item.save(l)).apply() }
+        put(if (on) listOf(x) + saved else saved.filterNot { it.id == x.id })
+        if (on) toast("보관함에 담았어요") else toast("보관함에서 뺐어요") { put(before) }
+    }
+
+    /** 내 목록에 있는 이 가수의 곡 */
+    fun songsBy(name: String): List<Track> {
+        val n = name.lowercase().substringBefore('(').trim()
+        return if (n.length < 2) emptyList() else playlists.flatMap { it.tracks }.distinctBy { it.url }.filter { it.shownArtist.lowercase().contains(n) }.take(50)
+    }
+
+    // ----- 휴지통 · 옆판 -----
+    fun clearTrash() = Trash.clear(prefs)
+    fun restoreTrash(e: Trash.Entry) {
+        Trash.remove(prefs, e)
+        val now = playlists.firstOrNull { it.id == (if (e.pid.isEmpty()) e.list.id else e.pid) }
+        if (e.pid.isNotEmpty() && now != null) {
+            val add = e.list.tracks.filter { t -> now.tracks.none { it.url == t.url } }
+            updatePlaylists(playlists.map { if (it.id == now.id) it.copy(tracks = it.tracks + add, added = if (it.url.isBlank()) it.added else (it.added + add).distinctBy { a -> a.url }, hidden = it.hidden - add.map { a -> a.url }.toSet()) else it })
+            if (now.id == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        } else updatePlaylists(playlists + e.list.copy(id = if (now != null || e.pid.isNotEmpty()) Store.newId() else e.list.id))
+        toast("되살렸어요")
+    }
+    var sideOpen by mutableStateOf(prefs.getBoolean("side_open", true))
+        private set
+    fun updateSideOpen(v: Boolean) { sideOpen = v; putBool("side_open", v) }
 
     /** 곡 목록을 통째로 대기열에 넣고 index부터 재생 */
     fun playList(list: List<Track>, pid: String, index: Int) {
@@ -815,7 +1015,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pid = prefs.getString("resume_pid", null) ?: return
         val url = prefs.getString("resume_url", null)
         val pos = prefs.getLong("resume_pos", 0L)
-        val pl = playlists.firstOrNull { it.id == pid } ?: return
+        val pl = playlists.firstOrNull { it.id == pid }
+            ?: if (pid == prefs.getString("rq_pid", null)) Playlist(pid, "", "", runCatching { Store.parseTracks(org.json.JSONArray(prefs.getString("rq_tracks", "[]"))) }.getOrDefault(emptyList())) else return
         if (pl.tracks.isEmpty()) return
         val idx = pl.tracks.indexOfFirst { it.url == url }
         c.setMediaItems(pl.tracks.map { it.toMediaItem(pl.id) }, idx.coerceAtLeast(0), if (idx >= 0) pos else 0L)
@@ -944,14 +1145,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startRadio(t: Track) {
+    fun startRadio(t: Track, quiet: Boolean = false) {
         val c = controller ?: return
         prefs.edit().putBoolean("radio_force", true).apply()
         c.shuffleModeEnabled = false
         c.setMediaItems(listOf(t.toMediaItem(RADIO_PID)), 0, 0L)
         c.prepare()
         c.play()
-        toast("'${t.title.take(20)}' 라디오를 시작해요")
+        if (!quiet) toast("'${t.title.take(20)}' 라디오를 시작해요")
     }
 
     fun loadInfo(url: String) {
@@ -1135,6 +1336,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val before = playlists.getOrNull(at) ?: return
         updatePlaylists(playlists.filterNot { it.id == id })
         if (selectedId == id) select((playlists.firstOrNull { it.id != FAV_ID } ?: playlists.first()).id)
+        Trash.add(prefs, "", before)
         toast("'${before.name}'을(를) 삭제했어요", restorer(before, at))
     }
 
@@ -1196,6 +1398,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else before.copy(tracks = rest, added = before.added.filter { it.url !in gone }, hidden = before.hidden + gone)
         updatePlaylists(playlists.map { if (it.id == pid) after else it })
         if (pid == FAV_ID) PlaybackEvents.favChangedByUi.tryEmit(Unit)
+        if (pid != FAV_ID) Trash.add(prefs, pid, before.copy(tracks = hit.sorted().map { before.tracks[it] }, added = emptyList(), hidden = emptySet()))
         toast(if (hit.size == 1) "목록에서 뺐어요" else "${hit.size}곡을 목록에서 뺐어요", restorer(before))
     }
 
@@ -1391,7 +1594,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(if (c.shuffleModeEnabled) "대기열에 추가했어요 (셔플 중이라 순서는 섞여요)" else "다음 곡으로 넣었어요")
     }
 
-    fun addToQueue(t: Track, pid: String) {
+    fun addToQueue(t: Track, pid: String, quiet: Boolean = false) {
         val c = controller ?: return
         val item = t.toMediaItem(pid)
         if (c.mediaItemCount == 0) {
@@ -1401,7 +1604,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             c.addMediaItem(item)
         }
-        toast("대기열 맨 뒤에 추가했어요")
+        if (!quiet) toast("대기열 맨 뒤에 추가했어요")
     }
 
     fun togglePlay() {

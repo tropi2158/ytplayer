@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 40 / "5.9"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 41 / "6.0"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -36,6 +36,8 @@
 - **자연스럽게 쓰기**(5.7): `Ux.kt` — `Suggest`(같은 행동을 되풀이할 때만 기능을 한 번 물어봐요: 앞부분 넘기기→시작 지점, 되감기→구간 반복, 자주 넘김→안 듣기, 밤→타이머), `QuickTiles`(메뉴 맨 위 자주 쓰는 네 칸), `PlayerUi.ask`("sound"·"timer"·"lyrics"·"more"), `SettingsUi.open`(설정 묶음 바로 펼치기). 재생 화면 아래 막대는 가사·소리·타이머·대기열이고, 소리에 관한 건 모두 `SoundSheet` 하나에. 새 기능을 넣으면 `Features.kt`에 위치와 `open` 키도 적어요(설정 찾기가 이걸 써요)
 - **5.8 기능**: `Pip.kt`(다른 앱 위 작은 가사 창), 곡에서 싫은 부분 빼기(`SongPrefs.cuts`), 목록마다 듣던 자리(`lp_<목록 id>`, `playOrResume`), 같은 가수 띄엄띄엄(`ShuffleSmart.spread`), 키보드 단축키(`MainActivity.onKeyDown`). 화면이 돌아가거나 작은 창이 돼도 액티비티를 다시 만들지 않아요(`configChanges`)
 - **애플식 움직임**(5.9): `Moves.kt` — 누름은 물결 대신 `SpringPress`(앱 전체 `LocalIndication`)·`springClick`(칸 통째로), 끝은 `rubberBand`(`fadeUnderStatusBar`에 포함), 누른 커버에서 자라나는 화면 `Zoom`, 재생 막대·옆판이 그대로 커지는 재생 화면 `RectMorph`+`ArtMorph.bar`, 아이콘 `popOn`·`rememberSlideKick`. 뒤로 밀기는 손가락을 따라와요(`PredictiveBackHandler`, `SeekableTransitionState`)
+- **일반 음악 앱**(6.0, 사용자: "플레이리스트보다도 일반 음악 앱처럼"): 탭은 홈·찾기·보관함(`AppTab.bar`), 설정은 톱니바퀴. `Ytm.kt`(YouTube Music 비공식 통로: 홈·차트·검색·라디오·가수/앨범. `YTM_LIVE=1 gradle testDebugUnitTest`로 실제 서버 시험), `Listen.kt`(홈 `ListenHome`, 가수·앨범 `RemoteScreen`), 보관함은 `Simple.kt`의 `HomeScreen`. 화면 id가 `yt:<id>`면 원격 화면이고 `NavStack`에 쌓여요. 추천은 `YtRepo.related`→음악 라디오만(일반 영상으로 채우지 않기). 가수 구독은 `follows`+`NewReleases.checkFollows`
+- **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 운전 모드, 뮤직비디오 `VideoPane`, 작년 오늘), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)
 - **기타**: `Spectrum.kt`(FFT), `SoundFx.kt`(소리 효과 스위치·처리기), `SoundDsp.kt`(노래방 목소리 빼기·8D·편안한 이어폰 계산, `gradle testDebugUnitTest`로 확인), `LyricsExtra.kt`(번역·발음), `PlayerWidget.kt`(홈 화면 위젯 4종), `PlayTileService.kt`

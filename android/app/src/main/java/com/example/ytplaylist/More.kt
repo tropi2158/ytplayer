@@ -58,6 +58,7 @@ import kotlin.math.abs
 
 /** 5.2에서 더한 기능들의 창 상태 */
 object MoreUi {
+    var trash by mutableStateOf(false)
     /** 고치는 중인 조건 목록 (새로 만들 때는 빈 규칙) */
     var rule by mutableStateOf<SmartRule?>(null)
     /** 재생 화면의 커버 자리에 뮤직비디오 보이기 */
@@ -184,7 +185,8 @@ object NewReleases {
                 val vid = Regex("<yt:videoId>(.*?)</yt:videoId>").find(e)?.groupValues?.get(1) ?: return@forEach
                 if (!seen.add(vid) || first) return@forEach
                 val title = android.text.Html.fromHtml(Regex("<title>(.*?)</title>").find(e)?.groupValues?.get(1) ?: "", 0).toString()
-                if (title.contains("#shorts", true)) return@forEach
+                // 예고편·브이로그 말고 노래만
+                if (title.contains("#shorts", true) || !runCatching { Ytm.isMusic(vid) }.getOrDefault(true)) return@forEach
                 found += Track("https://www.youtube.com/watch?v=$vid", title, n, "https://i.ytimg.com/vi/$vid/hqdefault.jpg", 0L)
             }
         }
@@ -193,6 +195,42 @@ object NewReleases {
             .putString("rel_known", known.filter { it.isNotBlank() }.joinToString(","))
             .putString("releases", JSONArray().apply { all.forEach { put(Store.trackToJson(it)) } }.toString()).apply()
         return found
+    }
+
+    /** 구독한 가수의 최근 앨범·싱글. 새로 나온 것만 돌려주고, 홈에 보여줄 목록을 저장해요 */
+    fun checkFollows(ctx: Context): List<Ytm.Item> {
+        val p = ctx.applicationContext.getSharedPreferences("yt", Context.MODE_PRIVATE)
+        val who = Ytm.Item.list(p.getString("follows", null)).take(40)
+        if (who.isEmpty()) { p.edit().remove("follow_new").apply(); return emptyList() }
+        val seen = LinkedHashSet((p.getString("follow_seen", "") ?: "").split(",").filter { it.isNotBlank() })
+        val fresh = ArrayList<Ytm.Item>()
+        val shelf = ArrayList<List<Ytm.Item>>()
+        for (a in who) {
+            val page = runCatching { Ytm.page(a.id) }.getOrNull() ?: continue
+            val all = page.shelves.filter { it.title == "앨범" || it.title.startsWith("싱글") }.flatMap { it.items }.filter { it.kind == Ytm.Kind.ALBUM }
+                .map { it.copy(sub = a.title + " · " + it.sub) }.sortedByDescending { Regex("(\\d{4})년").find(it.sub)?.groupValues?.get(1)?.toInt() ?: 0 }
+            val first = !seen.contains("@" + a.id)
+            all.forEach { if (seen.add(it.id) && !first) fresh += it }
+            seen.add("@" + a.id)
+            shelf += all.take(3)
+        }
+        // 가수마다 돌아가며 하나씩, 새로 나온 건 맨 앞에
+        val mixed = (0 until 3).flatMap { i -> shelf.mapNotNull { it.getOrNull(i) } }
+        p.edit().putString("follow_new", Ytm.Item.save((fresh + mixed).distinctBy { it.id }.take(30))).putString("follow_seen", seen.toList().takeLast(4000).joinToString(",")).apply()
+        return fresh
+    }
+
+    fun notifyFollows(ctx: Context, l: List<Ytm.Item>) {
+        if (l.isEmpty()) return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "신곡 알림", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(ctx, 4102, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        runCatching {
+            nm.notify(
+                4103, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_w_play).setContentTitle(l.map { it.sub.substringBefore(" · ") }.distinct().joinToString(", ") + "의 새 음악")
+                    .setContentText(l.joinToString(", ") { it.title }).setContentIntent(open).setAutoCancel(true).build()
+            )
+        }
     }
 
     fun notify(ctx: Context, l: List<Track>) {
@@ -217,6 +255,7 @@ class NewReleaseJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         scope.launch {
+            runCatching { NewReleases.notifyFollows(applicationContext, NewReleases.checkFollows(applicationContext)) }
             runCatching { NewReleases.notify(applicationContext, NewReleases.check(applicationContext)) }
             jobFinished(params, false)
         }

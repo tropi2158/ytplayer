@@ -51,17 +51,18 @@ adb shell am start -W -n $PKG/.MainActivity
 t() { adb shell input tap $1 $2; }
 # 사용자는 태블릿으로 써요: 가로(1280x800dp)부터
 adb shell wm size 1600x1000; adb shell wm density 200; sleep 14
-shot 20-tab-home 6
+shot 20-listen-home 14
+drag2() { adb shell input swipe $1 $2 $3 $4 $5; }
+drag2 500 800 500 250 500; shot 21-listen-down 5
+t 660 72; sleep 2; shot 22-library 5
+t 560 72; sleep 2; t 400 160; sleep 2; adb shell input text IU; shot 23-suggest 6; adb shell input keyevent 66; shot 24-search 9; back 2
+t 330 215; shot 25-artists 9
+t 300 290; shot 26-artist-page 10
+drag2 500 800 500 200 500; shot 27-artist-down 5
+back 4; shot 28-back 2
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
-shot 21-tab-playing 12
-t 150 420; shot 22-tab-list 6
-back 4; shot 22b-back-home 2; t 150 420; sleep 4
-t 1324 585; shot 23-side-lyrics 6
-t 1537 357; shot 24-side-more 7; back 3
-t 1340 160; shot 25-tab-player 7; back 4
-t 560 72; shot 26-tab-search 5
-t 670 72; shot 27-tab-settings 5
-t 440 72; sleep 2; adb shell cmd uimode night no; shot 28-tab-light 6; adb shell cmd uimode night yes; sleep 3
-adb shell wm size 1000x1600; sleep 8; shot 29-tab-portrait 5
-adb shell wm size 720x1600; adb shell wm density 280; sleep 8; shot 30-phone 5
+t 440 72; shot 29-home-playing 12
+adb shell cmd uimode night no; shot 30-home-light 6; adb shell cmd uimode night yes; sleep 3
+adb shell wm size 1000x1600; sleep 8; shot 31-portrait 5
+adb shell wm size 720x1600; adb shell wm density 280; sleep 8; shot 32-phone 5
 finish

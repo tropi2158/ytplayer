@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.ytplaylist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "5.9"
+        versionCode = 41
+        versionName = "6.0"
     }
 
     // 서명 키는 저장소에 넣지 않아요. CI는 GitHub Secrets에서 키 파일과 비밀번호를 받아요.
@@ -61,6 +61,7 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // 안드로이드 org.json 은 단위 시험에서 비어 있어요
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")

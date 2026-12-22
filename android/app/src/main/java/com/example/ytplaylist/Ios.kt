@@ -659,7 +659,11 @@ fun ModalBottomSheet(
 enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("홈", Icons.Default.Home),
     SEARCH("찾기", Icons.Default.Search),
-    SETTINGS("설정", Icons.Default.Settings)
+    LIBRARY("보관함", Icons.Default.LibraryMusic),
+    /** 막대에는 없고 홈·보관함 위의 톱니바퀴로 열어요 */
+    SETTINGS("설정", Icons.Default.Settings);
+
+    companion object { val bar = listOf(HOME, SEARCH, LIBRARY) }
 }
 
 /** 위로 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 서서히 사라지게 (iOS 스크롤 가장자리 효과) */

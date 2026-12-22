@@ -170,7 +170,7 @@ private fun PlayerPanel(
     val fav = vm.isFavorite(vm.playingUrl)
     val plName = vm.playlists.firstOrNull { it.id == vm.playingPid }
         ?.let { if (it.id == FAV_ID) "좋아요" else it.name }
-        ?: when (vm.playingPid) { RADIO_PID -> "비슷한 곡 라디오"; SEARCH_PID -> "검색 결과"; else -> "" }
+        ?: when (vm.playingPid) { RADIO_PID -> "비슷한 곡 라디오"; SEARCH_PID -> "검색 결과"; else -> if (vm.playingPid.startsWith("yt:")) vm.queueName else "" }
 
     BoxWithConstraints(
         Modifier

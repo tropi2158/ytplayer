@@ -70,6 +70,7 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             SwitchRow("음량 고르게", "영상마다 다른 소리 크기를 비슷하게 맞춰요", SoundFx.evenLoudness, SoundFx::updateEven)
             SwitchRow("베이스 진동", "베이스가 칠 때 폰이 살짝 진동해요", vm.bassHaptic, vm::updateBassHaptic)
             InsetGroup(Modifier.padding(top = 6.dp)) {
+                InsetRow(Icons.Default.Mic, "노래방 화면", "화면 가득 큰 가사와 반주", divider = true) { onDismiss(); FeatureNav.open("tool:KARAOKE") }
                 InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
             }
         }
@@ -215,68 +216,6 @@ fun NoteDialog(t: Track, onDismiss: () -> Unit) {
     )
 }
 
-/** 가수 페이지: 내 목록에 있는 이 가수 곡 + 유튜브 인기곡 */
-@Composable
-fun ArtistSheet(vm: MainViewModel, artist: String, onDismiss: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val name = TitleClean.artist(artist)
-    val mine = remember(artist) {
-        vm.playlists.flatMap { pl -> pl.tracks.map { pl.id to it } }
-            .filter { (_, t) -> TitleClean.artist(t.artist).equals(name, ignoreCase = true) || t.title.contains(name, ignoreCase = true) }
-            .distinctBy { it.second.url }
-    }
-    LaunchedEffect(artist) { vm.findArtist(artist) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = sheetColor()) {
-        androidx.compose.foundation.lazy.LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 640.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)
-        ) {
-            item {
-                Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
-                    Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                    Text("내 목록 ${mine.size}곡", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (mine.isNotEmpty()) Button(onClick = { vm.playList(mine.map { it.second }.shuffled(), "__artist__", 0); onDismiss() }) {
-                            Icon(Icons.Default.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("내 곡 섞어 듣기")
-                        }
-                        val first = mine.firstOrNull()?.second ?: vm.searchResults.firstOrNull()
-                        if (first != null) OutlinedButton(onClick = { vm.startRadio(first); onDismiss() }) { Text("이 가수 라디오") }
-                    }
-                }
-            }
-            if (mine.isNotEmpty()) {
-                item { Text("내 목록에 있는 곡", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
-                items(mine.size) { i ->
-                    val (pid, t) = mine[i]
-                    ArtistRow(t) { vm.playTrackIn(pid, t.url); onDismiss() }
-                }
-            }
-            item { Text("유튜브 인기곡", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
-            if (vm.searching) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp)) }
-            val res = vm.searchResults.take(15)
-            items(res.size) { i -> ArtistRow(res[i]) { vm.playList(res, SEARCH_PID, i); onDismiss() } }
-        }
-    }
-}
-
-@Composable
-private fun ArtistRow(t: Track, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        coil.compose.AsyncImage(
-            model = t.thumb, contentDescription = null, contentScale = ThumbCrop,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(t.shownTitle, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-            Text(t.shownArtist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
 
 /** 커버 꾸미기: 자동(콜라주) / 사진 / 이모지+색 */
 @Composable
