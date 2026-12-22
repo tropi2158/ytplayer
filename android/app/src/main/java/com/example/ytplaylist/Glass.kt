@@ -208,7 +208,7 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
     val phase = rememberDrift()
     val k = when {
         deep && dark -> 0.95f
-        dark -> 0.62f
+        dark -> 0.95f
         deep -> 0.55f
         else -> 0.42f
     }
@@ -251,12 +251,12 @@ fun GlassBackground(colors: List<Color>, modifier: Modifier = Modifier, deep: Bo
             drawRect(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.4f to base.copy(alpha = if (dark) 0.5f else 0.35f),
-                    1f to base.copy(alpha = if (deep) 0.82f else if (dark) 0.97f else 0.6f)
+                    0.4f to base.copy(alpha = if (dark) 0.32f else 0.35f),
+                    1f to base.copy(alpha = if (deep) 0.82f else if (dark) 0.80f else 0.6f)
                 )
             )
             // 전체를 한 번 더 살짝 눌러 어둡게
-            if (dark) drawRect(Color.Black.copy(alpha = if (deep) 0.18f else 0.25f))
+            if (dark) drawRect(Color.Black.copy(alpha = if (deep) 0.18f else 0.08f))
         }
     )
 }
@@ -323,9 +323,9 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                     // 홈: 훨씬 어둡게 누르고, 위쪽만 살짝 숨 쉬게
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.58f),
-                            0.4f to Color.Black.copy(alpha = 0.72f),
-                            1f to Color.Black.copy(alpha = 0.92f)
+                            0f to Color.Black.copy(alpha = 0.44f),
+                            0.4f to Color.Black.copy(alpha = 0.58f),
+                            1f to Color.Black.copy(alpha = 0.74f)
                         )
                     )
                     // 몽환적인 빛 안개: 앨범 색 덩어리 셋이 아주 천천히 떠다녀요 (끊김 없이 이어지는 주기)
@@ -344,8 +344,8 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                         val radius = maxOf(w, h) * r
                         drawCircle(
                             Brush.radialGradient(
-                                0f to c.copy(alpha = 0.20f),
-                                0.45f to c.copy(alpha = 0.08f),
+                                0f to c.copy(alpha = 0.34f),
+                                0.45f to c.copy(alpha = 0.14f),
                                 1f to Color.Transparent,
                                 center = center, radius = radius
                             ),
@@ -357,7 +357,7 @@ private fun ArtBackground(art: String, modifier: Modifier, deep: Boolean, colors
                         Brush.radialGradient(
                             0f to Color.Transparent,
                             0.65f to Color.Black.copy(alpha = 0.15f),
-                            1f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Black.copy(alpha = 0.42f),
                             center = androidx.compose.ui.geometry.Offset(w / 2f, h * 0.42f),
                             radius = maxOf(w, h) * 0.85f
                         )

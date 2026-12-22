@@ -75,9 +75,230 @@ fun PlaylistScreen(
     val total = remember(pl.tracks) { pl.tracks.sumOf { it.durationSec } }
     val downloading = PinnedDownloader.progress[pl.id]
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = bottomInset)) {
+    // 목록은 화면 끝에서 끝까지 흐르고, 위 버튼과 아래 막대는 그 위에 유리로 떠 있어요
+    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
+    val botPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + bottomInset
+    val listDrop = rememberBackdrop()
+    val bgDrop = LocalBackdrop.current
+    val over = remember(bgDrop, listDrop) { if (bgDrop == null) listDrop else StackBackdrop(listOf(bgDrop, listDrop)) }
+    Box(Modifier.fillMaxSize()) {
+        // ----- 하나로 스크롤되는 화면: 커버 → 이름 → 재생/셔플 → 검색 → 곡 -----
+        val shown = remember(pl.tracks, query, sort) {
+            val base = pl.tracks.withIndex().filter {
+                query.isBlank() ||
+                    it.value.title.contains(query, ignoreCase = true) ||
+                    it.value.artist.contains(query, ignoreCase = true)
+            }
+            when (sort) {
+                1 -> base.sortedBy { it.value.shownTitle.lowercase() }
+                2 -> base.sortedBy { it.value.durationSec }
+                3 -> base.reversed()
+                else -> base
+            }
+        }
+        val listState = rememberLazyListState()
+        LaunchedEffect(sort) { if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(1) }
+        val curPos = if (vm.playingPid == pl.id) shown.indexOfFirst { it.value.url == vm.playingUrl } else -1
+        val headerCount = 2
+        val showJump by remember(curPos) {
+            derivedStateOf { curPos >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == curPos + headerCount } }
+        }
+        val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // 태블릿·가로 화면: 왼쪽에 커버·버튼 고정, 오른쪽에 곡 목록
+            val twoPane = maxWidth >= 840.dp
+            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.55f).coerceIn(180.dp, 260.dp)
+            val headContent: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PlaylistCover(
+                        pl,
+                        Modifier.sharedEl("cover-${pl.id}", s, a).size(coverSize)
+                            .shadow(24.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black),
+                        16.dp
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp).sharedBox("title-${pl.id}", s, a)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        buildString {
+                            append(
+                                when {
+                                    pl.id == FAV_ID -> "좋아요한 곡"
+                                    pl.url.isBlank() -> "내가 만든 목록"
+                                    else -> "YouTube"
+                                }
+                            )
+                            append(" · ${pl.tracks.size}곡")
+                            if (total > 0) append(" · ${totalLabel(total)}")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted,
+                        modifier = Modifier.riseIn(a, 80)
+                    )
+                    if (pl.tracks.isNotEmpty()) {
+                        Spacer(Modifier.height(18.dp))
+                        Row(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 8.dp).riseIn(a, 120, 2),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PillButton(Icons.Default.PlayArrow, "재생", Modifier.weight(1f)) { vm.playAllIn(pl.id) }
+                            PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { vm.shuffleIn(pl.id) }
+                        }
+                    }
+                    if (downloading != null) {
+                        val (done, all) = downloading
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LinearProgressIndicator(
+                                progress = { if (all > 0) done / all.toFloat() else 0f },
+                                modifier = Modifier.weight(1f).height(3.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("저장 중 $done/$all", style = MaterialTheme.typography.labelSmall, color = muted)
+                            TextButton(onClick = { vm.cancelOffline(pl.id) }) { Text("멈추기") }
+                        }
+                    }
+                    vm.error?.let {
+                        Spacer(Modifier.height(8.dp))
+                        ErrorCard(it, vm.retry, vm::clearError)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxSize()) {
+            if (twoPane) {
+                Column(
+                    Modifier.width(400.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = topPad, bottom = botPad),
+                    verticalArrangement = Arrangement.Center
+                ) { headContent() }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+            val canPull = pl.url.isNotBlank()
+            val refreshing = canPull && vm.loading && pl.tracks.isNotEmpty()
+            val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { if (canPull) vm.refreshPlaylist(pl.id) },
+                state = pull,
+                indicator = {
+                    androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                        state = pull, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter).padding(top = topPad)
+                    )
+                },
+                modifier = Modifier.fillMaxSize().backdropSource(listDrop).fadeUnderStatusBar()
+            ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topPad + (if (twoPane) 8.dp else 0.dp), bottom = botPad + 24.dp)
+            ) {
+                item(key = "__head__") {
+                    if (twoPane) Spacer(Modifier.height(1.dp)) else headContent()
+                }
+                item(key = "__search__") {
+                    if (pl.tracks.size > 8) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(iosFill())
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = muted)
+                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                                if (query.isEmpty()) Text("이 목록에서 찾기", color = muted, style = MaterialTheme.typography.bodyMedium)
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (query.isNotEmpty()) {
+                                Icon(
+                                    Icons.Default.Close, "지우기",
+                                    Modifier.size(18.dp).clip(CircleShape).clickable { query = "" }, tint = muted
+                                )
+                            }
+                        }
+                    } else Spacer(Modifier.height(8.dp))
+                }
+
+                when {
+                    pl.tracks.isEmpty() && vm.loading -> item(key = "__skel__") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
+                    pl.tracks.isEmpty() -> item(key = "__empty__") {
+                        when {
+                            pl.id == FAV_ID -> EmptyState(Icons.Default.FavoriteBorder, "좋아요한 곡이 없어요", "플레이어에서 ♥를 누르면 여기에 모여요")
+                            pl.url.isBlank() -> EmptyState(Icons.Default.LibraryMusic, "빈 플레이리스트예요", "다른 목록의 곡을 길게 눌러 '내 플레이리스트에 추가'로 담아보세요")
+                            else -> EmptyState(Icons.Default.Refresh, "곡이 없어요", "아래로 당기거나 ⋯ 메뉴의 새로고침을 눌러보세요")
+                        }
+                    }
+                    else -> itemsIndexed(shown, key = { _, it -> it.index }, contentType = { _, _ -> "track" }) { pos, (i, t) ->
+                        val isCurrent = vm.playingPid == pl.id && t.url == vm.playingUrl
+                        val cached = t.url in vm.cachedUrls
+                        val pinned = t.url in vm.pinnedUrls
+                        TrackRow(
+                            t = t,
+                            selected = isCurrent,
+                            playing = isCurrent && vm.isPlaying,
+                            cached = cached,
+                            pinned = pinned,
+                            favorite = pl.id != FAV_ID && vm.isFavorite(t.url),
+                            dimmed = !vm.online && !cached && !pinned,
+                            onClick = {
+                                val s0 = picks
+                                if (s0 == null) vm.playIn(pl.id, i) else picks = if (i in s0) s0 - i else s0 + i
+                            },
+                            onLongClick = { if (picks == null) onTrackMenu(t, pl.id, i) },
+                            onSwipeRight = { vm.playNext(t, pl.id) },
+                            onSwipeLeft = { vm.addToQueue(t, pl.id) },
+                            // 처음 보이는 곡들이 위에서부터 차례로 떠올라요
+                            modifier = Modifier.animateItem().riseIn(a, 140 + 28 * pos.coerceAtMost(14), 2),
+                            isNew = t.url in vm.newUrls,
+                            picked = picks?.contains(i)
+                        )
+                    }
+                }
+            }
+            }
+                CompositionLocalProvider(LocalBackdrop provides over) {
+                picks?.let { sel ->
+                    val visible = shown.map { it.index }.toSet()
+                    PickBar(
+                        count = sel.size, all = sel.isNotEmpty() && sel.containsAll(visible), canRemove = !isAutoId(pl.id),
+                        onAll = { picks = if (sel.containsAll(visible)) emptySet() else sel + visible },
+                        onNext = { vm.playNextMany(picked, pl.id); picks = null },
+                        onAdd = { pickTarget = true },
+                        onRemove = { vm.removeMany(pl.id, sel); picks = null },
+                        onDone = { picks = null },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = botPad + 8.dp)
+                    )
+                }
+                if (showJump && picks == null) Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = botPad + 8.dp)) {
+                    PillButton(Icons.Default.MyLocation, "현재 곡", Modifier) {
+                        scope.launch { listState.animateScrollToItem((curPos + headerCount - 2).coerceAtLeast(0)) }
+                    }
+                }
+            }
+            }
+            }
+        }
+
+        CompositionLocalProvider(LocalBackdrop provides over) {
         // ----- 상단 막대 -----
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassIconButton(Icons.Default.ArrowBackIosNew, "뒤로", onBack, iconSize = 18.dp)
             Spacer(Modifier.weight(1f))
             Box {
@@ -174,216 +395,6 @@ fun PlaylistScreen(
                 }
             }
         }
-
-        // ----- 하나로 스크롤되는 화면: 커버 → 이름 → 재생/셔플 → 검색 → 곡 -----
-        val shown = remember(pl.tracks, query, sort) {
-            val base = pl.tracks.withIndex().filter {
-                query.isBlank() ||
-                    it.value.title.contains(query, ignoreCase = true) ||
-                    it.value.artist.contains(query, ignoreCase = true)
-            }
-            when (sort) {
-                1 -> base.sortedBy { it.value.shownTitle.lowercase() }
-                2 -> base.sortedBy { it.value.durationSec }
-                3 -> base.reversed()
-                else -> base
-            }
-        }
-        val listState = rememberLazyListState()
-        LaunchedEffect(sort) { if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(1) }
-        val curPos = if (vm.playingPid == pl.id) shown.indexOfFirst { it.value.url == vm.playingUrl } else -1
-        val headerCount = 2
-        val showJump by remember(curPos) {
-            derivedStateOf { curPos >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == curPos + headerCount } }
-        }
-        val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // 태블릿·가로 화면: 왼쪽에 커버·버튼 고정, 오른쪽에 곡 목록
-            val twoPane = maxWidth >= 840.dp
-            val coverSize = if (twoPane) 280.dp else (maxWidth * 0.55f).coerceIn(180.dp, 260.dp)
-            val headContent: @Composable () -> Unit = {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlaylistCover(
-                        pl,
-                        Modifier.sharedEl("cover-${pl.id}", s, a).size(coverSize)
-                            .shadow(24.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black),
-                        16.dp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp).sharedBox("title-${pl.id}", s, a)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        buildString {
-                            append(
-                                when {
-                                    pl.id == FAV_ID -> "좋아요한 곡"
-                                    pl.url.isBlank() -> "내가 만든 목록"
-                                    else -> "YouTube"
-                                }
-                            )
-                            append(" · ${pl.tracks.size}곡")
-                            if (total > 0) append(" · ${totalLabel(total)}")
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted,
-                        modifier = Modifier.riseIn(a, 80)
-                    )
-                    if (pl.tracks.isNotEmpty()) {
-                        Spacer(Modifier.height(18.dp))
-                        Row(
-                            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 8.dp).riseIn(a, 120, 2),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            PillButton(Icons.Default.PlayArrow, "재생", Modifier.weight(1f)) { vm.playAllIn(pl.id) }
-                            PillButton(Icons.Default.Shuffle, "셔플", Modifier.weight(1f)) { vm.shuffleIn(pl.id) }
-                        }
-                    }
-                    if (downloading != null) {
-                        val (done, all) = downloading
-                        Spacer(Modifier.height(12.dp))
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LinearProgressIndicator(
-                                progress = { if (all > 0) done / all.toFloat() else 0f },
-                                modifier = Modifier.weight(1f).height(3.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("저장 중 $done/$all", style = MaterialTheme.typography.labelSmall, color = muted)
-                            TextButton(onClick = { vm.cancelOffline(pl.id) }) { Text("멈추기") }
-                        }
-                    }
-                    vm.error?.let {
-                        Spacer(Modifier.height(8.dp))
-                        ErrorCard(it, vm.retry, vm::clearError)
-                    }
-                }
-            }
-            Row(Modifier.fillMaxSize()) {
-            if (twoPane) {
-                Column(
-                    Modifier.width(400.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 24.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.Center
-                ) { headContent() }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-            val canPull = pl.url.isNotBlank()
-            val refreshing = canPull && vm.loading && pl.tracks.isNotEmpty()
-            // 떠 있는 버튼들이 배경 + 곡 목록을 함께 굴절시켜요
-            val listDrop = rememberBackdrop()
-            val bgDrop = LocalBackdrop.current
-            val over = remember(bgDrop, listDrop) { if (bgDrop == null) listDrop else StackBackdrop(listOf(bgDrop, listDrop)) }
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = { if (canPull) vm.refreshPlaylist(pl.id) },
-                modifier = Modifier.fillMaxSize().backdropSource(listDrop)
-            ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = if (twoPane) 16.dp else 0.dp, bottom = 24.dp)
-            ) {
-                item(key = "__head__") {
-                    if (twoPane) Spacer(Modifier.height(1.dp)) else headContent()
-                }
-                item(key = "__search__") {
-                    if (pl.tracks.size > 8) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
-                                .heightIn(min = 48.dp)
-                                .clip(CircleShape)
-                                .background(iosFill())
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = muted)
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                                if (query.isEmpty()) Text("이 목록에서 찾기", color = muted, style = MaterialTheme.typography.bodyMedium)
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            if (query.isNotEmpty()) {
-                                Icon(
-                                    Icons.Default.Close, "지우기",
-                                    Modifier.size(18.dp).clip(CircleShape).clickable { query = "" }, tint = muted
-                                )
-                            }
-                        }
-                    } else Spacer(Modifier.height(8.dp))
-                }
-
-                when {
-                    pl.tracks.isEmpty() && vm.loading -> item(key = "__skel__") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
-                    pl.tracks.isEmpty() -> item(key = "__empty__") {
-                        when {
-                            pl.id == FAV_ID -> EmptyState(Icons.Default.FavoriteBorder, "좋아요한 곡이 없어요", "플레이어에서 ♥를 누르면 여기에 모여요")
-                            pl.url.isBlank() -> EmptyState(Icons.Default.LibraryMusic, "빈 플레이리스트예요", "다른 목록의 곡을 길게 눌러 '내 플레이리스트에 추가'로 담아보세요")
-                            else -> EmptyState(Icons.Default.Refresh, "곡이 없어요", "아래로 당기거나 ⋯ 메뉴의 새로고침을 눌러보세요")
-                        }
-                    }
-                    else -> itemsIndexed(shown, key = { _, it -> it.index }, contentType = { _, _ -> "track" }) { pos, (i, t) ->
-                        val isCurrent = vm.playingPid == pl.id && t.url == vm.playingUrl
-                        val cached = t.url in vm.cachedUrls
-                        val pinned = t.url in vm.pinnedUrls
-                        TrackRow(
-                            t = t,
-                            selected = isCurrent,
-                            playing = isCurrent && vm.isPlaying,
-                            cached = cached,
-                            pinned = pinned,
-                            favorite = pl.id != FAV_ID && vm.isFavorite(t.url),
-                            dimmed = !vm.online && !cached && !pinned,
-                            onClick = {
-                                val s0 = picks
-                                if (s0 == null) vm.playIn(pl.id, i) else picks = if (i in s0) s0 - i else s0 + i
-                            },
-                            onLongClick = { if (picks == null) onTrackMenu(t, pl.id, i) },
-                            onSwipeRight = { vm.playNext(t, pl.id) },
-                            onSwipeLeft = { vm.addToQueue(t, pl.id) },
-                            // 처음 보이는 곡들이 위에서부터 차례로 떠올라요
-                            modifier = Modifier.animateItem().riseIn(a, 140 + 28 * pos.coerceAtMost(14), 2),
-                            isNew = t.url in vm.newUrls,
-                            picked = picks?.contains(i)
-                        )
-                    }
-                }
-            }
-            }
-                CompositionLocalProvider(LocalBackdrop provides over) {
-                picks?.let { sel ->
-                    val visible = shown.map { it.index }.toSet()
-                    PickBar(
-                        count = sel.size, all = sel.isNotEmpty() && sel.containsAll(visible), canRemove = !isAutoId(pl.id),
-                        onAll = { picks = if (sel.containsAll(visible)) emptySet() else sel + visible },
-                        onNext = { vm.playNextMany(picked, pl.id); picks = null },
-                        onAdd = { pickTarget = true },
-                        onRemove = { vm.removeMany(pl.id, sel); picks = null },
-                        onDone = { picks = null },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-                if (showJump && picks == null) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    PillButton(Icons.Default.MyLocation, "현재 곡", Modifier) {
-                        scope.launch { listState.animateScrollToItem((curPos + headerCount - 2).coerceAtLeast(0)) }
-                    }
-                }
-            }
-            }
-            }
         }
     }
 }

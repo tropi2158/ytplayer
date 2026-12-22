@@ -12,12 +12,14 @@ shot() {
   case "$focus" in *"Application Not Responding"*|*"Application Error"*) BAD=1; echo "covered at $1: $focus";; *"$PKG"*|*"Pop-Up Window"*|*"PopupWindow"*) ;; *) BAD=1; echo "not our window at $1: $focus";; esac
   adb exec-out screencap -p > "shots/$1.png"
 }
-tap() { adb shell input tap "$1" "$2"; }
+# 그래픽 카드가 없는 에뮬레이터가 버티도록 720x1600으로 그려요 (배치는 pixel_6 와 같음). 좌표는 1080x2400 기준으로 적어요
+s() { echo $(( $1 * 2 / 3 )); }
+tap() { adb shell input tap $(s $1) $(s $2); }
 back() { adb shell input keyevent BACK; sleep "${1:-1}"; }
-hold() { adb shell input motionevent DOWN "$1" "$2"; }
-move() { adb shell input motionevent MOVE "$1" "$2"; }
-up() { adb shell input motionevent UP "$1" "$2"; }
-drag() { adb shell input swipe "$1" "$2" "$3" "$4" "${5:-400}"; }
+hold() { adb shell input motionevent DOWN $(s $1) $(s $2); }
+move() { adb shell input motionevent MOVE $(s $1) $(s $2); }
+up() { adb shell input motionevent UP $(s $1) $(s $2); }
+drag() { adb shell input swipe $(s $1) $(s $2) $(s $3) $(s $4) "${5:-400}"; }
 # 애니메이션을 켜고 6초 동안 한 프레임에 걸린 시간 재기 (그래픽 카드가 없어서 절대값은 크고, 버전끼리 비교용)
 perf() {
   adb shell settings put global animator_duration_scale 1; sleep 2
@@ -40,6 +42,7 @@ adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb push .github/ui-seed.xml /data/local/tmp/yt.xml
 adb shell "run-as $PKG mkdir -p shared_prefs; run-as $PKG cp /data/local/tmp/yt.xml shared_prefs/yt.xml"
 adb shell cmd uimode night yes
+adb shell wm size 720x1600; adb shell wm density 280; sleep 3
 # 부팅 직후 느린 런처가 띄우는 '응답 없음' 창이 화면을 가리지 않게 (우리 앱의 ANR은 로그로 확인)
 adb shell settings put global hide_error_dialogs 1
 adb logcat -c
@@ -50,10 +53,9 @@ perf home
 tap 828 700; shot 02-list 4
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 03-list-mini 8
-perf list
 [ "${1:-}" = perf ] && finish
 sleep 3
-hold 540 1700; for y in 1600 1500 1400 1300 1200 1100 1000; do move 540 $y; done; sleep 1; shot 04-folded 1; up 540 1000
+hold 540 1700; for y in 1600 1500 1400 1300 1200 1100 1000; do move 540 $y; sleep 0.1; done; sleep 1; shot 04-folded 1; up 540 1000
 hold 540 1200; for y in 1300 1400 1500 1600; do move 540 $y; done; sleep 1; up 540 1600; shot 05-unfolded 2
 drag 540 700 540 2000 200; sleep 2
 tap 968 178; shot 06-list-menu 3
@@ -67,7 +69,6 @@ hold 160 $BAR; sleep 0.4; move 260 $BAR; sleep 0.3; move 350 $BAR; sleep 0.3; mo
 drag 540 1600 540 700 400; shot 12-home-folded 2
 drag 540 900 540 1900 300; sleep 1
 tap 400 2030; shot 13-player 5
-perf player
 tap 968 206; shot 14-player-more 3
 back 2; back 2
 tap 352 $BAR; shot 15-stats 3

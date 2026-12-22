@@ -255,26 +255,34 @@ half4 main(float2 fc) {
     float sd = sdRR(p, hs, r);
     if (sd > 1.0) return half4(0.0);
 
-    float ex = 0.75;
-    float2 g = float2(
-        sdRR(p + float2(ex, 0.0), hs, r) - sdRR(p - float2(ex, 0.0), hs, r),
-        sdRR(p + float2(0.0, ex), hs, r) - sdRR(p - float2(0.0, ex), hs, r));
-    float gl = length(g);
-    float2 n = gl > 0.0001 ? g / gl : float2(0.0);
+    float refH = max(min(uRefH, min(hs.x, hs.y)), 1.0);
+    float2 base = uPad + hs + p / uZoom;
+    float u = 1.0 - clamp(-sd / refH, 0.0, 1.0);
+
+    // 휘지 않는 안쪽은 색만 입히고 끝 (대부분의 픽셀이 여기예요)
+    if (u <= 0.0 && uTouch.z <= 0.0) {
+        float3 c = pick(base);
+        float l = lumaOf(c);
+        float k = mix(1.0 - smoothstep(0.2, 0.6, l), smoothstep(0.35, 0.85, l), uDark);
+        c = mix(mix(float3(l), c, uSat), uTint.rgb, clamp(uTint.a + uAdapt * k, 0.0, 0.92));
+        return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
+    }
+
+    // 가장 가까운 모서리 쪽을 가리키는 방향
+    float2 q0 = abs(p) - hs + float2(r);
+    float2 n = max(q0.x, q0.y) > 0.0 ? normalize(max(q0, float2(0.0)) + float2(0.00001))
+        : (q0.x > q0.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    n *= float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 
     // 볼록한 유리 단면(스쿼클)의 기울기 → 스넬의 법칙으로 꺾이는 정도 (가장자리 1, 안쪽 0)
-    float refH = max(min(uRefH, min(hs.x, hs.y)), 1.0);
-    float u = 1.0 - clamp(-sd / refH, 0.0, 1.0);
     float u4 = u * u * u * u;
-    float slope = u * u * u / pow(max(1.0 - u4, 0.004), 0.75);
-    float si = slope / sqrt(1.0 + slope * slope);
-    float st = si / 1.5;
-    float ti = slope;
+    float e = sqrt(max(1.0 - u4, 0.004));
+    float slope = u * u * u / (e * sqrt(e));
+    float st = slope / sqrt(1.0 + slope * slope) / 1.5;
     float tt = st / sqrt(1.0 - st * st);
-    float bend = (ti - tt) / (1.0 + ti * tt) / 1.118;
+    float bend = (slope - tt) / (1.0 + slope * tt) / 1.118;
 
     // 볼록 렌즈: 가장자리에서는 안쪽 풍경이 눌려 담겨요. 가운데는 uZoom 배로 확대
-    float2 base = uPad + hs + p / uZoom;
     float2 d = -n * bend * uRefAmt;
     float3 col;
     if (bend > 0.01 && uDisp > 0.0) {
@@ -300,9 +308,9 @@ half4 main(float2 fc) {
     float back = max(-face, 0.0);
     float rim = 1.0 - smoothstep(0.0, uRim, -sd);
     float spec = lit * lit + 0.7 * back * back * back;
-    col += uHl * rim * (0.16 + 0.84 * spec);
-    float depth = exp(sd / (refH * 0.38));
-    col += uHl * 0.20 * depth * lit * lit;
+    col += uHl * rim * (0.20 + 0.80 * spec);
+    float depth = u4;
+    col += uHl * (0.26 * lit * lit + 0.10 * back * back) * depth;
     col *= 1.0 - 0.16 * depth * back * (1.0 - rim);
 
     // 누른 자리에서 번지는 빛
@@ -341,26 +349,27 @@ object GlassSpecs {
     /** 떠 있는 버튼·칩 */
     fun control(dark: Boolean, clear: Boolean) = GlassSpec(
         blur = if (clear) 2.dp else 8.dp, bevel = 14.dp, bend = 20.dp,
-        tint = if (dark) Color(0xFF6E6E76).copy(alpha = if (clear) 0.16f else 0.34f)
+        tint = if (dark) Color(0xFFB4B4C0).copy(alpha = if (clear) 0.16f else 0.26f)
         else Color.White.copy(alpha = if (clear) 0.34f else 0.62f),
-        highlight = if (dark) 0.55f else 0.75f, shadow = 14.dp, shadowAlpha = if (dark) 0.26f else 0.12f
+        highlight = if (dark) 0.95f else 0.9f, shadow = 14.dp, shadowAlpha = if (dark) 0.26f else 0.12f
     )
 
     /** 탭 막대·미니 플레이어: 뒤로 글자가 지나가도 읽혀야 하는 큰 판 */
     fun bar(dark: Boolean, clear: Boolean) = GlassSpec(
         blur = if (clear) 6.dp else 16.dp, bevel = 20.dp, bend = 28.dp,
-        tint = if (dark) Color(0xFF17171A).copy(alpha = if (clear) 0.42f else 0.70f)
+        // 까만 막이 아니라 옅게 빛을 머금은 회색: 어두운 배경에서도 유리 한 장으로 보여요
+        tint = if (dark) Color(0xFF4A4A52).copy(alpha = if (clear) 0.36f else 0.66f)
         else Color(0xFFFAFAFC).copy(alpha = if (clear) 0.50f else 0.76f),
-        highlight = if (dark) 0.50f else 0.75f, shadow = 24.dp, shadowAlpha = if (dark) 0.34f else 0.14f
+        adapt = 0.36f, highlight = 0.9f, shadow = 24.dp, shadowAlpha = if (dark) 0.34f else 0.14f
     )
 
     /** 메뉴·시트·알림창: 글이 많은 판 */
     fun panel(dark: Boolean, clear: Boolean) = GlassSpec(
         blur = 22.dp, bevel = 22.dp, bend = 30.dp,
-        tint = if (dark) Color(0xFF161618).copy(alpha = if (clear) 0.58f else 0.82f)
+        tint = if (dark) Color(0xFF26262B).copy(alpha = if (clear) 0.56f else 0.82f)
         else Color(0xFFF7F7F8).copy(alpha = if (clear) 0.66f else 0.86f),
         dispersion = 0.06f, adapt = 0.24f, saturation = 1.5f,
-        highlight = if (dark) 0.42f else 0.7f, shadow = 28.dp, shadowAlpha = if (dark) 0.36f else 0.18f
+        highlight = if (dark) 0.75f else 0.8f, shadow = 28.dp, shadowAlpha = if (dark) 0.36f else 0.18f
     )
 
     /** 손가락 밑에 생기는 투명 렌즈 (탭 선택, 스위치·슬라이더 손잡이) */
@@ -374,21 +383,22 @@ object GlassSpecs {
 @RequiresApi(33)
 private class LiquidFx {
     private val shader = RuntimeShader(LIQUID_SRC)
-    private val now = FloatArray(23)
-    private val last = FloatArray(23) { Float.NaN }
+    private val now = FloatArray(24)
+    private val last = FloatArray(24) { Float.NaN }
     private var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun get(
         w: Float, h: Float, pad: Float, radius: Float, px: Float, s: GlassSpec, tint: Color, dark: Boolean,
-        light: Offset, touch: Offset, glow: Float, glowR: Float
+        light: Offset, touch: Offset, glow: Float, glowR: Float, blur: Float
     ): androidx.compose.ui.graphics.RenderEffect {
         val v = now
         v[0] = w; v[1] = h; v[2] = pad; v[3] = radius
         v[4] = s.bevel.value * px; v[5] = s.bend.value * px; v[6] = s.dispersion; v[7] = s.zoom
         v[8] = tint.red; v[9] = tint.green; v[10] = tint.blue; v[11] = tint.alpha
         v[12] = if (dark) 1f else 0f; v[13] = s.adapt; v[14] = s.saturation; v[15] = s.highlight
-        v[16] = 1.3f * px; v[17] = light.x; v[18] = light.y
+        v[16] = 1.6f * px; v[17] = light.x; v[18] = light.y
         v[19] = touch.x; v[20] = touch.y; v[21] = glow; v[22] = glowR.coerceAtLeast(1f)
+        v[23] = blur
         effect?.let { if (v.contentEquals(last)) return it }
         v.copyInto(last)
         shader.setFloatUniform("uSize", v[0], v[1])
@@ -406,7 +416,11 @@ private class LiquidFx {
         shader.setFloatUniform("uRim", v[16])
         shader.setFloatUniform("uLight", v[17], v[18])
         shader.setFloatUniform("uTouch", v[19], v[20], v[21], v[22])
-        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect().also { effect = it }
+        val lens = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val e = if (blur > 0.5f) android.graphics.RenderEffect.createChainEffect(
+            lens, android.graphics.RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+        ) else lens
+        return e.asComposeRenderEffect().also { effect = it }
     }
 
     private var soft: androidx.compose.ui.graphics.RenderEffect? = null
@@ -565,9 +579,10 @@ fun Modifier.liquidGlass(
             val blurPx = spec.blur.toPx()
             val lw = w + pad * 2
             val lh = gh + pad * 2
-            if (blurPx > 1f) {
-                // 어차피 흐릴 그림이라 작게 그려 흐린 뒤 키워요. 유리마다 뒤 화면을 다시 그리는 값이 1/4~1/9로 줄어요
-                val k = if (blurPx >= 5.dp.toPx()) 1f / 3f else 0.5f
+            val small = blurPx >= 5.dp.toPx()
+            if (small) {
+                // 어차피 흐릴 그림이라 작게 그려 흐린 뒤 키워요. 유리마다 뒤 화면을 다시 그리는 값이 1/9로 줄어요
+                val k = 1f / 3f
                 low.record(IntSize(ceil(lw * k).toInt(), ceil(lh * k).toInt())) {
                     scale(k, k, Offset.Zero) { translate(pad, pad) { drawBackdrop(backdrop!!, at) } }
                 }
@@ -583,7 +598,8 @@ fun Modifier.liquidGlass(
             val eff = runCatching {
                 fx.get(
                     w, gh, pad, radius, density, spec, t, dark, GlassLight.dir,
-                    gel?.at ?: Offset.Zero, p * (if (dark) 0.20f else 0.30f), minOf(maxOf(w, h) * 0.45f, 90.dp.toPx())
+                    gel?.at ?: Offset.Zero, p * (if (dark) 0.20f else 0.30f), minOf(maxOf(w, h) * 0.45f, 90.dp.toPx()),
+                    if (small) 0f else blurPx
                 )
             }.getOrNull()
             if (eff == null) {
