@@ -16,6 +16,12 @@ object ArtMorph {
     var mini by mutableStateOf(Rect.Zero)
     var big by mutableStateOf(Rect.Zero)
     var flying by mutableStateOf(false)
+    /** 재생 막대(옆판)의 자리와 둥글기(dp). 재생 화면이 여기서 자라나요 */
+    var barRect = Rect.Zero
+        private set
+    var barCorner = 28f
+        private set
+    fun bar(r: Rect, corner: Float) { if (!flying && r.width > 1f) { barRect = r; barCorner = corner } }
 
     fun measureBig(c: LayoutCoordinates) {
         val p = panel ?: return

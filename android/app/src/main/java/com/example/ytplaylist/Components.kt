@@ -416,6 +416,7 @@ fun MiniPlayer(
             .fillMaxWidth()
             .liveGlow(vm, 28.dp, thin = true) { still }
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 28f) }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var axis = 0 // 0 미정, 1 가로, 2 세로

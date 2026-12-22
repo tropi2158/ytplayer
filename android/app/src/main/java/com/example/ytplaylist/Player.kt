@@ -54,6 +54,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
@@ -95,7 +96,15 @@ fun PlayerOverlay(
     val scope = rememberCoroutineScope()
     val glass = LocalGlass.current
     val cs = MaterialTheme.colorScheme
-    BackHandler { onCollapse() }
+    // 뒤로 밀면 손가락을 따라 작아지다가, 끝까지 밀면 막대로 돌아가요
+    androidx.activity.compose.PredictiveBackHandler { p ->
+        try {
+            p.collect { b -> expand.snapTo(1f - 0.22f * b.progress) }
+            onCollapse()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            scope.launch { expand.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 320f)) }
+        }
+    }
 
     // 바깥 상자: 제스처 + 뒤 화면 어둡게 (움직이지 않음)
     Box(
@@ -115,9 +124,14 @@ fun PlayerOverlay(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = (1f - expand.value) * heightPx
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    // 아래에서 올라오는 대신, 재생 막대(옆판) 자리에서 그대로 커져요
+                    val e = expand.value
+                    val all = Rect(Offset.Zero, size)
+                    val from = ArtMorph.barRect.takeIf { it.width > 1f } ?: Rect(0f, size.height * 0.88f, size.width, size.height)
+                    val r = androidx.compose.ui.geometry.lerp(from, all, e)
+                    shape = RectMorph(r, (ArtMorph.barCorner + (34f - ArtMorph.barCorner) * e).dp.toPx() * (if (e > 0.9f) ((1f - e) / 0.1f).coerceIn(0f, 1f) else 1f))
                     clip = true
+                    alpha = (e / 0.10f).coerceIn(0f, 1f)
                 }
                 .onGloballyPositioned { ArtMorph.panel = it }
                 .background(cs.surface)
@@ -252,23 +266,23 @@ private fun PlayerPanel(
             // 길게 누르면 어떻게 섞을지 고르기
             Box {
                 var pick by remember { mutableStateOf(false) }
-                PlainControl(48.dp, vm::toggleShuffle, onLong = { pick = true }) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(23.dp), tint = if (vm.shuffle) on else dim) }
+                PlainControl(48.dp, vm::toggleShuffle, onLong = { pick = true }) { Icon(Icons.Default.Shuffle, "셔플", Modifier.popOn(vm.shuffle).size(23.dp), tint = if (vm.shuffle) on else dim) }
                 DropdownMenu(pick, { pick = false }) {
                     listOf("완전 무작위", "자주 듣는 곡 먼저", "비슷한 분위기끼리").forEachIndexed { i, l ->
                         DropdownMenuItem({ Text(l) }, { pick = false; vm.shuffleAs(i) }, trailingIcon = { if (vm.shuffle && vm.shuffleKind == i) Icon(Icons.Default.Check, null) })
                     }
                 }
             }
-            PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
+            PlainControl(64.dp, vm::previous, onHold = { vm.nudge(-it) }, slide = -1) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(40.dp), tint = on) }
             GlassSurface(Modifier.size(84.dp).liveGlow(vm, 42.dp, thin = false) { expand.value > 0.4f }, shape = CircleShape, onClick = vm::togglePlay) {
                 PlayPauseIcon(vm.isPlaying, 46.dp)
                 if (vm.isBuffering) CircularProgressIndicator(Modifier.size(76.dp), strokeWidth = 1.5.dp, color = dim)
             }
-            PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(40.dp), tint = on) }
+            PlainControl(64.dp, vm::next, onHold = { vm.nudge(it) }, slide = 1) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(40.dp), tint = on) }
             Box {
                 var pick by remember { mutableStateOf(false) }
                 PlainControl(48.dp, vm::cycleRepeat, onLong = { pick = true }) {
-                    Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(23.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+                    Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.popOn(vm.repeatMode).size(23.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
                 }
                 DropdownMenu(pick, { pick = false }) {
                     listOf("반복 안 함" to Player.REPEAT_MODE_OFF, "전체 반복" to Player.REPEAT_MODE_ALL, "한 곡 반복" to Player.REPEAT_MODE_ONE).forEach { (l, m) ->
@@ -774,7 +788,8 @@ private fun SyncedLyrics(vm: MainViewModel, lines: List<LyricLine>, subs: List<S
  * (넘길 초: 처음엔 3초씩, 오래 누르면 10초씩)
  */
 @Composable
-fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold: ((Long) -> Unit)? = null, onLong: (() -> Unit)? = null, slide: Int = 0, content: @Composable () -> Unit) {
+    val (slideMod, kick) = rememberSlideKick(slide)
     val tick = rememberTick()
     val longTick = rememberLongTick()
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -799,8 +814,8 @@ fun PlainControl(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onHold:
             .combinedClickable(
                 interactionSource = src, indication = null,
                 onLongClick = if (onLong != null) ({ longTick(); onLong() }) else if (onHold == null) null else { { longTick(); holding = true } },
-                onClick = { tick(); onClick() }
-            ),
+                onClick = { tick(); if (slide != 0) kick(); onClick() }
+            ).then(if (slide != 0) slideMod else Modifier),
         contentAlignment = Alignment.Center
     ) { content() }
 }

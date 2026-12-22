@@ -107,6 +107,7 @@ fun isNightHour(h: Int, start: Int, end: Int): Boolean = when {
     else -> h >= start || h < end
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
     val hour by produceState(initialValue = currentHour()) {
@@ -155,7 +156,13 @@ fun YtTheme(vm: MainViewModel, content: @Composable () -> Unit) {
         LocalHaptics provides vm.haptics,
         LocalDensity provides Density(base.density, base.fontScale * vm.fontScale)
     ) {
-        MaterialTheme(colorScheme = scheme, typography = PretendardTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = PretendardTypography) {
+            // 번지는 물결과 늘어나는 끝 효과 대신 눌림과 고무줄 (Moves.kt)
+            CompositionLocalProvider(
+                androidx.compose.foundation.LocalIndication provides SpringPress,
+                androidx.compose.foundation.LocalOverscrollConfiguration provides null, content = content
+            )
+        }
     }
 }
 

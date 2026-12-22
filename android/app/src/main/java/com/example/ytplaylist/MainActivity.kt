@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -295,23 +296,33 @@ fun PlayerScreen(vm: MainViewModel) {
                 alpha = 1f - 0.4f * e
             }
         ) {
-            SharedTransitionLayout(Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    targetState = openId,
+            // 뒤로 미는 손가락을 따라 화면이 미리 움직여요 (안드로이드 14부터)
+            val seek = remember { androidx.compose.animation.core.SeekableTransitionState(openId) }
+            val screen = androidx.compose.animation.core.rememberTransition(seek, "screen")
+            LaunchedEffect(openId) { if (seek.targetState != openId || seek.currentState != openId) seek.animateTo(openId) }
+            androidx.activity.compose.PredictiveBackHandler(enabled = openId != null) { p ->
+                val here = openId
+                try {
+                    p.collect { b -> seek.seekTo((b.progress * 0.45f).coerceIn(0f, 1f), null) }
+                    openId = null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    scope.launch { seek.animateTo(here) }
+                }
+            }
+            SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { Zoom.area = it }) {
+                screen.AnimatedContent(
                     transitionSpec = {
-                        // 들어갈 땐 새 화면이 오른쪽에서 밀고 들어오고, 나올 땐 반대로 (커버는 그 사이를 날아가요)
-                        val forward = targetState != null
-                        val push = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.86f, stiffness = 300f)
-                        if (forward) {
-                            (androidx.compose.animation.slideInHorizontally(push) { it / 3 } + fadeIn(tween(260))) togetherWith
-                                (androidx.compose.animation.slideOutHorizontally(push) { -it / 6 } + fadeOut(tween(240)) + scaleOut(tween(320), targetScale = 0.95f))
+                        // 누른 커버 자리에서 새 화면이 자라나고, 뒤로 가면 그 자리로 모여요 (커버는 그 사이를 날아가요)
+                        val o = Zoom.origin
+                        val z = spring<Float>(dampingRatio = 0.84f, stiffness = 300f)
+                        if (targetState != null) {
+                            (scaleIn(z, initialScale = 0.72f, transformOrigin = o) + fadeIn(tween(200))) togetherWith
+                                (scaleOut(z, targetScale = 1.16f, transformOrigin = o) + fadeOut(tween(180)))
                         } else {
-                            (androidx.compose.animation.slideInHorizontally(push) { -it / 6 } + fadeIn(tween(280)) +
-                                scaleIn(spring(dampingRatio = 0.8f, stiffness = 300f), initialScale = 0.95f)) togetherWith
-                                (androidx.compose.animation.slideOutHorizontally(push) { it / 3 } + fadeOut(tween(220)))
-                        }
-                    },
-                    label = "screen"
+                            (scaleIn(z, initialScale = 1.12f, transformOrigin = o) + fadeIn(tween(220))) togetherWith
+                                (scaleOut(z, targetScale = 0.70f, transformOrigin = o) + fadeOut(tween(190)))
+                        }.apply { targetContentZIndex = if (targetState != null) 1f else 0f }
+                    }
                 ) { id ->
                     val pl = id?.let { pid -> vm.playlists.firstOrNull { it.id == pid } ?: vm.autoLists.firstOrNull { it.id == pid } }
                     if (pl == null) {
@@ -385,8 +396,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 .padding(horizontal = if (tablet) 12.dp else 16.dp).padding(bottom = 10.dp)
                 .graphicsLayer {
                     val e = expand.value
-                    alpha = (1f - e * 3f).coerceIn(0f, 1f)
-                    translationY = -e * heightPx * 0.25f
+                    alpha = (1f - e * 6f).coerceIn(0f, 1f)
                 }
         ) {
             CompositionLocalProvider(LocalBackdrop provides screenBackdrop) {
@@ -424,7 +434,7 @@ fun PlayerScreen(vm: MainViewModel) {
             SnackbarHost(
                 snackbar,
                 if (inPlayer) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp)
-                else Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
+                else Modifier.align(Alignment.BottomCenter).padding(end = sideW).navigationBarsPadding().padding(bottom = bottomInset + 8.dp)
             ) { ToastPill(it) }
         }
 

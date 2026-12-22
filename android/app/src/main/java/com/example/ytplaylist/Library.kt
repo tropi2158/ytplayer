@@ -60,7 +60,6 @@ fun PlaylistScreen(
     onDelete: () -> Unit,
     onAddSongs: () -> Unit = {}
 ) {
-    BackHandler { onBack() }
     // 여러 곡 고르기 (null = 평소)
     var picks by remember(pl.id) { mutableStateOf<Set<Int>?>(null) }
     var pickTarget by remember { mutableStateOf(false) }
@@ -81,7 +80,7 @@ fun PlaylistScreen(
     val downloading = PinnedDownloader.progress[pl.id]
 
     // 목록은 화면 끝에서 끝까지 흐르고, 위 버튼과 아래 막대는 그 위에 유리로 떠 있어요
-    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
+    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) 72.dp else 56.dp) // 태블릿은 위 가운데 탭 아래부터
     val botPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + bottomInset
     val listDrop = rememberBackdrop()
     val bgDrop = LocalBackdrop.current
@@ -181,7 +180,7 @@ fun PlaylistScreen(
             ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fadeUnderStatusBar().fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
+                modifier = Modifier.fadeUnderStatusBar(rubberTop = !canPull).fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topPad + (if (twoPane) 8.dp else 0.dp), bottom = botPad + 24.dp)
             ) {
                 item(key = "__head__") {

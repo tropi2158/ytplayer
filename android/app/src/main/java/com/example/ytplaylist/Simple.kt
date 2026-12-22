@@ -289,10 +289,11 @@ private fun CoverCard(vm: MainViewModel, p: Playlist, modifier: Modifier, s: Sha
     val drop = rememberBackdrop()
     val mine = vm.playingPid == p.id
     val down = PinnedDownloader.progress[p.id]
+    val (zoom, mark) = rememberZoomSource()
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        Box(zoom.fillMaxWidth().aspectRatio(1f).springClick(onLongClick = { longTick(); onMenu() }) { tick(); mark(); onOpen() }) {
             Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { tick(); onOpen() }, onLongClick = { longTick(); onMenu() }).backdropSource(drop)
+                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).backdropSource(drop)
             ) { PlaylistCover(p, Modifier.sharedEl("cover-${p.id}", s, a).fillMaxSize(), 22.dp) }
             if (p.tracks.isNotEmpty()) CompositionLocalProvider(LocalBackdrop provides drop) {
                 GlassSurface(
@@ -576,11 +577,11 @@ private fun LensTabs(selected: AppTab?, onTab: (AppTab) -> Unit, fold: () -> Flo
                                     )
                                 )
                         if (inline) Row(m, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(t.icon, null, Modifier.size(18.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
+                            Icon(t.icon, null, Modifier.popOn(on, on).size(18.dp), tint = if (on) ink else ink.copy(alpha = 0.72f))
                             Spacer(Modifier.width(7.dp))
                             Text(t.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f), maxLines = 1)
                         } else Column(m, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(t.icon, null, Modifier.size(23.dp).graphicsLayer { translationY = foldNow().coerceIn(0f, 1f) * 8.dp.toPx() }, tint = if (on) ink else ink.copy(alpha = 0.72f))
+                            Icon(t.icon, null, Modifier.popOn(on, on).size(23.dp).graphicsLayer { translationY = foldNow().coerceIn(0f, 1f) * 8.dp.toPx() }, tint = if (on) ink else ink.copy(alpha = 0.72f))
                             Text(
                                 t.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) ink else ink.copy(alpha = 0.72f), maxLines = 1, softWrap = false,
                                 modifier = Modifier.graphicsLayer { alpha = (1f - foldNow() * 2.4f).coerceIn(0f, 1f) }
@@ -617,7 +618,7 @@ val WIDE_BAR_HEIGHT = 84.dp
 @Composable
 fun WideBar(vm: MainViewModel, onOpen: () -> Unit, onQueue: () -> Unit, modifier: Modifier = Modifier) {
     val slow = rememberSlowClock(vm.isPlaying)
-    GlassSurface(modifier.fillMaxWidth().height(WIDE_BAR_HEIGHT).liveGlow(vm, 24.dp, thin = true), shape = RoundedCornerShape(24.dp), strong = true) {
+    GlassSurface(modifier.fillMaxWidth().height(WIDE_BAR_HEIGHT).onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 24f) }.liveGlow(vm, 24.dp, thin = true), shape = RoundedCornerShape(24.dp), strong = true) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(

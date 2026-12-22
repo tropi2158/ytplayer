@@ -1,10 +1,8 @@
 package com.example.ytplaylist
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,16 +40,16 @@ import coil.compose.AsyncImage
 fun sidePaneWidth(screenDp: Int) = if (screenDp < 1100) 352.dp else 400.dp
 
 /** 홈 맨 위 작은 칸: 좋아요와 저절로 모인 목록 */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeTiles(vm: MainViewModel, lists: List<Playlist>, side: androidx.compose.ui.unit.Dp, onOpen: (String) -> Unit, onMenu: (String) -> Unit) {
     val tick = rememberTick()
     val longTick = rememberLongTick()
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         lists.forEach { p ->
+            val (zoom, mark) = rememberZoomSource()
             Row(
-                Modifier.widthIn(min = 190.dp).height(62.dp).clip(RoundedCornerShape(18.dp)).background(subtle(0.08f))
-                    .combinedClickable(onClick = { tick(); onOpen(p.id) }, onLongClick = { longTick(); onMenu(p.id) }).padding(start = 11.dp, end = 18.dp),
+                zoom.widthIn(min = 190.dp).height(62.dp).springClick(onLongClick = { longTick(); onMenu(p.id) }) { tick(); mark(); onOpen(p.id) }
+                    .clip(RoundedCornerShape(18.dp)).background(subtle(0.08f)).padding(start = 11.dp, end = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PlaylistCover(p, Modifier.size(40.dp), 11.dp)
@@ -83,7 +81,7 @@ fun NowSide(
     LaunchedEffect(lyrics, vm.playingUrl) { if (lyrics) vm.loadLyrics() }
     val shape = RoundedCornerShape(28.dp)
     val drop = rememberBackdrop()
-    BoxWithConstraints(modifier.clip(shape)) {
+    BoxWithConstraints(modifier.onGloballyPositioned { ArtMorph.bar(it.boundsInRoot(), 28f) }.clip(shape)) {
         // 낮은 화면(작은 태블릿)에서는 커버를 작게 해서 다음 곡이 보이게
         val low = maxHeight < 660.dp
         Box(Modifier.fillMaxSize().backdropSource(drop)) {
@@ -116,15 +114,15 @@ fun NowSide(
                 }
                 SeekBar(vm, bubble = false)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    PlainControl(44.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.size(21.dp), tint = if (vm.shuffle) on else dim) }
-                    PlainControl(54.dp, vm::previous, onHold = { vm.nudge(-it) }) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(34.dp)) }
+                    PlainControl(44.dp, vm::toggleShuffle) { Icon(Icons.Default.Shuffle, "셔플", Modifier.popOn(vm.shuffle).size(21.dp), tint = if (vm.shuffle) on else dim) }
+                    PlainControl(54.dp, vm::previous, onHold = { vm.nudge(-it) }, slide = -1) { Icon(Icons.Default.SkipPrevious, "이전", Modifier.size(34.dp)) }
                     GlassSurface(Modifier.size(68.dp).liveGlow(vm, 34.dp, thin = false), shape = CircleShape, onClick = vm::togglePlay) {
                         PlayPauseIcon(vm.isPlaying, 38.dp)
                         if (vm.isBuffering) CircularProgressIndicator(Modifier.size(62.dp), strokeWidth = 1.5.dp, color = dim)
                     }
-                    PlainControl(54.dp, vm::next, onHold = { vm.nudge(it) }) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(34.dp)) }
+                    PlainControl(54.dp, vm::next, onHold = { vm.nudge(it) }, slide = 1) { Icon(Icons.Default.SkipNext, "다음", Modifier.size(34.dp)) }
                     PlainControl(44.dp, vm::cycleRepeat) {
-                        Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.size(21.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
+                        Icon(if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "반복", Modifier.popOn(vm.repeatMode).size(21.dp), tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) dim else on)
                     }
                 }
                 Spacer(Modifier.height(14.dp))

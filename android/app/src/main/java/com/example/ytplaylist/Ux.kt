@@ -3,7 +3,6 @@ package com.example.ytplaylist
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -61,8 +60,8 @@ fun QuickTiles(tiles: List<QuickTile>, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.forEach { t ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(subtle(if (t.on) 0.18f else 0.08f))
-                    .clickable { tick(); t.onClick() }.padding(vertical = 12.dp, horizontal = 4.dp),
+                Modifier.weight(1f).springClick { tick(); t.onClick() }.clip(RoundedCornerShape(18.dp)).background(subtle(if (t.on) 0.18f else 0.08f))
+                    .padding(vertical = 12.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(t.icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)

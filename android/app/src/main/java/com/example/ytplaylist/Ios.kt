@@ -664,16 +664,16 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 
 /** 위로 스크롤한 내용이 상태 표시줄 글자와 겹치지 않게 서서히 사라지게 (iOS 스크롤 가장자리 효과) */
 @Composable
-fun Modifier.fadeUnderStatusBar(): Modifier {
+fun Modifier.fadeUnderStatusBar(rubberTop: Boolean = true): Modifier {
     val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    if (top <= 0f) return this
+    if (top <= 0f) return this.rubberBand(rubberTop)
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         drawRect(
             Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black, endY = top * 1.15f),
             blendMode = BlendMode.DstIn
         )
-    }
+    }.rubberBand(rubberTop)
 }
 
 /** 큰 제목(34pt) 아래로 내용이 이어지는 탭 화면 */

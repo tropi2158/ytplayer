@@ -55,6 +55,7 @@ shot 20-tab-home 6
 adb shell "am start -a android.intent.action.VIEW -d 'playlist://shuffle' -n $PKG/.MainActivity"
 shot 21-tab-playing 12
 t 150 420; shot 22-tab-list 6
+back 4; shot 22b-back-home 2; t 150 420; sleep 4
 t 1324 585; shot 23-side-lyrics 6
 t 1537 357; shot 24-side-more 7; back 3
 t 1340 160; shot 25-tab-player 7; back 4
