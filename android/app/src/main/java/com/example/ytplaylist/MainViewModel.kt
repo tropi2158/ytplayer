@@ -639,19 +639,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val feed = async(Dispatchers.IO) { got(runCatching { Ytm.home() }) }
             val chart = async(Dispatchers.IO) { got(runCatching { Ytm.chart() }) }
             val fresh = async(Dispatchers.IO) { got(runCatching { Ytm.newAlbums() }) }
-            val mine = async(Dispatchers.IO) { runCatching { forMe() }.getOrDefault(emptyList()) }
+            val picked = taste
+            val mine = async(Dispatchers.IO) { runCatching { forYou() }.getOrDefault(emptyList()) }
             val my = mine.await().filterNot { Blocked.has(it.url) || Blocked.hasArtist(it.artist) }
             val shelves = feed.await()
             val songs = my.ifEmpty { shelves.firstOrNull { s -> s.items.all { it.track != null } }?.items?.mapNotNull { it.track }.orEmpty() }
-            if (songs.isNotEmpty()) { homeSongs = songs; homeMine = my.isNotEmpty() }
+            // 그사이 장르를 바꿨으면 새로 고른 쪽을 그대로 둬요
+            if (songs.isNotEmpty() && picked == taste && !tasteBusy) { homeSongs = songs; homeMine = my.isNotEmpty() }
             chart.await().take(40).let { if (it.isNotEmpty()) homeChart = it }
             fresh.await().let { if (it.isNotEmpty()) homeNew = it }
             shelves.filter { s -> s.items.all { it.kind == Ytm.Kind.LIST } }.take(3).let { if (it.isNotEmpty()) homeShelves = it }
             if (songs.isNotEmpty() || homeChart.isNotEmpty()) {
                 homeAt = System.currentTimeMillis()
-                val o = org.json.JSONObject().put("at", homeAt).put("mine", homeMine).put("songs", tracksJson(homeSongs)).put("chart", tracksJson(homeChart)).put("new", org.json.JSONArray(Ytm.Item.save(homeNew)))
-                    .put("shelves", org.json.JSONArray().apply { homeShelves.forEach { put(org.json.JSONObject().put("t", it.title).put("l", org.json.JSONArray(Ytm.Item.save(it.items)))) } })
-                prefs.edit().putString("home_cache", o.toString()).apply()
+                saveHome(homeAt)
             }
             homeWhy = why.firstOrNull() ?: "받은 내용이 비어 있어요"
             homeBusy = false
@@ -659,6 +659,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 요즘 자주 들은 곡 셋에서 이어지는 라디오를 번갈아 섞어요 */
+    // ----- 관심 장르 -----
+    var taste by mutableStateOf(Taste.chosen(prefs))
+        private set
+    /** 한 번이라도 고르는 창에서 정했는지 (안 정했으면 홈에서 한 줄로 알려줘요) */
+    var tasteAsked by mutableStateOf(prefs.contains("taste"))
+        private set
+    /** 새 장르로 다시 고르는 중 */
+    var tasteBusy by mutableStateOf(false)
+        private set
+    private var tasteJob: Job? = null
+
+    fun saveTaste(l: List<String>) {
+        val same = tasteAsked && l.toSet() == taste.toSet()
+        taste = l; tasteAsked = true
+        prefs.edit().putString("taste", org.json.JSONArray(l).toString()).apply()
+        if (same) return
+        shorts = emptyList(); shortsSeen.clear()
+        if (DataGuard.savedOnly) { homeAt = 0L; saveHome(0L); toast("와이파이에 연결되면 고른 장르로 바꿔 둘게요"); return }
+        refreshForMe()
+    }
+
+    /** '나를 위한 곡'만 새로 */
+    fun refreshForMe() {
+        if (DataGuard.savedOnly) { toast("와이파이에 연결하고 다시 해 주세요"); return }
+        tasteJob?.cancel()
+        tasteBusy = true
+        tasteJob = viewModelScope.launch {
+            val my = withContext(Dispatchers.IO) { runCatching { forYou() }.getOrDefault(emptyList()) }.filterNot { Blocked.has(it.url) || Blocked.hasArtist(it.artist) }
+            if (my.isEmpty()) toast("추천을 불러오지 못했어요. 잠시 뒤에 다시 해 주세요") else { homeSongs = my; homeMine = true; saveHome(homeAt) }
+            tasteBusy = false
+        }
+    }
+
+    /** 고른 장르 추천 셋에 들은 기록 추천 하나 비율로 */
+    private suspend fun forYou(n: Int = 28): List<Track> = kotlinx.coroutines.coroutineScope {
+        val kinds = Taste.ALL.filter { it.name in taste }.shuffled()
+        val heard = async(Dispatchers.IO) { runCatching { forMe() }.getOrDefault(emptyList()) }
+        if (kinds.isEmpty()) return@coroutineScope heard.await()
+        // 많이 골랐으면 이번에는 여섯 장르만 (다음에는 다른 장르)
+        val pools = kinds.take(6).map { k -> async(Dispatchers.IO) { runCatching { Taste.pool(k) }.getOrNull() } }.awaitAll().filterNotNull().filter { it.songs.isNotEmpty() }
+        val love = HashMap<String, Long>()
+        Stats.snapshot(prefs).tracks.forEach { love.merge(TitleClean.artist(it.artist).lowercase(), it.ms, Long::plus) }
+        val mine = playlists.flatMap { it.tracks }.map { it.url }.toSet()
+        val shown = prefs.getString("taste_shown", "").orEmpty().split(' ').filter { it.isNotEmpty() }
+        var l = Taste.pick(pools, n * 3 / 4, love, mine + shown)
+        if (l.size < n / 2) l = Taste.pick(pools, n * 3 / 4, love, mine) // 다 보여줬으면 처음부터 다시
+        prefs.edit().putString("taste_shown", (l.map { it.url } + shown).distinct().take(300).joinToString(" ")).apply()
+        val h = heard.await().filter { a -> l.none { it.url == a.url } && a.url !in mine }.iterator()
+        val out = ArrayList<Track>()
+        l.forEachIndexed { i, t -> out += t; if (i % 3 == 2 && h.hasNext()) out += h.next() }
+        if (out.isEmpty()) heard.await() else out
+    }
+
+    private fun saveHome(at: Long) {
+        val o = org.json.JSONObject().put("at", at).put("mine", homeMine).put("songs", tracksJson(homeSongs)).put("chart", tracksJson(homeChart)).put("new", org.json.JSONArray(Ytm.Item.save(homeNew)))
+            .put("shelves", org.json.JSONArray().apply { homeShelves.forEach { put(org.json.JSONObject().put("t", it.title).put("l", org.json.JSONArray(Ytm.Item.save(it.items)))) } })
+        prefs.edit().putString("home_cache", o.toString()).apply()
+    }
+
     private fun forMe(): List<Track> {
         val now = System.currentTimeMillis()
         val heard = Stats.snapshot(prefs).tracks.filter { videoIdOf(it.url) != null }
@@ -1658,6 +1717,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     // 방금 좋아한 곡이 있으면 그 곡에서, 없으면 취향 추천과 차트를 번갈아
                     if (seed != null) Ytm.radio(videoIdOf(seed.url)!!)
+                    else if (taste.isNotEmpty()) forYou(24)
                     else forMe().shuffled().let { a -> val b = Ytm.chart().shuffled(); (0 until 24).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i).takeIf { i % 2 == 1 || a.isEmpty() }) } }
                 }
             }

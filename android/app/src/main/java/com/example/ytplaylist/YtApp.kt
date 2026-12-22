@@ -23,6 +23,7 @@ class YtApp : Application(), coil.ImageLoaderFactory {
         Blocked.load(getSharedPreferences("yt", MODE_PRIVATE))
         Lyrics.dir = java.io.File(filesDir, "lyrics")
         Lyrics.timed = java.io.File(filesDir, "lrc")
+        Taste.dir = java.io.File(filesDir, "taste")
         Chapters.dir = java.io.File(filesDir, "chapters")
         NewReleases.schedule(this, getSharedPreferences("yt", MODE_PRIVATE).getBoolean("release_alert", true))
     }

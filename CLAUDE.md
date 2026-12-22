@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 47 / "6.2.1"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 48 / "6.3"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -41,6 +41,7 @@
 - **6.2 데이터 규칙**(사용자: "데이터 환경에서는 저장된 곡만 재생, 저장된 곡은 데이터를 쓰지 않게"): `DataGuard.kt` — 데이터에서는 `savedOnly`. 저절로 하는 요청을 새로 넣으면 **꼭 `if (DataGuard.savedOnly) return`**을 먼저. 스트림은 `YtResolver`가, 그림은 `DataGuard.Images`가 막고, 저장 안 된 곡은 `PlaybackService.hop`이 저장된 곡으로 넘겨요. 저장할 때 커버·가사(`lrc/`)·건너뛸 구간도 같이 받아요(`PinnedDownloader.extras`)
 - **6.2 기능**: `Shorts.kt`(훑어듣기: 쇼츠처럼 위로 넘기기, 후렴 자리는 `Hook`), `SongTools.kt`(`SongMatch` 같은 노래 찾기·`Chapters` 긴 영상 구간·`Credits` 만든 사람·`Spoken` 말로 틀기), `SongSheets.kt`(곡 바꾸기·목록 옮기기·기기 넘기기 시트, `FitRows`), `Loudness.kt`(곡마다 음량, `NightVolume`), `Nearby.kt`(같은 와이파이 기기 `Nearby`, 앱 안 업데이트 `Updater` — 릴리스 설명의 versionCode를 읽으니 build.yml의 NOTES 형식을 지키기). 유튜브 목록 새로고침은 `mergeRemote`로(내가 넣고 뺀 곡·사라진 곡 지키기). 화면 id `yt:ver:<영상>:<가수>:<제목>`은 다른 버전
 - **유튜브 뮤직이 비는 문제**(6.2.1): 사용자 태블릿(한국)에서는 `Ytm`이 오류 없이 빈 내용을 받아요(로그인 없이는 한국에서 막히는 것으로 추정, 여기 서버에서는 재현 안 됨). 그래서 `Ytm`의 함수는 `orWeb`으로 감싸 비면 `YtWeb.kt`(일반 유튜브)로 가요. **새 `Ytm` 기능을 넣으면 꼭 `YtWeb` 대체 길도 만들고 `WebLiveTest`(`Ytm.webOnly`)로 확인**. 음원 찾기는 `SongMatch.songsOf`(점수제), 성적은 `YTM_BENCH=파일 [YTM_WEB=1]`로 `MatchBench`
+- **관심 장르**(6.3): `Taste.kt` — 장르별 후보(`pool`, 일반 유튜브 플레이리스트에서 사흘에 한 번) → `pick`(겹친 곡·자주 듣는 가수 우선, 가진 곡·최근 추천은 빼기). `MainViewModel.forYou`가 장르 3 : 들은 기록 1로 섞어 홈과 훑어듣기에 써요. 한 장르가 잘 맞는지는 `TasteTest`의 실제 시험으로
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

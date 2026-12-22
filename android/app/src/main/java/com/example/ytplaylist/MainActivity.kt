@@ -285,6 +285,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "listen" -> goTab(AppTab.HOME)
                 r == "trash" -> MoreUi.trash = true
                 r == "shorts" -> MoreUi.shorts = true
+                r == "taste" -> Taste.open = true
                 r == "import" -> MoreUi.importText = true
                 r == "nearby" -> if (hasCurrent) MoreUi.nearby = true else vm.toast("곡을 재생하면 넘길 수 있어요")
                 r == "blocked" -> MoreUi.blocked = true
@@ -560,6 +561,7 @@ fun PlayerScreen(vm: MainViewModel) {
         else -> Unit
     }
     if (vm.swapPid != null) SwapSheet(vm)
+    if (Taste.open) TasteSheet(vm) { Taste.open = false }
     if (MoreUi.importText) ImportSheet(vm) { MoreUi.importText = false }
     if (MoreUi.chapters) ChapterSheet(vm) { MoreUi.chapters = false }
     if (MoreUi.nearby) NearbySheet(vm) { MoreUi.nearby = false }

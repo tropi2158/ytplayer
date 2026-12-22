@@ -85,6 +85,10 @@ object YtRepo {
     private const val MAX_TRACKS = 500
 
     /** 플레이리스트 URL -> (제목, 트랙 목록). 네트워크 작업이므로 IO 스레드에서 호출. */
+    /** 목록의 첫 쪽(100곡쯤)만 빠르게 */
+    fun firstPage(url: String): List<Track> = PlaylistInfo.getInfo(ServiceList.YouTube, url).relatedItems.filter { it.url.isNotBlank() }
+        .map { Track(it.url, it.name, it.uploaderName ?: "", it.thumbnails.lastOrNull()?.url, it.duration) }
+
     fun loadPlaylist(url: String): Pair<String, List<Track>> {
         val service = ServiceList.YouTube
         val info = PlaylistInfo.getInfo(service, url)

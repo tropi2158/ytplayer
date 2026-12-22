@@ -149,8 +149,30 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
         item(key = "quick") { HomeTiles(vm, quick, EDGE, onOpen, hold) }
         if (vm.again.isNotEmpty()) item(key = "again") { ShelfHead("다시 듣기"); CoverShelf(vm, vm.again, onOpen, onTrackMenu) }
         if (vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
+        // 장르를 아직 안 골랐으면 한 줄로만
+        if (!vm.tasteAsked) item(key = "taste") {
+            Row(
+                Modifier.padding(horizontal = EDGE).padding(top = 24.dp).fillMaxWidth().springClick { Taste.open = true }.clip(RoundedCornerShape(22.dp)).background(subtle(0.08f)).padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("좋아하는 장르를 골라 주세요", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("취향에 맞는 새 노래로 추천을 채워요", style = MaterialTheme.typography.bodySmall, color = subtle(0.6f))
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = subtle(0.5f))
+            }
+        }
         if (vm.homeSongs.isNotEmpty()) item(key = "me") {
-            ShelfHead(if (vm.homeMine) "나를 위한 곡" else "지금 듣기 좋은 노래") { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", 0) }
+            Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 10.dp, top = 26.dp, bottom = 6.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (vm.homeMine) "나를 위한 곡" else "지금 듣기 좋은 노래", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    if (vm.tasteBusy) Text("새로 고르고 있어요", style = MaterialTheme.typography.bodySmall, color = subtle(0.55f))
+                    else if (vm.taste.isNotEmpty()) Text(vm.taste.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { Taste.open = true }) { Icon(Icons.Default.Tune, "좋아하는 장르 고르기", Modifier.size(21.dp)) }
+                IconButton(onClick = vm::refreshForMe, enabled = !vm.tasteBusy) { Icon(Icons.Default.Refresh, "다른 곡으로", Modifier.size(21.dp)) }
+                TextButton(onClick = { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", 0) }) { Text("모두 재생") }
+            }
             SongShelf(vm, vm.homeSongs, false, onTrackMenu) { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", it) }
         }
         // 구독 중인 가수. 아직 없으면 어디서 하는지 알려줘요
