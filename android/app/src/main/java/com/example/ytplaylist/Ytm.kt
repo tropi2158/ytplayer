@@ -34,12 +34,25 @@ object Ytm {
     data class Page(val id: String, val kind: Kind, val title: String, val sub: String, val art: String?, val tracks: List<Track>, val shelves: List<Shelf>, val artist: String = "")
 
     // ---------------- 요청 ----------------
+    /** 같은 내용을 주는 주소들. 망에 따라 첫 주소가 막히기도 해서, 되는 곳을 찾아 기억해요 */
+    private val HOSTS = listOf("music.youtube.com", "www.youtube.com", "youtubei.googleapis.com")
+    @Volatile private var host = 0
+
     private fun post(path: String, body: JSONObject, query: String = ""): JSONObject {
         val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20241106.01.00").put("hl", "ko").put("gl", "KR")
         body.put("context", JSONObject().put("client", client))
-        val r = Net.post("https://music.youtube.com/youtubei/v1/$path?prettyPrint=false$query", body.toString(), mapOf("Origin" to "https://music.youtube.com", "Referer" to "https://music.youtube.com/", "User-Agent" to "Mozilla/5.0"))
-            ?: throw IOException("음악 정보를 읽지 못했어요")
-        return JSONObject(r)
+        val start = host
+        val why = ArrayList<String>()
+        for (k in HOSTS.indices) {
+            val i = (start + k) % HOSTS.size
+            try {
+                val j = JSONObject(Net.post("https://${HOSTS[i]}/youtubei/v1/$path?prettyPrint=false$query", body.toString(), mapOf("Origin" to "https://music.youtube.com", "Referer" to "https://music.youtube.com/", "User-Agent" to "Mozilla/5.0")))
+                host = i
+                return j
+            } catch (e: IOException) { why += "${HOSTS[i].substringBefore('.')}: ${e.message ?: e.javaClass.simpleName}" }
+            catch (e: org.json.JSONException) { why += "${HOSTS[i].substringBefore('.')}: 음악 정보가 아닌 응답" }
+        }
+        throw IOException(why.joinToString("\n"))
     }
 
     private fun walk(o: Any?, key: String, out: MutableList<Any>, max: Int) {

@@ -238,7 +238,9 @@ fun HomeScreen(
             val local = vm.playlists.flatMap { it.tracks }.distinctBy { it.url }.groupBy { it.shownArtist }.filter { (n, l) -> n.isNotBlank() && l.size >= 2 && n.lowercase() !in known }
                 .entries.sortedByDescending { it.value.size }.take(60).map { (n, l) -> Ytm.Item(Ytm.Kind.ARTIST, "artist:$n", n, "${l.size}곡", l.first().thumb) }
             if (vm.follows.isEmpty() && local.isEmpty()) item(key = "noA", span = full) { EmptyState(Icons.Default.PersonAdd, "구독한 가수가 없어요", "찾기에서 가수를 찾아 구독해 보세요") }
+            if (vm.follows.isNotEmpty()) item(key = "fT", span = full) { Box(bleed) { ShelfHead("구독 중 ${vm.follows.size}") } }
             gridItems(vm.follows, key = { "f" + it.id }) { x -> CoverItem(vm, x, Modifier.animateItem(), onOpen, onTrackMenu) }
+            if (local.isNotEmpty()) item(key = "lT", span = full) { Box(bleed) { ShelfHead("내 목록의 가수") } }
             gridItems(local, key = { "l" + it.id }) { x -> CoverItem(vm, x, Modifier.animateItem(), onOpen, onTrackMenu) }
             return@LazyVerticalGrid
         }

@@ -148,6 +148,12 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
             ShelfHead(if (vm.homeMine) "나를 위한 곡" else "지금 듣기 좋은 노래") { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", 0) }
             SongShelf(vm, vm.homeSongs, false, onTrackMenu) { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", it) }
         }
+        // 구독 중인 가수. 아직 없으면 어디서 하는지 알려줘요
+        item(key = "following") {
+            ShelfHead("구독 중인 가수")
+            if (vm.follows.isEmpty()) Text("찾기에서 가수를 열고 '구독'을 누르면 여기에 모여요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = EDGE))
+            else CoverShelf(vm, vm.follows.map { it.copy(sub = "") }, onOpen, onTrackMenu)
+        }
         if (vm.followNew.isNotEmpty()) item(key = "follow") { ShelfHead("구독한 가수의 새 음악"); CoverShelf(vm, vm.followNew, onOpen, onTrackMenu) }
         if (vm.homeChart.isNotEmpty()) item(key = "chart") {
             ShelfHead("인기 차트") { vm.playShelf(vm.homeChart, "chart", "인기 차트", 0) }
@@ -159,7 +165,7 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
             when {
                 vm.homeBusy -> SkeletonList(Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 10.dp, vertical = 24.dp))
                 !vm.online -> EmptyState(Icons.Default.WifiOff, "오프라인이에요", "보관함에서 저장한 곡을 들을 수 있어요")
-                else -> EmptyState(Icons.Default.Refresh, "추천을 불러오지 못했어요", "잠시 뒤에 다시 해 볼게요", action = { Button(onClick = { vm.loadHome(true) }) { Text("다시 불러오기") } })
+                else -> EmptyState(Icons.Default.Refresh, "추천을 불러오지 못했어요", vm.homeWhy.ifBlank { "잠시 뒤에 다시 해 주세요" }, action = { Button(onClick = { vm.loadHome(true) }) { Text("다시 불러오기") } })
             }
         }
     }

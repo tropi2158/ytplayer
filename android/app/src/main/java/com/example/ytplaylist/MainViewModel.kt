@@ -630,6 +630,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var homeBusy by mutableStateOf(false)
         private set
+    /** 홈을 못 불러온 까닭 (화면에 그대로 보여줘요) */
+    var homeWhy by mutableStateOf("")
+        private set
     private var homeAt = 0L
 
     private fun tracksJson(l: List<Track>) = org.json.JSONArray().apply { l.forEach { put(Store.trackToJson(it)) } }
@@ -648,9 +651,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         homeBusy = true
         viewModelScope.launch {
             // 묶음마다 따로 불러서, 하나가 안 돼도 나머지는 보여요
-            val feed = async(Dispatchers.IO) { runCatching { Ytm.home() }.getOrDefault(emptyList()) }
-            val chart = async(Dispatchers.IO) { runCatching { Ytm.chart() }.getOrDefault(emptyList()) }
-            val fresh = async(Dispatchers.IO) { runCatching { Ytm.newAlbums() }.getOrDefault(emptyList()) }
+            val why = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+            fun <T> got(r: Result<List<T>>): List<T> = r.getOrElse { why += it.message ?: it.javaClass.simpleName; emptyList() }
+            val feed = async(Dispatchers.IO) { got(runCatching { Ytm.home() }) }
+            val chart = async(Dispatchers.IO) { got(runCatching { Ytm.chart() }) }
+            val fresh = async(Dispatchers.IO) { got(runCatching { Ytm.newAlbums() }) }
             val mine = async(Dispatchers.IO) { runCatching { forMe() }.getOrDefault(emptyList()) }
             val my = mine.await().filterNot { Blocked.has(it.url) }
             val shelves = feed.await()
@@ -665,6 +670,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .put("shelves", org.json.JSONArray().apply { homeShelves.forEach { put(org.json.JSONObject().put("t", it.title).put("l", org.json.JSONArray(Ytm.Item.save(it.items)))) } })
                 prefs.edit().putString("home_cache", o.toString()).apply()
             }
+            homeWhy = why.firstOrNull() ?: "받은 내용이 비어 있어요"
             homeBusy = false
         }
     }

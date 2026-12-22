@@ -22,12 +22,14 @@ object Net {
         null
     }
 
-    fun post(url: String, json: String, headers: Map<String, String> = emptyMap()): String? = try {
+    /** 실패하면 까닭을 담은 IOException */
+    fun post(url: String, json: String, headers: Map<String, String> = emptyMap()): String {
         val b = Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType()))
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-    } catch (e: Exception) {
-        null
+        client.newCall(b.build()).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("응답 ${r.code}")
+            return r.body?.string() ?: throw java.io.IOException("빈 응답")
+        }
     }
 }
 
