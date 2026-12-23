@@ -19,6 +19,8 @@ class YtApp : Application(), coil.ImageLoaderFactory {
         NewPipe.init(NewPipeDownloader(), Localization("ko", "KR"), ContentCountry("KR"))
         DataGuard.start(this)
         AudioFx.load(this)
+        Tone.load(this)
+        Stems.load(this)
         getSharedPreferences("yt", MODE_PRIVATE).let { Loudness.load(it); SponsorBlock.load(getSharedPreferences("segs", MODE_PRIVATE)) }
         Blocked.load(getSharedPreferences("yt", MODE_PRIVATE))
         Lyrics.dir = java.io.File(filesDir, "lyrics")

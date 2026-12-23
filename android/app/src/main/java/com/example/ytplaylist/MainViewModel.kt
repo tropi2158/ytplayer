@@ -93,6 +93,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 버튼 하나로 바로 해 주는 물음 (알아서 물어보기) */
     fun ask(m: String, action: String, onIgnore: () -> Unit, run: () -> Unit) { _toasts.tryEmit(Notice(m, run, action, onIgnore)) }
     /** 직접 눌렀지만 데이터를 꽤 쓰는 일: 데이터일 때만 한 번 물어봐요 */
+    /** 지금 곡을 AI로 나누기. 받을 게 있으면 데이터에서는 한 번 물어봐요 */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun splitNow(full: Boolean) {
+        val app = getApplication<Application>()
+        val u = playingUrl; if (videoIdOf(u) == null) { toast("이 곡은 나눌 수 없어요"); return }
+        val t = Track(u, nowTitle, nowArtist, nowArt, 0L)
+        val go = { DataGuard.allow(t); Stems.request(app, t, full) }
+        if (Stems.modelsReady(app, full) && DataGuard.isSaved(app, u)) Stems.request(app, t, full)
+        else spend("AI 모델${Stems.modelMb(app, full).let { if (it > 0) " ${it}MB" else "" }}과 노래를 받아요", go)
+    }
+
     private fun spend(what: String, run: () -> Unit) {
         if (DataGuard.noNet) toast("인터넷에 연결되어 있지 않아요") else if (DataGuard.saving) ask("데이터예요. $what", "계속", {}, run) else run()
     }

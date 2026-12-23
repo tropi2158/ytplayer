@@ -129,6 +129,7 @@ object AudioFx {
         if (deviceKey.isNotEmpty()) saveDevice()
         deviceKey = key
         device = name
+        Tone.onDevice(key)
         if (!perDevice) return
         val v = prefs?.getString("fx_dev_$key", null)?.split(";") ?: return
         if (v.size < 4) return
@@ -149,6 +150,9 @@ object AudioFx {
             ?.apply()
         saveDevice()
     }
+
+    /** 원래 소리와 비교하는 동안 잠깐 끄기 */
+    fun mute(v: Boolean) { if (v) { runCatching { eq?.setEnabled(false) }; runCatching { bassFx?.setEnabled(false) }; runCatching { loudFx?.setEnabled(false) } } else applyAll() }
 
     fun updateOn(v: Boolean) { fxOn = v; save(); applyAll() }
 

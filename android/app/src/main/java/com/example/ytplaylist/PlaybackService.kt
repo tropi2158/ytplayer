@@ -344,11 +344,17 @@ class PlaybackService : MediaLibraryService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                StemSink(androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(Loudness.sink), SoundFx.Processor(), androidx.media3.exoplayer.audio.TeeAudioProcessor(Spectrum.sink)))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .build()
+                    .build())
+
+            override fun buildAudioRenderers(
+                context: android.content.Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean, audioSink: androidx.media3.exoplayer.audio.AudioSink, eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener, out: ArrayList<androidx.media3.exoplayer.Renderer>
+            ) { out.add(SongAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink)) }
         }
 
         val player = ExoPlayer.Builder(this, renderers)
@@ -851,6 +857,7 @@ class PlaybackService : MediaLibraryService() {
                 val r = (now - alarmRampStart) / 40_000f
                 if (r >= 1f) alarmRampStart = 0L else v = min(v, 0.08f + 0.92f * r)
             }
+            Tone.watchVolume(this)
             PlayerHolder.gain = Loudness.gain(item0Url(p)) * NightVolume.gain(this, prefs)
             v = (v * PlayerHolder.gain).coerceIn(0f, 1f)
             if (abs(p.volume - v) > 0.01f) p.volume = v
