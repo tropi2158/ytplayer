@@ -15,13 +15,12 @@ jobs:
           mkdir out; L=android/app/src/main/jniLibs/arm64-v8a; cp $L/*.so out
           $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++ -O2 -std=c++17 tools/bench/sbench.cpp -o out/sbench -L $L -lsplit -lMNN
           cd out; for f in UVR_MDXNET_9482 kuielab_b_drums; do curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx; done
-          python3 -m venv /tmp/v; . /tmp/v/bin/activate; pip install -q numpy MNN==3.6.2 onnxruntime
-          for f in UVR_MDXNET_9482 kuielab_b_drums; do mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode ytplayer --fp16 2>&1 | tail -1; done
+          python3 -m venv /tmp/v; . /tmp/v/bin/activate; pip install -q numpy onnxruntime
           curl -sSfL -o song.wav https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/qi-feng-le-zh.wav
           python3 ../tools/bench/real.py ref; python3 -c "
           import numpy as np,glob
           for f in glob.glob('*.npy'): np.load(f).astype(np.float32).tofile(f[:-4]+'.raw')"
-          rm *.npy *.onnx song.wav; ls -l
+          rm *.npy song.wav; ls -l
       - uses: actions/upload-artifact@v4
         with: { name: bench, path: out, retention-days: 1 }
   run:
@@ -31,6 +30,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: bench, path: out }
       - run: |
+          python3 -m venv /tmp/v; . /tmp/v/bin/activate; pip install -q numpy MNN==3.6.2; cd out
+          for f in UVR_MDXNET_9482 kuielab_b_drums; do mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode ytplayer --fp16 2>&1 | tail -1; done
+          sha256sum *.mnn; cd ..
           docker pull -q redroid/redroid:14.0.0_64only-latest
           mkdir root; docker export $(docker create redroid/redroid:14.0.0_64only-latest /x) | sudo tar -x -C root
           sudo mkdir -p root/data/b root/proc root/dev root/sys; sudo mount --bind out root/data/b; sudo mount -t proc proc root/proc; sudo mount --bind /dev root/dev; sudo mount --bind /sys root/sys
