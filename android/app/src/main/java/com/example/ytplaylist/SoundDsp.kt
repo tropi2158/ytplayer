@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * 결과는 [SIZE] 샘플만큼(약 46ms) 늦게 나와요. 안드로이드에 기대지 않는 순수 계산이라 단위 테스트로 확인해요.
  */
 class VocalRemover(private val rate: Int) {
-    companion object { const val SIZE = 2048; const val HOP = 512; private const val PAST = 11; private const val WIDE = 31; private const val BANDS = 7 }
+    companion object { const val SIZE = 2048; const val HOP = 512; private const val PAST = 11; private const val WIDE = 31; private const val TAP = 64; private const val BANDS = 7 }
 
     private val win = FloatArray(SIZE) { sqrt(0.5 - 0.5 * cos(2.0 * PI * it / SIZE)).toFloat() }
     private val cosT = FloatArray(SIZE / 2) { cos(2.0 * PI * it / SIZE).toFloat() }
@@ -27,10 +27,33 @@ class VocalRemover(private val rate: Int) {
     private var fill = 0
     private var sideRatio = 0.1f
 
-    /** 목소리가 있는 대역(약 150Hz~10kHz)에서만 1에 가까워요 */
-    private val band = FloatArray(SIZE / 2 + 1) {
-        val hz = it.toFloat() * rate / SIZE
-        (((hz - 110f) / 90f).coerceIn(0f, 1f)) * (1f - ((hz - 7500f) / 3500f).coerceIn(0f, 1f) * 0.85f)
+    /** 빼는 세기: 0 자연스럽게(반주 위주), 1 보통, 2 깨끗하게(목소리를 가장 많이) */
+    var strength = 1
+    private val drumKeep = floatArrayOf(0.95f, 0.9f, 0.6f)
+    private val press = floatArrayOf(0.8f, 0.94f, 0.985f)
+    private val airKeep = floatArrayOf(0.6f, 0.12f, 0f)
+
+    /** 목소리는 110Hz 위에서만 빼요. [air]는 10kHz 위의 숨소리 자리 */
+    private val low = FloatArray(SIZE / 2 + 1) { ((it.toFloat() * rate / SIZE - 110f) / 90f).coerceIn(0f, 1f) }
+    private val air = FloatArray(SIZE / 2 + 1) { ((it.toFloat() * rate / SIZE - 9000f) / 4000f).coerceIn(0f, 1f) }
+    /** 높은 음일수록 울림 때문에 가운데에서 살짝 벗어나 있어서 더 넓게 잡아요 */
+    private val nearFrom = FloatArray(SIZE / 2 + 1) { 0.55f - 0.25f * ((it.toFloat() * rate / SIZE - 1500f) / 2500f).coerceIn(0f, 1f) }
+
+    // ----- '탁' 하고 시작했는지: 북은 1~2ms 만에 커지고, ㅅ·ㅊ 발음은 천천히 커져요 -----
+    private val kHigh = (1.0 - Math.exp(-2.0 * PI * 2500.0 / rate)).toFloat()
+    private var hpA = 0f; private var hpB = 0f
+    private var blockE = 0f; private var blockN = 0; private var calm = 0f
+    private var sinceTap = 1 shl 20
+
+    private fun listen(m: Float) {
+        hpA += (m - hpA) * kHigh; val h = m - hpA
+        hpB += (h - hpB) * kHigh; val x = h - hpB
+        blockE += x * x; sinceTap++
+        if (++blockN == TAP) {
+            if (blockE > calm * 6f && blockE > TAP * 2500f) sinceTap = 0
+            calm += (blockE - calm) * 0.25f
+            blockE = 0f; blockN = 0
+        }
     }
 
     // ----- 타악기 가려내기: 목소리는 시간으로 이어지고, 타악기는 주파수로 넓게 퍼져요 -----
@@ -54,6 +77,7 @@ class VocalRemover(private val rate: Int) {
     fun reset() {
         inL.fill(0f); inR.fill(0f); outL.fill(0f); outR.fill(0f); fill = 0; sideRatio = 0.1f
         past.forEach { it.fill(0f) }; hit.fill(0f); before.fill(0f); after.fill(0f); gain.fill(1f); lift.fill(1f)
+        hpA = 0f; hpB = 0f; blockE = 0f; blockN = 0; calm = 0f; sinceTap = 1 shl 20
     }
 
     /** 한 샘플 넣고 한 샘플 꺼내기. 결과는 [outA], [outB] */
@@ -63,6 +87,7 @@ class VocalRemover(private val rate: Int) {
     fun step(l: Float, r: Float) {
         inL[SIZE - HOP + fill] = l
         inR[SIZE - HOP + fill] = r
+        listen((l + r) * 0.5f)
         outA = outL[fill]; outB = outR[fill]
         if (++fill == HOP) { fill = 0; frame() }
     }
@@ -70,6 +95,22 @@ class VocalRemover(private val rate: Int) {
     private fun median(a: FloatArray): Float {
         for (i in 1 until a.size) { val v = a[i]; var j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j-- }; a[j + 1] = v }
         return a[a.size / 2]
+    }
+
+    private fun bin(hz: Float) = (hz * SIZE / rate).toInt().coerceIn(1, half - 1)
+
+    /** 조금 전보다 얼마나 커졌는지 (이 음역 평균) */
+    private fun rise(now: FloatArray, old: FloatArray, from: Float, to: Float): Float {
+        val a = bin(from); val b = max(a + 1, bin(to)); var s = 0f
+        for (k in a until b) s += max(0f, now[k] - old[k])
+        return s / (b - a)
+    }
+
+    /** 낮은 음역이 고르게 찼으면 1에 가깝고(북), 배음만 뾰족하면 작아요(노래) */
+    private fun flat(now: FloatArray): Float {
+        val a = bin(250f); val b = bin(1500f); var ln = 0f; var s = 0f
+        for (k in a until b) { ln += kotlin.math.ln(now[k] + 1e-3f); s += now[k] }
+        return kotlin.math.exp(ln / (b - a)) / (s / (b - a) + 1e-3f)
     }
 
     private fun findHits() {
@@ -96,7 +137,20 @@ class VocalRemover(private val rate: Int) {
         var sum = 0f
         for (k in hitLo until hitHi) sum += hit[k]
         val gate = ((sum / (hitHi - hitLo) - 0.35f) / 0.3f).coerceIn(0f, 1f)
-        for (k in 0 until half) hit[k] *= gate
+        // 친 순간부터 약 0.1초 동안만
+        val tap = (1f - (sinceTap - SIZE * 1.5f) / (SIZE * 1f)).coerceIn(0f, 1f)
+        // 카·타 같은 소리도 '탁' 하고 시작해요. 하지만 2~5kHz에만 몰려 있어서,
+        // 스네어(낮은 몸통이 고르게 같이 울림)나 하이햇(8kHz 위가 셈)과는 달라요
+        val old = past[(pastAt + PAST - 5) % PAST]
+        val mid = rise(now, old, 2000f, 5000f) + 1e-3f
+        val body = rise(now, old, 200f, 1000f) / mid
+        val top = rise(now, old, 8000f, 13000f) / mid
+        val snare = ((body - 0.35f) / 0.35f).coerceIn(0f, 1f) * ((flat(now) - 0.5f) / 0.16f).coerceIn(0f, 1f)
+        val hat = ((top - 0.45f) / 0.35f).coerceIn(0f, 1f)
+        for (k in 0 until half) {
+            val up = ((k.toFloat() * rate / SIZE - 5000f) / 1500f).coerceIn(0f, 1f)
+            hit[k] *= gate * tap * max(snare, hat * up)
+        }
     }
 
     private fun balance() {
@@ -113,7 +167,8 @@ class VocalRemover(private val rate: Int) {
         // 왼쪽을 실수, 오른쪽을 허수에 넣어 한 번에 변환했어요 → 둘로 나눠 처리하고 다시 합쳐요
         findHits()
         // 양쪽 차이가 거의 없는 곡은 가운데를 다 빼면 남는 게 없어서 조금 남겨요
-        val keep = if (monoSource) 0f else 0.06f * (1f - (sideRatio / 0.02f).coerceIn(0f, 1f))
+        val lv = strength.coerceIn(0, 2)
+        val keep = if (monoSource || lv > 0) 0f else 0.06f * (1f - (sideRatio / 0.02f).coerceIn(0f, 1f))
         for (b in 0 until BANDS) { before[b] *= 0.99f; after[b] *= 0.99f }
         var sumE = 1e-9f; var difE = 0f
         for (k in 0..SIZE / 2) {
@@ -127,7 +182,8 @@ class VocalRemover(private val rate: Int) {
             // 가운데 성분: (L-aS)와 (R-aS)가 서로 겹치지 않게 되는 a
             val a = if (s2 > 1e-9f) max(0f, 0.5f * (1f - sqrt(d2 / s2))) else 0f
             val drum = hit[k]
-            val b = band[k] * (1f - 0.9f * drum) * (1f - keep)
+            val b = low[k] * (1f - airKeep[lv] * air[k]) * (1f - drumKeep[lv] * drum) * (1f - keep)
+            var up = lift[k]
             var nlr: Float; var nli: Float; var nrr: Float; var nri: Float
             if (monoSource) {
                 // 모노 곡: 이어지는 소리만 조금 줄이는 게 최선
@@ -135,14 +191,14 @@ class VocalRemover(private val rate: Int) {
                 nlr = lr * g; nli = li * g; nrr = rr * g; nri = ri * g
             } else {
                 // 거의 가운데인 성분은 남은 것까지 더 눌러서 목소리 울림도 줄여요
-                val near = ((a * 2f - 0.55f) / 0.35f).coerceIn(0f, 1f)
-                val g = 1f - 0.8f * near * b
+                val near = ((a * 2f - nearFrom[k]) / 0.35f).coerceIn(0f, 1f)
+                val g = 1f - press[lv] * near * b
+                up = 1f + (up - 1f) * (1f - near) // 목소리 자리에 남은 건 키우지 않아요
                 nlr = (lr - a * sr * b) * g; nli = (li - a * si * b) * g
                 nrr = (rr - a * sr * b) * g; nri = (ri - a * si * b) * g
             }
             val o = octave[k]
             if (o >= 0f) { val i = min((o + 0.5f).toInt(), BANDS - 1); before[i] += lr * lr + li * li + rr * rr + ri * ri; after[i] += nlr * nlr + nli * nli + nrr * nrr + nri * nri }
-            val up = lift[k]
             nlr *= up; nli *= up; nrr *= up; nri *= up
             re[k] = nlr - nri; im[k] = nli + nrr
             if (j != k) { re[j] = nlr + nri; im[j] = nrr - nli }

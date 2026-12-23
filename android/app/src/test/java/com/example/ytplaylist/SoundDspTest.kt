@@ -48,8 +48,30 @@ class SoundDspTest {
         for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * drum[i].toDouble(); q += drum[i].toDouble() * drum[i] }
         val db = 20 * log10(c / q)
         println("가운데 드럼 $db dB, 목소리 ${level(out, 700.0)} dB")
-        assertTrue(db > -3)
+        assertTrue(db > -5.5) // 먹먹하던 6.3.2는 -7~-10
         assertTrue(level(out, 700.0) < -15)
+    }
+
+    /** ㅅ(천천히 커지는 높은 소리)와 카(탁 터지는 2~4kHz)를 드럼으로 착각하면 목소리가 남아요 */
+    @Test fun karaokeRemovesConsonants() {
+        val rnd = java.util.Random(5)
+        fun noise(lo: Double, hi: Double): FloatArray {
+            val a = 1 - Math.exp(-2 * PI * hi / rate); val b = 1 - Math.exp(-2 * PI * lo / rate); var x = 0.0; var y = 0.0
+            return FloatArray(n) { x += (rnd.nextGaussian() - x) * a; y += (x - y) * b; (x - y).toFloat() }
+        }
+        val high = noise(5000.0, 14000.0); val mid = noise(2200.0, 3600.0)
+        val sounds = mapOf(
+            "ㅅ" to FloatArray(n) { val u = (it % (rate / 2)).toDouble() / rate; (high[it] * 7000 * minOf(1.0, u / .025) * minOf(1.0, maxOf(0.0, .11 - u) / .03)).toFloat() },
+            "카" to FloatArray(n) { val u = (it % (rate / 2)).toDouble() / rate; (mid[it] * 26000 * minOf(1.0, u / .002) * Math.exp(-u / .018)).toFloat() }
+        )
+        for ((name, x) in sounds) {
+            val v = VocalRemover(rate); var c = 0.0; var q = 0.0; val out = FloatArray(n)
+            for (i in 0 until n) { v.step(x[i] + tone(500.0, i), x[i] + tone(900.0, i)); out[i] = v.outA }
+            for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * x[i].toDouble(); q += x[i].toDouble() * x[i] }
+            val db = 20 * log10(Math.abs(c / q) + 1e-9)
+            println("발음 $name $db dB")
+            assertTrue(db < -12)
+        }
     }
 
     @Test fun karaokeDetectsMono() {

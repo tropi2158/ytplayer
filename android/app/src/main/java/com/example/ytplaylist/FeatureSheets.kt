@@ -56,6 +56,7 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
                 else "목소리는 줄이고 반주만 남겨요",
                 SoundFx.karaoke, SoundFx::updateKaraoke
             )
+            if (SoundFx.karaoke) Segmented(listOf("반주 살리기", "보통", "목소리 싹 빼기"), SoundFx.karaokeLevel, { SoundFx.updateKaraokeLevel(it) })
             SwitchRow("8D 오디오", "소리가 머리 둘레를 빙 돌아요 (양쪽 이어폰)", SoundFx.spin8d, SoundFx::update8d)
             if (SoundFx.spin8d) Segmented(listOf("은은하게", "보통", "강하게"), SoundFx.spinLevel, { SoundFx.updateSpinLevel(it) })
             Text("울림", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))

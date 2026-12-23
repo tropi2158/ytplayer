@@ -30,6 +30,9 @@ object SoundFx {
         private set
     var karaoke by mutableStateOf(false)
         private set
+    /** 목소리 빼는 세기: 0 자연스럽게, 1 보통, 2 깨끗하게 */
+    var karaokeLevel by mutableIntStateOf(1)
+        private set
     var spin8d by mutableStateOf(false)
         private set
     /** 8D 세기: 0 은은하게, 1 보통, 2 강하게 */
@@ -69,6 +72,7 @@ object SoundFx {
         prefs = p
         pitchSemis = p.getInt("fx_pitch", 0)
         karaoke = p.getBoolean("fx_karaoke", false)
+        karaokeLevel = p.getInt("fx_karaoke_level", 1)
         spin8d = p.getBoolean("fx_8d", false)
         spinLevel = p.getInt("fx_8d_level", 2)
         crossfeed = p.getBoolean("fx_cross", false)
@@ -79,6 +83,7 @@ object SoundFx {
 
     fun updatePitch(semis: Int) { pitchSemis = semis.coerceIn(-6, 6); prefs?.edit()?.putInt("fx_pitch", pitchSemis)?.apply() }
     fun updateKaraoke(v: Boolean) { karaoke = v; prefs?.edit()?.putBoolean("fx_karaoke", v)?.apply() }
+    fun updateKaraokeLevel(v: Int) { karaokeLevel = v.coerceIn(0, 2); prefs?.edit()?.putInt("fx_karaoke_level", karaokeLevel)?.apply() }
     fun update8d(v: Boolean) { spin8d = v; prefs?.edit()?.putBoolean("fx_8d", v)?.apply() }
     fun updateSpinLevel(v: Int) { spinLevel = v.coerceIn(0, 2); prefs?.edit()?.putInt("fx_8d_level", spinLevel)?.apply() }
     fun updateCrossfeed(v: Boolean) { crossfeed = v; prefs?.edit()?.putBoolean("fx_cross", v)?.apply() }
@@ -167,6 +172,7 @@ object SoundFx {
             val mono = monoMix
             // 켜는 순간 예전 소리가 섞여 나오지 않게 비우고 시작
             if (k && !kOn) v!!.reset()
+            if (k) v!!.strength = karaokeLevel
             if (spin && !sOn) sp!!.reset()
             if (cr && !cOn) cf!!.reset()
             kOn = k; sOn = spin; cOn = cr
