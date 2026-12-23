@@ -67,11 +67,11 @@ import kotlin.math.abs
 object Stems {
     internal class Model(val file: String, val url: String, val sha: String, val part: Separate.Part, val mb: Int)
 
-    // 공개 음원 분리 모델: Ultimate Vocal Remover(목소리), KUIELab MDX-Net(드럼·베이스)
-    private const val HOME = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/"
-    private val VOCALS = Model("vocals.onnx", HOME + "UVR_MDXNET_9482.onnx", "f4f365207c56deb115bceedff3ad8fe98a751c745f9e370cecec6226b8b47184", Separate.VOCALS, 30)
-    private val DRUMS = Model("drums.onnx", HOME + "kuielab_b_drums.onnx", "a6fecee758059b33ed99f6dabba297439b3e7cacfac4b1097bd324aff8052208", Separate.DRUMS, 22)
-    private val BASS = Model("bass.onnx", HOME + "kuielab_b_bass.onnx", "b4b7080fe501d0bece62076c5d4eda4d6590c5207ed78ec84a57bac0740a061d", Separate.BASS, 30)
+    // 공개 음원 분리 모델: Ultimate Vocal Remover(목소리), KUIELab MDX-Net(드럼·베이스)을 MNN 형식으로 바꾼 것 (ai-models.yml)
+    private const val HOME = "https://github.com/tropi2158/ytplayer/releases/download/ai-models/"
+    private val VOCALS = Model("vocals.mnn", HOME + "UVR_MDXNET_9482.mnn", "9ef3132615043bde07e625b699bbfc1ab9d1cf0b4012352d4ab06b8941a86308", Separate.VOCALS, 15)
+    private val DRUMS = Model("drums.mnn", HOME + "kuielab_b_drums.mnn", "2cbaa87e3d5464cedca69d5d289778bd111ae3a302a66f5f76b84b99f80c22af", Separate.DRUMS, 11)
+    private val BASS = Model("bass.mnn", HOME + "kuielab_b_bass.mnn", "26c5b904334e17678c92adb5ab2600655b75076c35694c25b9b16b9f3a582ca1", Separate.BASS, 15)
 
     internal val models get() = listOf(VOCALS, DRUMS, BASS)
 
@@ -145,6 +145,8 @@ object Stems {
         runCatching { Store.parseTracks(org.json.JSONArray(p.getString("stem_info", "[]"))) }.getOrDefault(emptyList()).forEach { t -> videoIdOf(t.url)?.let { info[it] = t } }
         scope.launch {
             temp(app).listFiles()?.forEach { it.delete() }
+            // 6.4까지 쓰던 모델 파일은 이제 안 써요 (나눠 둔 곡은 그대로 써요)
+            modelDir(app).listFiles()?.filter { ".onnx" in it.name }?.forEach { it.delete() }
             val found = dir(app).listFiles().orEmpty().filter { it.name.endsWith(".stm") }.mapNotNull { f -> runCatching { StemPack.Reader(f).use { f.name.removeSuffix(".stm") to it.stems } }.getOrNull()?.also { files[it.first] = f } }
             withContext(Dispatchers.Main) { found.forEach { ready[it.first] = it.second }; bytes = files.values.sumOf { it.length() }; version++ }
         }
@@ -249,15 +251,27 @@ object Stems {
         val song = decode(src, File(t, "song.pcm")) { tell(0.1f + 0.04f * it, "노래 여는 중") }
         song.use {
             if (song.frames < song.rate * 5L) throw IllegalStateException("짧은 곡")
-            val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+            val cores = Runtime.getRuntime().availableProcessors()
+            val choices = listOf(4, 3, 2).filter { it <= cores }.ifEmpty { listOf(cores) }
+            val threads = ThreadPick(choices, prefs?.getInt("split_threads", 0) ?: 0)
             val parts = ArrayList<Pcm>()
             try {
                 models.forEachIndexed { i, m ->
                     val label = if (i == 0) "목소리 가려내는 중" else if (i == 1) "드럼 가려내는 중" else "베이스 가려내는 중"
-                    OnnxNet(File(modelDir(app), m.file), m.part, threads).use { net ->
-                        parts += Separate.pick(song, m.part, File(t, "$i.pcm"), net::run) { p -> tell(0.14f + 0.8f * (i + p) / models.size, label) }
+                    var net: SplitNet? = null; var using = 0
+                    // 스레드 수는 목소리 모델로 재고, 나머지 모델은 고른 수를 그대로 써요
+                    fun run(x: FloatArray): FloatArray {
+                        val want = if (i == 0) threads.now else threads.best.takeIf { it > 0 } ?: choices[0]
+                        if (want != using) { net?.close(); net = null; net = SplitNet(File(modelDir(app), m.file), m.part, want); using = want }
+                        val from = System.nanoTime()
+                        val y = net!!.run(x)
+                        if (i == 0) threads.took(System.nanoTime() - from)
+                        return y
                     }
+                    try { parts += Separate.pick(song, m.part, File(t, "$i.pcm"), ::run) { p -> tell(0.14f + 0.8f * (i + p) / models.size, label) } }
+                    finally { net?.close() }
                 }
+                if (threads.best > 0) prefs?.edit()?.putInt("split_threads", threads.best)?.apply()
                 val out = File(t, "out.stm")
                 Separate.pack(song, parts, out) { p -> tell(0.94f + 0.06f * p, "저장하는 중") }
                 val to = File(dir(app), w.id + ".stm")

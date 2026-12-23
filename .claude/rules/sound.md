@@ -5,7 +5,7 @@ paths:
   - "android/app/src/main/java/com/example/ytplaylist/SoundMore.kt"
   - "android/app/src/main/java/com/example/ytplaylist/Separate.kt"
   - "android/app/src/main/java/com/example/ytplaylist/Stems.kt"
-  - "android/app/src/main/java/com/example/ytplaylist/OnnxNet.kt"
+  - "android/app/src/main/java/com/example/ytplaylist/SplitNet.kt"
   - "android/app/src/main/java/com/example/ytplaylist/Tone.kt"
   - "android/app/src/main/java/com/example/ytplaylist/AudioFx.kt"
   - "android/app/src/main/java/com/example/ytplaylist/Loudness.kt"
@@ -39,7 +39,7 @@ paths:
 
 ## AI 반주와 악기별 볼륨
 
-- **AI 반주**(6.4, 사용자: "1번부터 6번까지 다 구현해봐"): `Separate.kt`(순수 계산: `Fft`·`Mdx`·`StemPack` 저장 형식·`StemMixer`), `OnnxNet.kt`(모델 돌리기, arm64만), `Stems.kt`(모델 내려받기와 sha256 확인·순서·`SplitService` 알림·재생에 끼우는 `StemSink`/`SongAudioRenderer`). 모델은 앱에 넣지 않고 처음 쓸 때 받아요. 나눈 곡은 `filesDir/stems/<영상 id>.stm`(4분에 15~40MB)이고, 있으면 노래방 모드가 저절로 이걸 써요(`Stems.live`일 때 `VocalRemover`는 쉼)
+- **AI 반주**(6.4, 사용자: "1번부터 6번까지 다 구현해봐"): `Separate.kt`(순수 계산: `Fft`·`Mdx`·`StemPack` 저장 형식·`StemMixer`), `SplitNet.kt`(모델 돌리기, arm64만), `Stems.kt`(모델 내려받기와 sha256 확인·순서·`SplitService` 알림·재생에 끼우는 `StemSink`/`SongAudioRenderer`). 모델은 앱에 넣지 않고 처음 쓸 때 받아요. 나눈 곡은 `filesDir/stems/<영상 id>.stm`(4분에 15~40MB)이고, 있으면 노래방 모드가 저절로 이걸 써요(`Stems.live`일 때 `VocalRemover`는 쉼)
   - 모델 주소나 확인용 값(sha256)을 바꾸면 **앱이 쓰는 그 주소에서 받은 파일**로 값을 재고 `YTM_LIVE=1 gradle testDebugUnitTest --tests '*SeparateTest*'`(`modelsDownload`)를 꼭 돌리기 (6.4에서 다른 곳 파일의 값을 적어 모두 실패했어요)
   - 시험: `AI_DIR=모델·mix.wav·inst.wav 폴더 gradle testDebugUnitTest --tests '*SeparateTest*'`. 재생기에 끼우는 시험(`StemPlaybackTest`, Robolectric)은 `test/**` 브랜치에 push하면 `player-test.yml`이 돌려요
 - 반주 만드는 속도를 올리는 작업이 `test/stems` 브랜치에 멈춰 있어요 → `docs/HANDOFF.md`

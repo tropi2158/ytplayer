@@ -18,3 +18,5 @@ jobs:
           gradle-version: 8.9
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
       - run: cd android && gradle testDebugUnitTest --tests '*StemPlayback*' -i --no-daemon > /tmp/t.log 2>&1 || F=1; grep -E "^e:|BUILD|FAILED|Error|Exception|목소리|반주 자리|at com.example" /tmp/t.log | cut -c1-300 | head -60; exit ${F:-0}
+      # 관련 시험과 앱이 만들어지는지 (서명·릴리스 없이)
+      - run: cd android && gradle assembleDebug testDebugUnitTest --tests '*SeparateTest*' --tests '*SongMatchTest*' --no-daemon > /tmp/b.log 2>&1 || F=1; grep -E "^e:|BUILD|FAILED|wrong|Exception" /tmp/b.log | cut -c1-300 | head -60; unzip -l app/build/outputs/apk/debug/*.apk | grep "\.so$" || true; exit ${F:-0}

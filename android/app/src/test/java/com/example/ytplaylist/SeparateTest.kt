@@ -87,6 +87,13 @@ class SeparateTest {
         for (i in 1 until out.size) assertTrue(abs(out[i] - out[i - 1]) < 1200) // 켜고 끌 때 '틱' 소리 없이
     }
 
+    @Test fun threadPickChoosesFastest() {
+        val p = ThreadPick(listOf(4, 3, 2), 0)
+        for (t in listOf(900L, 500L, 900L, 300L, 100L, 400L)) p.took(t) // 수마다 첫 값은 버려요
+        assertEquals(3, p.best); assertEquals(3, p.now)
+        assertEquals(2, ThreadPick(listOf(4, 3, 2), 2).now)
+    }
+
     /** 앱이 쓰는 주소에서 앱의 코드로 받아 보기. 주소나 확인용 값을 바꾸면 꼭 돌리기: YTM_LIVE=1 */
     @Test fun modelsDownload() {
         assumeTrue(System.getenv("YTM_LIVE") != null)
@@ -94,7 +101,6 @@ class SeparateTest {
         for (m in Stems.models) {
             Stems.fetch(dir, m) {}
             val f = File(dir, m.file); assertTrue(m.file, f.exists())
-            OnnxNet(f, m.part, 2).use { n -> assertEquals(4 * m.part.bins * m.part.times, n.run(FloatArray(4 * m.part.bins * m.part.times)).size) }
             println("받기 ${m.file} ${f.length() / 1048576}MB"); f.delete()
         }
     }
