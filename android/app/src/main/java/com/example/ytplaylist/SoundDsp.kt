@@ -66,6 +66,8 @@ class VocalRemover(private val rate: Int) {
 
     // ----- 음역 균형: 뺀 만큼의 일부를 남은 반주로 채우기 -----
     private val before = FloatArray(BANDS); private val after = FloatArray(BANDS)
+    private val done = FloatArray(BANDS)
+    private var lowGain = 1f
     private val gain = FloatArray(BANDS) { 1f }
     private val lift = FloatArray(half) { 1f }
     /** 200Hz부터 한 옥타브씩 */
@@ -76,7 +78,7 @@ class VocalRemover(private val rate: Int) {
 
     fun reset() {
         inL.fill(0f); inR.fill(0f); outL.fill(0f); outR.fill(0f); fill = 0; sideRatio = 0.1f
-        past.forEach { it.fill(0f) }; hit.fill(0f); before.fill(0f); after.fill(0f); gain.fill(1f); lift.fill(1f)
+        past.forEach { it.fill(0f) }; hit.fill(0f); before.fill(0f); after.fill(0f); done.fill(0f); lowGain = 1f; gain.fill(1f); lift.fill(1f)
         hpA = 0f; hpB = 0f; blockE = 0f; blockN = 0; calm = 0f; sinceTap = 1 shl 20
     }
 
@@ -154,7 +156,11 @@ class VocalRemover(private val rate: Int) {
     }
 
     private fun balance() {
-        for (b in 0 until BANDS) gain[b] = if (after[b] > 1f) sqrt(sqrt(before[b] / after[b])).coerceIn(1f, 1.7f) else 1f
+        for (b in 0 until BANDS) gain[b] = if (after[b] > 1f) Math.pow((before[b] / after[b]).toDouble(), 0.45).toFloat().coerceIn(1f, 2.6f) else 1f
+        // 그래도 모자란 만큼은 저음을 같이 낮춰요. 저음만 원래 크기로 남으면 먹먹하게 들려요
+        var left = 0f
+        for (b in 2..5) left += if (before[b] > 1f) (done[b] / before[b]).coerceAtMost(1f) else 1f
+        lowGain += (sqrt(left / 4f).coerceIn(0.55f, 1f) - lowGain) * 0.05f
         for (k in 0 until half) {
             val o = octave[k]
             lift[k] = if (o <= 0f) 1f + (gain[0] - 1f) * (o + 1f) else { val i = min(o.toInt(), BANDS - 2); gain[i] + (gain[i + 1] - gain[i]) * (o - i) }
@@ -168,8 +174,9 @@ class VocalRemover(private val rate: Int) {
         findHits()
         // 양쪽 차이가 거의 없는 곡은 가운데를 다 빼면 남는 게 없어서 조금 남겨요
         val lv = strength.coerceIn(0, 2)
+        val loud = 1f / sqrt(lowGain) // 저음을 낮춘 만큼 전체를 조금 키워요
         val keep = if (monoSource || lv > 0) 0f else 0.06f * (1f - (sideRatio / 0.02f).coerceIn(0f, 1f))
-        for (b in 0 until BANDS) { before[b] *= 0.99f; after[b] *= 0.99f }
+        for (b in 0 until BANDS) { before[b] *= 0.99f; after[b] *= 0.99f; done[b] *= 0.99f }
         var sumE = 1e-9f; var difE = 0f
         for (k in 0..SIZE / 2) {
             val j = (SIZE - k) and (SIZE - 1)
@@ -200,6 +207,9 @@ class VocalRemover(private val rate: Int) {
             val o = octave[k]
             if (o >= 0f) { val i = min((o + 0.5f).toInt(), BANDS - 1); before[i] += lr * lr + li * li + rr * rr + ri * ri; after[i] += nlr * nlr + nli * nli + nrr * nrr + nri * nri }
             nlr *= up; nli *= up; nrr *= up; nri *= up
+            if (o >= 0f) done[min((o + 0.5f).toInt(), BANDS - 1)] += nlr * nlr + nli * nli + nrr * nrr + nri * nri
+            val tone = loud * (1f + (lowGain - 1f) * (0.5f - o).coerceIn(0f, 1f))
+            nlr *= tone; nli *= tone; nrr *= tone; nri *= tone
             re[k] = nlr - nri; im[k] = nli + nrr
             if (j != k) { re[j] = nlr + nri; im[j] = nrr - nli }
         }
