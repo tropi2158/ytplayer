@@ -1,0 +1,47 @@
+# AI 반주를 ARM 칩에서 어떤 방식으로 돌리는 게 빠른지 재 보기 (릴리스와 상관없어요)
+name: arm-bench
+on:
+  push:
+    branches: ["test/**"]
+    paths: ["tools/bench/**", ".github/workflows/arm-bench.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir out && cd out
+          CXX=$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin)/aarch64-linux-android28-clang++
+          for v in 1.22.0 1.32.0; do
+            curl -sSfL -o a.aar https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$v/onnxruntime-android-$v.aar
+            mkdir $v && (cd $v && unzip -q ../a.aar) && rm a.aar
+            $CXX -O2 -std=c++17 -static-libstdc++ -I $v/headers ../tools/bench/bench.cpp -o bench-$v -L $v/jni/arm64-v8a -lonnxruntime
+            mv $v/jni/arm64-v8a/libonnxruntime.so $v.so && rm -r $v
+          done
+          for f in UVR_MDXNET_9482 kuielab_b_bass kuielab_b_drums; do curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx; done
+          pip install -q onnx onnxconverter-common && python3 - <<'E'
+          import onnx, collections
+          from onnxconverter_common import float16
+          m=onnx.load('UVR_MDXNET_9482.onnx'); print(collections.Counter(n.op_type for n in m.graph.node))
+          onnx.save(float16.convert_float_to_float16(m,keep_io_types=True),'v16.onnx')
+          E
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with: { name: bench, path: out, retention-days: 1 }
+  run:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: bench, path: out }
+      - run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Flags"
+          docker pull -q redroid/redroid:14.0.0_64only-latest
+          for v in 1.22.0 1.32.0; do mkdir -p out/l$v; mv out/$v.so out/l$v/libonnxruntime.so; done; chmod +x out/bench-*
+          R() { docker run --rm --network none -v $PWD/out:/data/b -w /data/b -e LD_LIBRARY_PATH=/data/b/l$1:/system/lib64 --entrypoint /data/b/bench-$1 redroid/redroid:14.0.0_64only-latest $2 $3 $4 $5 2>&1 | grep -v "linker\|WARNING" | sed "s/^/$1 $2 /"; }
+          for v in 1.22.0 1.32.0; do for m in now cpu xnn xnnt; do R $v UVR_MDXNET_9482.onnx 256 $m 4; done; done
+          for m in now xnn; do R 1.32.0 UVR_MDXNET_9482.onnx 256 $m 2; done
+          for m in cpu xnn; do R 1.32.0 v16.onnx 256 $m 4; done
+          for m in cpu xnn; do R 1.32.0 kuielab_b_bass.onnx 256 $m 4; R 1.32.0 kuielab_b_drums.onnx 128 $m 4; done
