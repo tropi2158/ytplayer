@@ -43,6 +43,21 @@ class ToneTest {
 
     @Test fun quietGetsFuller() { assertEquals(0f, Tone.fill(0).first, 0f); assertTrue(Tone.fill(30).first > 4f); assertTrue(Tone.fill(60).first <= 9f) }
 
+    /** 원래 소리와 비교할 때 크기를 맞추는 값 */
+    @Test fun loudnessFollowsFilters() {
+        assertEquals(0f, Tone.loudness(emptyList()).let { if (it.isNaN()) 0f else it }, 0.01f)
+        assertEquals(1.8f, Tone.loudness(listOf(Band('p', 1000f, 6f, 1f))), 0.3f) // 1kHz에서 6dB, 양옆 옥타브에서 2dB쯤
+        assertTrue(Tone.loudness(listOf(Band('l', 8000f, 6f, .7f))) > 4.5f)
+    }
+
+    @Test fun guessesOnlyWhenSure() {
+        val all = GZIPInputStream(File("src/main/assets/earphones.bin").inputStream()).bufferedReader().readLines().map { Earphone.parse(it)!! }
+        for ((n, want) in listOf("Galaxy Buds3 Pro (1A2B)" to "Galaxy Buds3 Pro", "민수의 Galaxy Buds2 Pro" to "Galaxy Buds2 Pro", "Minsu's AirPods Pro" to "AirPods Pro", "WH-1000XM5" to "WH-1000XM5", "WF-1000XM4" to "WF-1000XM4")) {
+            val e = Tone.guess(all, n); println("$n → ${e?.name}"); assertTrue(n, e != null && e.name.replace(" ", "").endsWith(want.replace(" ", "")))
+        }
+        for (n in listOf("AirPods", "BT Speaker", "블루투스", "JBL Flip", "Car Audio", "유선 이어폰", "스피커")) assertEquals(n, null, Tone.guess(all, n)?.name)
+    }
+
     @Test fun phonesAreFound() {
         val all = GZIPInputStream(File("src/main/assets/earphones.bin").inputStream()).bufferedReader().readLines().map { Earphone.parse(it)!! }
         assertTrue(all.size > 6000 && all.all { it.bands.isNotEmpty() || it.pre == 0f })

@@ -122,7 +122,7 @@ object AudioFx {
         val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
         fun of(vararg t: Int) = outs.firstOrNull { it.type in t }
         val bt = of(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */)
-        val wired = of(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+        val wired = of(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE)
         val name = when { bt != null -> bt.productName?.toString()?.ifBlank { null } ?: "블루투스"; wired != null -> "유선 이어폰"; else -> "스피커" }
         val key = when { bt != null -> "bt_$name"; wired != null -> "wired"; else -> "speaker" }
         if (key == deviceKey) return

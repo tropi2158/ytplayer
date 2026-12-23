@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 56 / "6.4.1"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 57 / "6.4.2"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -52,6 +52,8 @@
   - 모델 주소나 확인용 값(sha256)을 바꾸면 **앱이 쓰는 그 주소에서 받은 파일**로 값을 재고 `YTM_LIVE=1 gradle testDebugUnitTest --tests '*SeparateTest*'`(`modelsDownload`)를 꼭 돌리기 (6.4에서 다른 곳 파일의 값을 적어 모두 실패했어요)
   - 시험: `AI_DIR=모델·mix.wav·inst.wav 폴더 gradle testDebugUnitTest --tests '*SeparateTest*'`. 재생기에 끼우는 시험(`StemPlaybackTest`, Robolectric)은 `test/**` 브랜치에 push하면 `player-test.yml`이 돌려요
 - **귀에 맞추는 소리**(6.4): `Tone.kt`(이어폰 보정 = AutoEq 자료 `assets/earphones.bin` gzip, 내 귀에 맞추기 `fit`, 작게 들어도 풍성하게 `fill`, 리미터 `ToneChain`), 창은 `SoundMore.kt`(`SoundUi.open`: stems·phone·ear), 누르는 동안 원래 소리는 `HoldOriginal`
+- **빈틈 보완**(6.4.2, 사용자: "기능들 좀 더 보완해봐"): 악기 볼륨은 곡마다(`Stems.mix`, 설정 `mix_<id>`), 나눠 둔 곡 모아 보기(`StemListSheet`, 제목은 `stem_info`), 노래방 화면은 나가거나 도중에 꺼져도 원래대로(`SoundFx.enterKaraoke`/`leaveKaraoke`, `kara_was`)이고 곡마다 키를 기억(`songkey_<id>`), 이어폰 보정은 이어폰에서만, 새 이어폰의 보정은 한 번만 물어보기(`Tone.guess`), 원래 소리와 비교할 때 크기 맞추기(`Tone.rawGain`)
+  - 백업에 설정도 들어가요(`Backup.kt`의 `SettingsBackup`). **새 설정을 만들면 거기에 이름을 적기**
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

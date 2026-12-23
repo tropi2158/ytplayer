@@ -40,10 +40,10 @@ object SettingsUi {
 }
 
 /** 켜 둔 소리 효과를 짧게 (없으면 빈 글자). 늘 켜 두는 편의 설정은 빼요 */
-fun soundLabel(speed: Float): String {
+fun soundLabel(speed: Float, url: String): String {
     val on = buildList {
         if (SoundFx.karaoke) add("노래방")
-        if (Stems.volume.any { it != 1f }) add("악기 볼륨")
+        if (Stems.mix.containsKey(videoIdOf(url).orEmpty())) add("악기 볼륨")
         if (SoundFx.spin8d) add("8D")
         if (SoundFx.pitchSemis != 0) add("키 %+d".format(SoundFx.pitchSemis))
         if (speed != 1f) add(speedLabel(speed))
@@ -142,6 +142,10 @@ object Suggest {
         p.edit().putInt("sg_tm_min", minutes).putInt("sg_tm_at", c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE))
             .putLong("sg_tm_day", System.currentTimeMillis()).apply()
     }
+
+    /** 연결한 이어폰의 보정이 있을 때 */
+    fun earphone(vm: MainViewModel, p: SharedPreferences, e: Earphone): Boolean =
+        ask(vm, p, "phone", "${e.name}에 맞는 소리 보정이 있어요. 켤까요?", "켜기") { Tone.choose(e) }
 
     /** 밤에 듣고 있을 때 가끔 확인: 요 며칠 이 시간에 타이머를 켰다면 */
     fun night(vm: MainViewModel, p: SharedPreferences) {

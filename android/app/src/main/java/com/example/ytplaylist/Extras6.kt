@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -231,11 +232,15 @@ fun TrashSheet(vm: MainViewModel, onDismiss: () -> Unit) {
 fun KaraokeScreen(vm: MainViewModel, onExit: () -> Unit) {
     // 들어오면 목소리를 줄이고, 나가면 원래대로
     DisposableEffect(Unit) {
-        val was = SoundFx.karaoke
-        val key = SoundFx.pitchSemis
-        SoundFx.updateKaraoke(true)
-        onDispose { SoundFx.updateKaraoke(was); vm.updatePitch(key) }
+        SoundFx.enterKaraoke()
+        onDispose { vm.updatePitch(SoundFx.leaveKaraoke()) }
     }
+    val base = remember { SoundFx.pitchSemis }
+    val id = videoIdOf(vm.playingUrl).orEmpty()
+    // 곡마다 맞춰 둔 키로
+    LaunchedEffect(id) { val k = SoundFx.songKey(id) ?: base; if (k != SoundFx.pitchSemis) vm.updatePitch(k) }
+    fun key(d: Int) { val k = SoundFx.pitchSemis + d; if (k in -6..6) { vm.updatePitch(k); SoundFx.saveSongKey(id, k) } }
+    val ctx = LocalContext.current
     LaunchedEffect(vm.playingUrl) { vm.loadLyrics() }
     val clock = rememberFrameClock(vm.isPlaying)
     val lines = (vm.lyrics as? LyricsState.Synced)?.lines.orEmpty()
@@ -251,6 +256,26 @@ fun KaraokeScreen(vm: MainViewModel, onExit: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(TitleClean.title(vm.nowTitle, vm.nowArtist), color = white, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TitleClean.artist(vm.nowArtist), color = white.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                }
+                // 이 곡의 AI 반주: 없으면 여기서 바로 만들기
+                val mine = Stems.working?.id == id; val wait = Stems.queue.any { it.id == id }
+                val label = when {
+                    Stems.ready.containsKey(id) -> "AI 반주"
+                    mine -> "AI 반주 ${(Stems.progress * 100).toInt()}%"
+                    wait -> "AI 반주 기다리는 중"
+                    remember { Stems.blocked(ctx) } != null || id.isEmpty() -> ""
+                    else -> "AI 반주 만들기"
+                }
+                if (label.isNotEmpty()) {
+                    val can = label == "AI 반주 만들기"
+                    Box(
+                        Modifier.heightIn(min = 44.dp).then(if (can) Modifier.springClick {
+                            // 데이터에서는 받을지 물어봐야 해서 소리 창으로 보내요
+                            if (DataGuard.savedOnly && !(Stems.modelsReady(ctx, false) && DataGuard.isSaved(ctx, vm.playingUrl))) { onExit(); SoundUi.open = "stems" } else vm.splitNow(false)
+                        } else Modifier).clip(CircleShape).background(white.copy(alpha = if (can) 0.16f else 0.07f)).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, color = white.copy(alpha = if (can) 1f else 0.7f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                    Spacer(Modifier.width(10.dp))
                 }
                 KaraKey(Icons.Default.Close, "나가기", onClick = onExit)
             }
@@ -270,9 +295,9 @@ fun KaraokeScreen(vm: MainViewModel, onExit: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                KaraKey(Icons.Default.Remove, "키 내리기") { if (SoundFx.pitchSemis > -6) vm.updatePitch(SoundFx.pitchSemis - 1) }
+                KaraKey(Icons.Default.Remove, "키 내리기") { key(-1) }
                 Text(if (SoundFx.pitchSemis == 0) "원래 키" else "키 %+d".format(SoundFx.pitchSemis), color = white, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.width(66.dp))
-                KaraKey(Icons.Default.Add, "키 올리기") { if (SoundFx.pitchSemis < 6) vm.updatePitch(SoundFx.pitchSemis + 1) }
+                KaraKey(Icons.Default.Add, "키 올리기") { key(1) }
                 Spacer(Modifier.width(6.dp))
                 KaraKey(Icons.Default.Replay, "처음부터") { vm.seek(0L) }
                 KaraKey(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "재생", true, vm::togglePlay)

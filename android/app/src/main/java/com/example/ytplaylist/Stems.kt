@@ -90,18 +90,43 @@ object Stems {
     /** 지금 나눈 소리가 나가는 중 (노래방의 예전 방식과 음량 재기는 쉬어요) */
     @Volatile var live = false; internal set
 
-    // 소리마다 크기 (0~1.5): 목소리, 드럼, 베이스, 나머지
+    // 소리마다 크기 (0~1.5): 목소리, 드럼, 베이스, 나머지. 곡마다 따로 기억해요
     val names = listOf("목소리", "드럼", "베이스", "나머지 악기")
-    val volume = mutableStateListOf(1f, 1f, 1f, 1f)
-    @Volatile private var v4 = floatArrayOf(1f, 1f, 1f, 1f)
+    private val flat = listOf(1f, 1f, 1f, 1f)
+    val mix = mutableStateMapOf<String, List<Float>>()
+    private val fast = ConcurrentHashMap<String, FloatArray>() // 재생 쪽에서 읽는 것
+    private var saving: Job? = null
 
-    fun updateVolume(i: Int, v: Float) { volume[i] = v; v4 = volume.toFloatArray() }
-    fun resetVolume() { for (i in 0..3) volume[i] = 1f; v4 = floatArrayOf(1f, 1f, 1f, 1f) }
+    fun volumeOf(id: String, i: Int) = (mix[id] ?: flat)[i]
+    fun updateVolume(id: String, i: Int, v: Float) { setMix(id, (mix[id] ?: flat).mapIndexed { k, x -> if (k == i) v else x }) }
+    fun resetVolume(id: String) = setMix(id, flat)
+    private fun setMix(id: String, l: List<Float>) {
+        if (id.isEmpty()) return
+        if (l.all { it == 1f }) { mix.remove(id); fast.remove(id) } else { mix[id] = l; fast[id] = l.toFloatArray() }
+        // 끄는 동안 계속 적지 않게 멈춘 뒤에 한 번
+        saving?.cancel(); saving = scope.launch { kotlinx.coroutines.delay(500); saveMix() }
+    }
+    private fun saveMix() {
+        val p = prefs ?: return; val now = HashMap(fast); val e = p.edit()
+        p.all.keys.filter { it.startsWith("mix_") && it.removePrefix("mix_") !in now }.forEach { e.remove(it) }
+        now.forEach { (k, v) -> e.putString("mix_$k", v.joinToString(",")) }; e.apply()
+    }
 
+    // ----- 나눠 둔 곡의 제목 -----
+    private var prefs: android.content.SharedPreferences? = null
+    val info = mutableStateMapOf<String, Track>()
+    fun know(id: String, t: Track) { info[id] = t; saveInfo() }
+    private fun saveInfo() { val a = org.json.JSONArray(); info.filterKeys { it in ready }.values.forEach { a.put(Store.trackToJson(it)) }; prefs?.edit()?.putString("stem_info", a.toString())?.apply() }
+    fun sizeOf(id: String) = files[id]?.length() ?: 0L
+    /** 요즘 만든 것부터 */
+    fun list(): List<Pair<String, Track>> = ready.keys.sortedByDescending { files[it]?.lastModified() ?: 0L }
+        .map { it to (info[it] ?: Track("https://www.youtube.com/watch?v=$it", "제목을 모르는 곡", "", "https://i.ytimg.com/vi/$it/mqdefault.jpg", 0L)) }
+
+    private val ones = floatArrayOf(1f, 1f, 1f, 1f)
     /** 재생 중에 불러요. null이면 원래 소리 */
-    internal fun gains(stems: Int, out: FloatArray): FloatArray? {
+    internal fun gains(id: String?, stems: Int, out: FloatArray): FloatArray? {
         if (Tone.raw) return null
-        val v = v4; val voice = if (SoundFx.karaoke) 0f else v[0]
+        val v = fast[id.orEmpty()] ?: ones; val voice = if (SoundFx.karaoke) 0f else v[0]
         out[0] = voice
         if (stems == 2) out[1] = v[3] else { out[1] = v[1]; out[2] = v[2]; out[3] = v[3] }
         return out
@@ -115,6 +140,9 @@ object Stems {
     fun load(ctx: Context) {
         if (loaded) return; loaded = true
         val app = ctx.applicationContext
+        val p = app.getSharedPreferences("yt", Context.MODE_PRIVATE); prefs = p
+        for ((k, v) in p.all) if (k.startsWith("mix_") && v is String) v.split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }?.let { mix[k.removePrefix("mix_")] = it; fast[k.removePrefix("mix_")] = it.toFloatArray() }
+        runCatching { Store.parseTracks(org.json.JSONArray(p.getString("stem_info", "[]"))) }.getOrDefault(emptyList()).forEach { t -> videoIdOf(t.url)?.let { info[it] = t } }
         scope.launch {
             temp(app).listFiles()?.forEach { it.delete() }
             val found = dir(app).listFiles().orEmpty().filter { it.name.endsWith(".stm") }.mapNotNull { f -> runCatching { StemPack.Reader(f).use { f.name.removeSuffix(".stm") to it.stems } }.getOrNull()?.also { files[it.first] = f } }
@@ -133,7 +161,9 @@ object Stems {
         return if (m.totalMem < 2_800_000_000L) "메모리가 3GB 이상인 기기에서만 나눌 수 있어요" else null
     }
 
-    fun remove(id: String) { files.remove(id)?.delete(); ready.remove(id); bytes = files.values.sumOf { it.length() }; version++ }
+    fun remove(id: String) { files.remove(id)?.delete(); ready.remove(id); resetVolume(id); info.remove(id); saveInfo(); bytes = files.values.sumOf { it.length() }; version++ }
+    fun modelBytes(ctx: Context) = modelDir(ctx).listFiles().orEmpty().sumOf { it.length() }
+    fun removeModels(ctx: Context) { if (working == null) modelDir(ctx).listFiles()?.forEach { it.delete() } }
     fun removeAll() { files.keys.toList().forEach(::remove) }
 
     // ----- 나누기 -----
@@ -159,18 +189,30 @@ object Stems {
         val lock = app.getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "playlist:split")
         try {
             while (true) {
-                val w = withContext(Dispatchers.Main) { queue.firstOrNull()?.also { queue.removeAt(0); working = it; progress = 0f; step = "준비 중"; stop = false } } ?: break
+                val w = withContext(Dispatchers.Main) { queue.firstOrNull()?.also { queue.removeAt(0); working = it; progress = 0f; left = 0; step = "준비 중"; stop = false } } ?: break
                 runCatching { lock?.acquire(60 * 60_000L) }
                 val r = runCatching { split(app, w) }
                 runCatching { if (lock?.isHeld == true) lock.release() }
                 temp(app).listFiles()?.forEach { it.delete() }
                 withContext(Dispatchers.Main) {
-                    r.onSuccess { f -> files[w.id] = f; ready[w.id] = if (w.full) 4 else 2; bytes = files.values.sumOf { it.length() }; version++; PlaybackEvents.messages.tryEmit("'${w.track.shownTitle}' 반주가 준비됐어요") }
-                    r.onFailure { e -> if (e !is Stopped) { error = w.id to why(e); PlaybackEvents.messages.tryEmit("AI로 나누지 못했어요: ${why(e)}") } }
+                    r.onSuccess { f -> files[w.id] = f; ready[w.id] = if (w.full) 4 else 2; bytes = files.values.sumOf { it.length() }; version++; know(w.id, w.track); told(app, w, "AI 반주가 준비됐어요", "'${w.track.shownTitle}' 반주가 준비됐어요") }
+                    r.onFailure { e -> if (e !is Stopped) { error = w.id to why(e); told(app, w, "AI 반주를 만들지 못했어요", "'${w.track.shownTitle}' ${why(e)}") } }
                     working = null
                 }
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { working = null } }
+    }
+
+    /** 앱을 보고 있으면 짧은 안내로, 아니면 알림으로 */
+    private fun told(app: Context, w: Want, title: String, text: String) {
+        val s = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+        if (s.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) { PlaybackEvents.messages.tryEmit(text); return }
+        DownloadService.ensureChannel(app)
+        val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        runCatching {
+            app.getSystemService(NotificationManager::class.java)?.notify(w.id, 4023, NotificationCompat.Builder(app, "offline").setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(open).build())
+        }
     }
 
     private class Stopped : Exception()
@@ -183,7 +225,19 @@ object Stems {
         else -> "이 곡은 나눌 수 없어요"
     }
 
-    private fun tell(p: Float, s: String) { if (stop) throw Stopped(); if (p - progress > 0.004f || s != step) scope.launch(Dispatchers.Main) { progress = p; step = s } }
+    /** 남은 시간(초). 아직 모르면 0 */
+    var left by mutableStateOf(0); private set
+    private var from = 0f; private var since = 0L
+    private fun tell(p: Float, s: String) {
+        if (stop) throw Stopped()
+        val now = android.os.SystemClock.elapsedRealtime()
+        // 가려내는 속도로만 재요. 모델을 받거나 노래를 여는 시간은 곡마다 달라요
+        if (p <= FIRST) { from = 0f; since = 0L } else if (since == 0L) { from = p; since = now }
+        val rest = if (since > 0 && p > from + 0.03f) ((now - since) / 1000f / (p - from) * (1f - p)).toInt() + 1 else 0
+        if (p - progress > 0.004f || s != step) scope.launch(Dispatchers.Main) { progress = p; step = s; left = rest }
+    }
+    private const val FIRST = 0.141f
+    fun leftText() = when { left <= 0 -> ""; left < 60 -> " · 1분 안에 끝나요"; else -> " · ${(left + 30) / 60}분쯤 남았어요" }
 
     private fun split(app: Context, w: Want): File {
         val models = if (w.full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)
@@ -331,7 +385,7 @@ class StemSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         if (held !== buffer) {
             val m = if (ok) find() else null
-            val gain = m?.let { Stems.gains(it.stems, g) }
+            val gain = m?.let { Stems.gains(openId, it.stems, g) }
             val plain = m == null || (!m.live && (gain == null || (0 until m.stems).all { abs(gain[it] - 1f) < 0.01f }))
             val n = buffer.remaining() / 4
             if (m == null || plain) { mine = false; Stems.live = false; next = -1 } else {
@@ -380,7 +434,7 @@ class SplitService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val w = Stems.working
         return NotificationCompat.Builder(this, "offline").setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("AI 반주 만드는 중 · ${(Stems.progress * 100).toInt()}%").setContentText(w?.track?.shownTitle ?: "준비 중")
+            .setContentTitle("AI 반주 만드는 중 · ${(Stems.progress * 100).toInt()}%").setContentText((w?.track?.shownTitle ?: "준비 중") + Stems.leftText())
             .setProgress(100, (Stems.progress * 100).toInt(), w == null).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setContentIntent(open).addAction(0, "멈추기", stop).build()
     }

@@ -41,8 +41,8 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("소리", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 HoldOriginal()
-                if (soundLabel(vm.speed).isNotEmpty()) TextButton(onClick = {
-                    vm.updatePitch(0); vm.updateSpeed(1f); SoundFx.updateReverb(0); Stems.resetVolume()
+                if (soundLabel(vm.speed, vm.playingUrl).isNotEmpty()) TextButton(onClick = {
+                    vm.updatePitch(0); vm.updateSpeed(1f); SoundFx.updateReverb(0); Stems.resetVolume(videoIdOf(vm.playingUrl).orEmpty())
                     if (SoundFx.karaoke) SoundFx.updateKaraoke(false)
                     if (SoundFx.spin8d) SoundFx.update8d(false)
                 }) { Text("원래대로") }
@@ -77,7 +77,7 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             SwitchRow("작은 소리도 잘 들리게", "한 곡 안에서 큰 소리와 작은 소리의 차이를 줄여요", SoundFx.evenLoudness, SoundFx::updateEven)
             InsetGroup(Modifier.padding(top = 6.dp)) {
                 InsetRow(Icons.Default.Mic, "노래방 화면", "화면 가득 큰 가사와 반주", divider = true) { onDismiss(); FeatureNav.open("tool:KARAOKE") }
-                InsetRow(Icons.Default.Headphones, "이어폰 보정", Tone.phone?.let { if (Tone.phoneOn) it.name else "꺼짐 · ${it.name}" } ?: "모델을 고르면 치우친 소리를 바로잡아요", divider = true) { onDismiss(); SoundUi.open = "phone" }
+                InsetRow(Icons.Default.Headphones, "이어폰 보정", if (!Tone.isPhone) "이어폰을 연결하면 쓸 수 있어요" else Tone.phone?.let { if (Tone.phoneOn) it.name else "꺼짐 · ${it.name}" } ?: "모델을 고르면 치우친 소리를 바로잡아요", divider = true) { onDismiss(); SoundUi.open = "phone" }
                 InsetRow(Icons.Default.Hearing, "내 귀에 맞추기", if (Tone.ear == null) "'삐' 소리로 잘 안 들리는 음역을 찾아 채워요" else if (Tone.earOn) "맞춘 소리로 듣고 있어요" else "꺼짐", divider = true) { onDismiss(); SoundUi.open = "ear" }
                 InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
             }

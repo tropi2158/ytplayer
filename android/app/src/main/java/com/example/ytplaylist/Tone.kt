@@ -119,7 +119,9 @@ object Tone {
     private val EAR_REF = floatArrayOf(18f, 11f, 5.5f, 4.5f, 9.5f, 17.5f, 27f)
 
     private var prefs: SharedPreferences? = null
-    private var key = "speaker"
+    private var key by mutableStateOf("speaker")
+    /** 원래 소리와 비교할 때 맞출 크기 */
+    @Volatile var rawGain = 1f; private set
     @Volatile private var quiet = 0 // 가장 큰 음량보다 몇 dB 아래인지
     /** 값이 바뀔 때마다 늘어요. 처리기가 보고 필터를 새로 만들어요 */
     @Volatile var version = 0; private set
@@ -178,13 +180,38 @@ object Tone {
     /** 지금 켜진 것들을 필터로. 켜진 게 없으면 null */
     fun plan(): Triple<List<Band>, List<Band>, Float>? {
         val l = ArrayList<Band>(); val r = ArrayList<Band>(); var pre = 0f
-        phone?.takeIf { phoneOn }?.let { l += it.bands; r += it.bands; pre += it.pre }
+        phone?.takeIf { phoneOn && isPhone }?.let { l += it.bands; r += it.bands; pre += it.pre }
         ear?.takeIf { earOn && isPhone }?.let { (a, b) ->
             EAR_HZ.forEachIndexed { i, hz -> l += Band('p', hz.toFloat(), a[i], 1.1f); r += Band('p', hz.toFloat(), b[i], 1.1f) }
             pre -= max(a.max(), b.max()).coerceAtLeast(0f) * 0.6f
         }
         if (fuller) { val (lo, hi) = fill(quiet); if (lo > 0.4f) { for (x in listOf(l, r)) { x += Band('l', 110f, lo, 0.7f); x += Band('h', 9000f, hi, 0.7f) }; pre -= lo * 0.4f } }
-        return if (l.isEmpty() && r.isEmpty()) null else Triple(l, r, pre)
+        if (l.isEmpty() && r.isEmpty()) { rawGain = 1f; return null }
+        rawGain = 10f.pow((pre + (loudness(l) + loudness(r)) / 2) / 20f).coerceIn(0.1f, 1f)
+        return Triple(l, r, pre)
+    }
+
+    /** 필터들이 전체 크기를 몇 dB쯤 바꾸는지 (사람 귀에 크기로 느껴지는 음역의 평균) */
+    fun loudness(b: List<Band>): Float {
+        val c = b.map { ToneChain.design(it, 48000) }
+        return listOf(125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0).map { hz ->
+            val w = 2 * PI * hz / 48000
+            c.sumOf { k ->
+                val a = k[0] + k[1] * cos(w) + k[2] * cos(2 * w); val x = k[1] * sin(w) + k[2] * sin(2 * w)
+                val d = 1 + k[3] * cos(w) + k[4] * cos(2 * w); val y = k[3] * sin(w) + k[4] * sin(2 * w)
+                10 * log10((a * a + x * x) / (d * d + y * y))
+            }
+        }.average().toFloat()
+    }
+
+    /** 블루투스 이름으로 모델 짐작하기. "민수의 Galaxy Buds3 Pro (1A2B)" 같은 이름도요. 확실하지 않으면 null */
+    fun guess(all: List<Earphone>, device: String): Earphone? {
+        val n = device.substringBefore(" (").substringAfter("'s ").substringAfter("’s ").substringAfter("의 ").trim()
+        val q = n.lowercase().filter { it.isLetterOrDigit() }
+        // 짧거나 숫자가 없는 이름("AirPods", "BT")은 어느 모델인지 몰라요
+        if (q.length < 6 || !(n.any { it.isDigit() } || q.endsWith("pro") || q.endsWith("max") || q.endsWith("plus") || q.endsWith("live"))) return null
+        fun flat(e: Earphone) = e.name.lowercase().filter { it.isLetterOrDigit() }
+        return all.filter { flat(it.copy(name = it.name.substringBefore(" ("))).endsWith(q) }.minByOrNull { it.name.length }
     }
 
     private var at = -10_000L

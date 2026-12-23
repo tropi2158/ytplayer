@@ -93,6 +93,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 버튼 하나로 바로 해 주는 물음 (알아서 물어보기) */
     fun ask(m: String, action: String, onIgnore: () -> Unit, run: () -> Unit) { _toasts.tryEmit(Notice(m, run, action, onIgnore)) }
     /** 직접 눌렀지만 데이터를 꽤 쓰는 일: 데이터일 때만 한 번 물어봐요 */
+    /** 새로 연결한 이어폰에 맞는 보정이 있으면 한 번만 물어보기 */
+    fun offerEarphone() {
+        if (!Tone.isPhone || Tone.phone != null) return
+        val app = getApplication<Application>(); val name = AudioFx.device; val seen = "sg_phone_$name"
+        if (prefs.getBoolean(seen, false)) return
+        viewModelScope.launch {
+            val e = withContext(Dispatchers.Default) { runCatching { Tone.guess(Tone.phones(app), name) }.getOrNull() }
+            if (e == null) { prefs.edit().putBoolean(seen, true).apply(); return@launch } // 모르는 이어폰은 다시 찾지 않아요
+            if (AudioFx.device == name && Tone.phone == null && Suggest.earphone(this@MainViewModel, prefs, e)) prefs.edit().putBoolean(seen, true).apply()
+        }
+    }
+
+    /** 나눠 둔 곡의 제목을 모르면(예전에 만든 곡) 목록과 기록에서 찾아 채우기 */
+    fun nameStems() {
+        val miss = Stems.ready.keys.filter { it !in Stems.info }; if (miss.isEmpty()) return
+        val known = playlists.flatMap { it.tracks } + Stats.snapshot(prefs).tracks.map { Track(it.url, it.title, it.artist, it.thumb, 0L) }
+        for (id in miss) known.firstOrNull { videoIdOf(it.url) == id }?.let { Stems.know(id, it) }
+    }
+
     /** 지금 곡을 AI로 나누기. 받을 게 있으면 데이터에서는 한 번 물어봐요 */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun splitNow(full: Boolean) {
@@ -2160,16 +2179,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ================= 백업 =================
+    /** 설정은 앱이 켜질 때 읽어서, 바꿔 적은 뒤 앱을 다시 열어요 */
+    private fun restoreSettings(m: Map<String, Any>) {
+        val app = getApplication<Application>()
+        val e = prefs.edit()
+        for ((k, v) in m) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v); is Float -> e.putFloat(k, v); is String -> e.putString(k, v) }
+        if (!e.commit()) { toast("설정을 되돌리지 못했어요"); return }
+        val i = app.packageManager.getLaunchIntentForPackage(app.packageName)?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK) ?: return
+        app.startActivity(i)
+        Runtime.getRuntime().exit(0)
+    }
+
     fun exportTo(uri: Uri) {
         val app = getApplication<Application>()
-        val text = Store.exportJson(playlists)
+        val text = Store.exportJson(playlists, SettingsBackup.save(prefs.all))
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     val out = app.contentResolver.openOutputStream(uri) ?: throw IOException("파일 열기 실패")
                     out.use { it.write(text.toByteArray()) }
                 }
-                toast("백업 파일을 저장했어요")
+                toast("목록과 설정을 백업했어요")
             } catch (e: Exception) {
                 toast("백업하지 못했어요")
             }
@@ -2218,7 +2248,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     added++
                 }
                 updatePlaylists(list)
-                toast("새 플레이리스트 ${added}개, 곡이 더해진 목록 ${merged}개")
+                val done = "새 플레이리스트 ${added}개, 곡이 더해진 목록 ${merged}개"
+                val old = runCatching { Store.parseSettings(text) }.getOrDefault(emptyMap())
+                if (old.isEmpty()) toast(done) else ask("$done. 설정도 백업한 때로 되돌릴까요?", "되돌리고 다시 열기", {}) { restoreSettings(old) }
             } catch (e: Exception) {
                 toast("백업 파일을 읽지 못했어요")
             }

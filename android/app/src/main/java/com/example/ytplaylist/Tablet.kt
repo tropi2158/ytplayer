@@ -144,7 +144,7 @@ fun NowSide(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Segmented(listOf("다음 곡", "가사"), if (lyrics) 1 else 0, { lyrics = it == 1 }, Modifier.weight(1f))
                     Spacer(Modifier.width(4.dp))
-                    SideIcon(Icons.Default.GraphicEq, "소리", soundLabel(vm.speed).isNotEmpty()) { sound = true }
+                    SideIcon(Icons.Default.GraphicEq, "소리", soundLabel(vm.speed, vm.playingUrl).isNotEmpty()) { sound = true }
                     SideIcon(Icons.Default.Bedtime, "타이머", SleepTimer.active) { sleep = true }
                     SideIcon(Icons.Default.QueueMusic, "대기열 고치기", false, onQueue)
                     SideIcon(Icons.Default.KeyboardDoubleArrowRight, "옆판 접기", false, onFold)

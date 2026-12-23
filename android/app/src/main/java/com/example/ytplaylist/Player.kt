@@ -307,7 +307,7 @@ private fun PlayerPanel(
         }
         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().align(Alignment.CenterHorizontally).glassPlate(CircleShape).padding(5.dp)) {
             tool(Icons.Default.Lyrics, "가사", showLyrics) { showLyrics = !showLyrics }
-            val snd = soundLabel(vm.speed)
+            val snd = soundLabel(vm.speed, vm.playingUrl)
             tool(Icons.Default.GraphicEq, snd.ifEmpty { "소리" }, snd.isNotEmpty()) { showFx = true }
             tool(Icons.Default.Bedtime, if (!SleepTimer.active) "타이머" else SleepTimer.label, SleepTimer.active) { showSleep = true }
             tool(Icons.Default.QueueMusic, "대기열", false, onOpenQueue)

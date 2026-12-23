@@ -72,6 +72,11 @@ object SoundFx {
         prefs = p
         pitchSemis = p.getInt("fx_pitch", 0)
         karaoke = p.getBoolean("fx_karaoke", false)
+        p.getString("kara_was", null)?.split("|")?.let { w ->
+            // 노래방 화면에서 앱이 꺼졌던 경우
+            karaoke = w[0] == "true"; pitchSemis = w.getOrNull(1)?.toIntOrNull() ?: 0
+            p.edit().remove("kara_was").putBoolean("fx_karaoke", karaoke).putInt("fx_pitch", pitchSemis).apply()
+        }
         karaokeLevel = p.getInt("fx_karaoke_level", 1)
         spin8d = p.getBoolean("fx_8d", false)
         spinLevel = p.getInt("fx_8d_level", 2)
@@ -83,6 +88,18 @@ object SoundFx {
 
     fun updatePitch(semis: Int) { pitchSemis = semis.coerceIn(-6, 6); prefs?.edit()?.putInt("fx_pitch", pitchSemis)?.apply() }
     fun updateKaraoke(v: Boolean) { karaoke = v; prefs?.edit()?.putBoolean("fx_karaoke", v)?.apply() }
+    // ----- 노래방 화면: 들어가 있는 동안만 바꾸고, 도중에 앱이 꺼져도 다음에 원래대로 -----
+    fun enterKaraoke() { prefs?.edit()?.putString("kara_was", "$karaoke|$pitchSemis")?.apply(); karaoke = true }
+    /** 들어오기 전 키를 돌려줘요 */
+    fun leaveKaraoke(): Int {
+        val was = prefs?.getString("kara_was", null)?.split("|"); prefs?.edit()?.remove("kara_was")?.apply()
+        updateKaraoke(was?.getOrNull(0) == "true")
+        return was?.getOrNull(1)?.toIntOrNull() ?: 0
+    }
+    /** 노래방에서 곡마다 맞춘 키. 맞춘 적이 없으면 null */
+    fun songKey(id: String): Int? = prefs?.takeIf { it.contains("songkey_$id") }?.getInt("songkey_$id", 0)
+    fun saveSongKey(id: String, v: Int) { if (id.isNotEmpty()) prefs?.edit()?.putInt("songkey_$id", v)?.apply() }
+
     fun updateKaraokeLevel(v: Int) { karaokeLevel = v.coerceIn(0, 2); prefs?.edit()?.putInt("fx_karaoke_level", karaokeLevel)?.apply() }
     fun update8d(v: Boolean) { spin8d = v; prefs?.edit()?.putBoolean("fx_8d", v)?.apply() }
     fun updateSpinLevel(v: Int) { spinLevel = v.coerceIn(0, 2); prefs?.edit()?.putInt("fx_8d_level", spinLevel)?.apply() }
@@ -186,7 +203,11 @@ object SoundFx {
             if (spin && !sOn) sp!!.reset()
             if (cr && !cOn) cf!!.reset()
             kOn = k; sOn = spin; cOn = cr
-            if (!k && !spin && !cr && !mono && !tc) {
+            if (raw && toneOn && Tone.rawGain < 0.99f) {
+                // 보정한 소리와 크기를 맞춰서 비교해요. 크기가 다르면 큰 쪽이 무조건 좋게 들려요
+                val g = Tone.rawGain
+                while (inb.remaining() >= 2) out.putShort((inb.short * g).toInt().toShort())
+            } else if (!k && !spin && !cr && !mono && !tc) {
                 out.put(inb)
             } else {
                 val lv = spinLevel

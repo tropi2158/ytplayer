@@ -106,8 +106,14 @@ object Store {
         prefs.edit().putString("recent", arr.toString()).apply()
     }
 
-    fun exportJson(list: List<Playlist>): String =
-        JSONObject().put("app", "ytplaylist").put("version", 1).put("playlists", toJson(list)).toString(2)
+    fun exportJson(list: List<Playlist>, settings: JSONObject? = null): String =
+        JSONObject().put("app", "ytplaylist").put("version", 2).put("playlists", toJson(list)).apply { if (settings != null) put("settings", settings) }.toString(2)
+
+    /** 백업에 든 설정. 예전 백업에는 없어요 */
+    fun parseSettings(text: String): Map<String, Any> {
+        val t = text.trim(); if (t.startsWith("[")) return emptyMap()
+        return JSONObject(t).optJSONObject("settings")?.let(SettingsBackup::read).orEmpty()
+    }
 
     fun parseExport(text: String): List<Playlist> {
         val t = text.trim()

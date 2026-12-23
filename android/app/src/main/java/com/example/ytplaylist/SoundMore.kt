@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +43,7 @@ object SoundUi { var open by mutableStateOf<String?>(null) }
 @Composable
 fun SoundWindows(vm: MainViewModel) {
     val close = { SoundUi.open = null }
-    when (SoundUi.open) { "stems" -> StemSheet(vm, close); "phone" -> EarphoneSheet(close); "ear" -> EarSheet(vm, close) }
+    when (SoundUi.open) { "stems" -> StemSheet(vm, close); "phone" -> EarphoneSheet(close); "ear" -> EarSheet(vm, close); "list" -> StemListSheet(vm, close) }
 }
 
 @Composable
@@ -71,7 +72,7 @@ fun stemLine(vm: MainViewModel): String {
     val id = videoIdOf(vm.playingUrl).orEmpty()
     val w = Stems.working
     return when {
-        w?.id == id -> "${Stems.step} · ${(Stems.progress * 100).toInt()}%"
+        w?.id == id -> "${Stems.step} · ${(Stems.progress * 100).toInt()}%${Stems.leftText()}"
         Stems.queue.any { it.id == id } -> "차례를 기다리고 있어요"
         Stems.ready[id] == 4 -> "이 곡은 목소리·드럼·베이스를 따로 조절할 수 있어요"
         Stems.ready[id] == 2 -> "이 곡은 AI가 나눈 반주로 들려요"
@@ -95,7 +96,7 @@ fun StemSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             when {
                 kind == null && why != null -> Text(why, style = MaterialTheme.typography.bodyLarge)
                 mine || waiting -> {
-                    Text(if (mine) "${Stems.step} · ${(Stems.progress * 100).toInt()}%" else "앞 곡이 끝나면 시작해요", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (mine) "${Stems.step} · ${(Stems.progress * 100).toInt()}%${Stems.leftText()}" else "앞 곡이 끝나면 시작해요", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (mine) LinearProgressIndicator(progress = { Stems.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(CircleShape))
                     Text("창을 닫거나 다른 앱을 써도 계속 만들어요. 다 되면 알려드릴게요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f))
                     TextButton(onClick = { Stems.cancel(id) }) { Text("그만두기") }
@@ -108,13 +109,13 @@ fun StemSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                             val off = i == 0 && SoundFx.karaoke
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (i == 3 && kind == 2) "반주" else Stems.names[i], style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(92.dp))
-                                Slider(Stems.volume[i], { Stems.updateVolume(i, if (it in 0.95f..1.05f) 1f else it) }, Modifier.weight(1f), enabled = !off, valueRange = 0f..1.5f)
-                                Text(if (off) "꺼짐" else "${(Stems.volume[i] * 100).roundToInt()}%", textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(56.dp))
+                                Slider(Stems.volumeOf(id, i), { Stems.updateVolume(id, i, if (it in 0.95f..1.05f) 1f else it) }, Modifier.weight(1f), enabled = !off, valueRange = 0f..1.5f)
+                                Text(if (off) "꺼짐" else "${(Stems.volumeOf(id, i) * 100).roundToInt()}%", textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(56.dp))
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             HoldOriginal()
-                            TextButton(onClick = { Stems.resetVolume(); SoundFx.updateKaraoke(false) }) { Text("원래대로") }
+                            TextButton(onClick = { Stems.resetVolume(id); SoundFx.updateKaraoke(false) }) { Text("원래대로") }
                         }
                     }
                     Stems.error?.takeIf { it.first == id }?.let { Text("지난번에 만들지 못했어요: ${it.second}", style = MaterialTheme.typography.bodyMedium, color = IosRed) }
@@ -123,12 +124,41 @@ fun StemSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                         if (kind == null) InsetRow(Icons.Default.Mic, "반주 만들기", "목소리와 반주로 나눠요" + need(Stems.modelMb(ctx, false)), divider = true) { go(false) }
                         InsetRow(Icons.Default.GraphicEq, "악기까지 나누기", "드럼과 베이스도 따로. 세 배쯤 더 걸려요" + need(Stems.modelMb(ctx, true)), divider = false) { go(true) }
                     }
-                    if (Stems.ready.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("나눠 둔 곡 ${Stems.ready.size}개 · ${Stems.bytes / 1048576}MB", style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f), modifier = Modifier.weight(1f))
-                        if (kind != null) TextButton(onClick = { Stems.remove(id) }) { Text("이 곡 지우기") }
-                        TextButton(onClick = { Stems.removeAll() }) { Text("모두 지우기") }
-                    }
+                    if (Stems.ready.isNotEmpty()) InsetGroup { InsetRow(Icons.Default.LibraryMusic, "나눠 둔 곡 ${Stems.ready.size}개", "모아 듣기 · 지우기 · ${Stems.bytes / 1048576}MB", divider = false) { SoundUi.open = "list" } }
                     Text("AI 모델: Ultimate Vocal Remover · KUIELab MDX-Net", style = MaterialTheme.typography.bodySmall, color = subtle(0.45f))
+                }
+            }
+        }
+    }
+}
+
+/** 나눠 둔 곡 모아 보기: 누르면 재생, 휴지통을 누르면 나눈 소리만 지워요 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StemListSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    LaunchedEffect(Stems.ready.size) { vm.nameStems() }
+    var sure by remember { mutableStateOf(false) }
+    val list = Stems.list()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+            Title("나눠 둔 곡", "지워도 노래는 그대로 있고, 나눈 소리만 없어져요")
+            if (list.isEmpty()) Text("아직 나눠 둔 곡이 없어요", color = subtle(0.6f), modifier = Modifier.padding(vertical = 16.dp))
+            else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { vm.playShelf(list.map { it.second }, "stems", "나눠 둔 곡", 0); onDismiss() }) { Text("모두 재생") }
+                    TextButton(onClick = { if (sure) { Stems.removeAll(); sure = false } else sure = true }) { Text(if (sure) "한 번 더 누르면 모두 지워요" else "모두 지우기", color = if (sure) IosRed else Color.Unspecified) }
+                }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(top = 6.dp)) {
+                    items(list, key = { it.first }) { (id, t) ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.playShelf(list.map { it.second }, "stems", "나눠 둔 곡", list.indexOfFirst { it.first == id }); onDismiss() }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            coil.compose.AsyncImage(model = t.thumb, contentDescription = null, contentScale = ThumbCrop, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)).background(subtle(0.08f)))
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(t.shownTitle, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(t.shownArtist, if (Stems.ready[id] == 4) "악기까지" else "반주", "${Stems.sizeOf(id) / 1048576}MB").filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { Stems.remove(id) }) { Icon(Icons.Default.DeleteOutline, "나눈 소리 지우기", tint = subtle(0.6f)) }
+                        }
+                    }
                 }
             }
         }
@@ -145,6 +175,7 @@ fun EarphoneSheet(onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Earphone>>(emptyList()) }
     val hint = AudioFx.device
+    LaunchedEffect(Unit) { AudioFx.onDevicesChanged(ctx) }
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { runCatching { Tone.phones(ctx) }.getOrDefault(emptyList()) } }
     LaunchedEffect(text, all) {
         if (text.isNotEmpty()) delay(150)
@@ -153,7 +184,8 @@ fun EarphoneSheet(onDismiss: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-            Title("이어폰 보정", "지금 연결: $hint · 고른 보정은 이 기기에서만 써요")
+            Title("이어폰 보정", if (Tone.isPhone) "지금 연결: $hint · 고른 보정은 이 이어폰에서만 써요" else "이어폰마다 따로 기억해요")
+            if (!Tone.isPhone) { Text("이어폰이나 헤드폰을 연결하면 고를 수 있어요. 스피커에는 걸리지 않아요", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp)); return@Column }
             Tone.phone?.let { p ->
                 SwitchRow(p.name, "치우친 소리를 바로잡고 있어요", Tone.phoneOn, Tone::updatePhoneOn)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) { HoldOriginal(); TextButton(onClick = { Tone.choose(null) }) { Text("보정 지우기") } }
@@ -213,6 +245,8 @@ private class EarBeep(private val hz: Int, private val right: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EarSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { AudioFx.onDevicesChanged(ctx) }
     // -1: 안내, 0..13: 시험 중, 14: 끝
     var step by remember { mutableIntStateOf(-1) }
     val heard = remember { mutableStateListOf<Float>() }

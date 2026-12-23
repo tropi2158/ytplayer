@@ -216,6 +216,18 @@ fun StorageSheet(vm: MainViewModel, onDismiss: () -> Unit) {
         Text("자동 캐시는 들은 곡이 저절로 쌓이는 공간이에요. 비워도 다시 들으면 또 쌓여요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = { vm.clearCache(); scope.launch { delay(500); scan() } }, modifier = Modifier.fillMaxWidth()) { Text("자동 캐시 비우기") }
         HorizontalDivider(color = subtle(0.08f))
+        if (Stems.ready.isNotEmpty() || Stems.modelBytes(ctx) > 0) {
+            var models by remember { mutableLongStateOf(Stems.modelBytes(ctx)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StorageTile("AI 반주 ${Stems.ready.size}곡", mb(Stems.bytes), Modifier.weight(1f))
+                StorageTile("AI 모델", mb(models), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { onDismiss(); SoundUi.open = "list" }, enabled = Stems.ready.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("골라서 지우기") }
+                OutlinedButton(onClick = { Stems.removeModels(ctx); models = Stems.modelBytes(ctx) }, enabled = models > 0 && Stems.working == null, modifier = Modifier.weight(1f)) { Text("AI 모델 지우기") }
+            }
+            HorizontalDivider(color = subtle(0.08f))
+        }
         val p = pinnedAll
         if (p == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -289,6 +289,7 @@ fun PlayerScreen(vm: MainViewModel) {
                 r == "import" -> MoreUi.importText = true
                 r == "nearby" -> if (hasCurrent) MoreUi.nearby = true else vm.toast("곡을 재생하면 넘길 수 있어요")
                 r == "stems" -> if (hasCurrent) SoundUi.open = "stems" else vm.toast("곡을 재생하면 쓸 수 있어요")
+                r == "stemlist" -> SoundUi.open = "list"
                 r == "phone" -> SoundUi.open = "phone"
                 r == "ear" -> SoundUi.open = "ear"
                 r == "blocked" -> MoreUi.blocked = true
@@ -569,6 +570,7 @@ fun PlayerScreen(vm: MainViewModel) {
     if (MoreUi.chapters) ChapterSheet(vm) { MoreUi.chapters = false }
     if (MoreUi.nearby) NearbySheet(vm) { MoreUi.nearby = false }
     SoundWindows(vm)
+    LaunchedEffect(AudioFx.device) { kotlinx.coroutines.delay(4000); vm.offerEarphone() }
     OfferDialog(vm)
     if (MoreUi.blocked) BlockedSheet(vm) { MoreUi.blocked = false }
     MoreUi.rule?.let { r -> SmartRuleSheet(vm, r) { MoreUi.rule = null } }

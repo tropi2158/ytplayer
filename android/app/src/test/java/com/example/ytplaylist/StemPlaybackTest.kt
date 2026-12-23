@@ -98,6 +98,13 @@ class StemPlaybackTest {
         // 다시 켜면 원래 노래
         SoundFx.updateKaraoke(false); synchronized(got) { got.clear() }; p.seekTo(1, 1000); until("다시 켜기") { synchronized(got) { got.count { it.x.size > 1000 } } > 20 }
         assertTrue(synchronized(got) { got.toList() }.filter { it.x.size > 1000 }.drop(8).take(8).map(::voice).average() > 4500)
+        // 악기 볼륨은 그 곡에만: 가운데 곡의 목소리만 끄기
+        // (WAV는 되감으면 재생기가 곡 바뀜을 늦게 알려서 새로 틀어요. 유튜브 노래처럼 압축된 소리는 괜찮아요)
+        Stems.updateVolume("AAAAAAAAAAA", 0, 0f); p.stop(); synchronized(got) { got.clear() }; p.seekTo(0, 0); p.prepare(); until("곡마다 볼륨") { p.playbackState == Player.STATE_ENDED }
+        val each = synchronized(got) { got.toList() }.filter { it.x.size > 1000 }.groupBy { it.offset }.values.map { s -> s.drop(8).map(::voice).average() }
+        println("곡마다 목소리 크기: " + each.map { it.toInt() })
+        assertEquals(3, each.size); assertTrue(each[0] > 4500); assertTrue(each[1] < 60); assertTrue(each[2] > 4500)
+        Stems.resetVolume("AAAAAAAAAAA"); assertTrue(Stems.mix.isEmpty())
         p.release()
     }
 }
