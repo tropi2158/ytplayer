@@ -12,9 +12,14 @@ object YtWeb {
     private const val CHANNEL = "EgIQAg%3D%3D"
     private const val LIST = "EgIQAw%3D%3D"
 
+    /** 한꺼번에 너무 많이 보내면 유튜브가 거절해요 */
+    private val gate = java.util.concurrent.Semaphore(6)
+
     private fun post(path: String, b: JSONObject): JSONObject {
         b.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20241106.01.00").put("hl", "ko").put("gl", "KR")))
-        return JSONObject(Net.post("https://www.youtube.com/youtubei/v1/$path?prettyPrint=false", b.toString(), mapOf("User-Agent" to "Mozilla/5.0", "Origin" to "https://www.youtube.com")))
+        gate.acquireUninterruptibly()
+        try { return JSONObject(Net.post("https://www.youtube.com/youtubei/v1/$path?prettyPrint=false", b.toString(), mapOf("User-Agent" to "Mozilla/5.0", "Origin" to "https://www.youtube.com"))) }
+        finally { gate.release() }
     }
 
     private fun walk(o: Any?, key: String, out: MutableList<JSONObject>) {
@@ -41,7 +46,12 @@ object YtWeb {
     fun videos(q: String): List<Track> = objs(search(q, VIDEO), "videoRenderer").mapNotNull { track(it, "ownerText") }.distinctBy { it.url }
 
     /** 정식 음원만 */
-    fun songs(q: String): List<Track> = (runCatching { official("$q $PROOF") }.getOrDefault(emptyList()) + official("$q topic")).distinctBy { it.url }
+    fun songs(q: String): List<Track> {
+        var why: Throwable? = null
+        val r = par(listOf({ official("$q $PROOF") }, { runCatching { official("$q topic") }.onFailure { why = it }.getOrThrow() }))
+        if (r.all { it == null }) throw why ?: java.io.IOException("인터넷 연결을 확인해 주세요")
+        return r.filterNotNull().flatten().distinctBy { it.url }
+    }
 
     /** 곡명과 가수를 알 때: 정식 음원 설명글에 둘 다 적힌 것만 */
     fun exact(name: String, artist: String): List<Track> = official("\"$name\" \"$artist\" $PROOF")
@@ -83,7 +93,11 @@ object YtWeb {
     fun find(q: String, f: Ytm.Find): List<Ytm.Item> {
         fun item(t: Track) = Ytm.Item(Ytm.Kind.SONG, videoIdOf(t.url)!!, t.title, TitleClean.artist(t.artist), t.thumb, t)
         return when (f) {
-            Ytm.Find.SONG -> (songs(q) + videos(q).filter { it.durationSec in 60..600 }.filter(YtRepo::looksMusic)).distinctBy { it.url }.map(::item)
+            Ytm.Find.SONG -> {
+                var why: Throwable? = null
+                val (a, b) = par(listOf({ songs(q) }, { runCatching { videos(q) }.onFailure { why = it }.getOrThrow() })).also { r -> if (r.all { it == null }) throw why ?: java.io.IOException("인터넷 연결을 확인해 주세요") }.map { it.orEmpty() }
+                SongMatch.order(q, a, b.filter { it.durationSec in 60..600 }.filter(YtRepo::looksMusic)).map(::item)
+            }
             Ytm.Find.VIDEO -> videos(q).map(::item)
             Ytm.Find.ALBUM -> lists("$q 앨범")
             Ytm.Find.ARTIST -> artists(q)

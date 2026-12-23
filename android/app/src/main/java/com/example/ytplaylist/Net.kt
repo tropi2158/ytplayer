@@ -36,6 +36,10 @@ object Net {
     }
 }
 
+private val together = java.util.concurrent.Executors.newCachedThreadPool { Thread(it, "find").apply { isDaemon = true } }
+/** 요청 여러 개를 한꺼번에 보내고 순서대로 받아요. 하나가 실패하면 그 자리만 null */
+internal fun <T> par(jobs: List<() -> T>): List<T?> = jobs.map { together.submit(java.util.concurrent.Callable { it() }) }.map { runCatching { it.get() }.getOrNull() }
+
 /** 유튜브 링크에서 영상 ID(11자리) 꺼내기 */
 fun videoIdOf(url: String): String? =
     Regex("(?:v=|youtu\\.be/|/shorts/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
