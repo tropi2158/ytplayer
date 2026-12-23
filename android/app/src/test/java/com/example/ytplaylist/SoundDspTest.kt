@@ -38,6 +38,20 @@ class SoundDspTest {
         assertTrue(!v.monoSource)
     }
 
+    /** 가운데 드럼까지 빼면 이어폰에서 먹먹해져요 */
+    @Test fun karaokeKeepsCenterDrums() {
+        val v = VocalRemover(rate); val rnd = java.util.Random(3)
+        val drum = FloatArray(n) { (rnd.nextGaussian() * 9000 * Math.exp(-(it % (rate / 2)) / (rate * 0.04))).toFloat() }
+        var c = 0.0; var q = 0.0
+        val out = FloatArray(n)
+        for (i in 0 until n) { v.step(drum[i] + tone(700.0, i) + tone(2500.0, i), drum[i] + tone(700.0, i) + tone(3700.0, i)); out[i] = v.outA }
+        for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * drum[i].toDouble(); q += drum[i].toDouble() * drum[i] }
+        val db = 20 * log10(c / q)
+        println("가운데 드럼 $db dB, 목소리 ${level(out, 700.0)} dB")
+        assertTrue(db > -3)
+        assertTrue(level(out, 700.0) < -15)
+    }
+
     @Test fun karaokeDetectsMono() {
         val v = VocalRemover(rate)
         for (i in 0 until n) v.step(tone(1000.0, i), tone(1000.0, i))

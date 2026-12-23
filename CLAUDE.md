@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 50 / "6.3.2"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 51 / "6.3.3"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -44,6 +44,7 @@
 - **유튜브 뮤직이 비는 문제**(6.2.1): 사용자 태블릿(한국)에서는 `Ytm`이 오류 없이 빈 내용을 받아요(로그인 없이는 한국에서 막히는 것으로 추정, 여기 서버에서는 재현 안 됨). 그래서 `Ytm`의 함수는 `orWeb`으로 감싸 비면 `YtWeb.kt`(일반 유튜브)로 가요. **새 `Ytm` 기능을 넣으면 꼭 `YtWeb` 대체 길도 만들고 `WebLiveTest`(`Ytm.webOnly`)로 확인**. 음원 찾기는 `SongMatch.songsOf`(점수제), 성적은 `YTM_BENCH=파일 [YTM_WEB=1]`로 `MatchBench`
 - **관심 장르**(6.3): `Taste.kt` — 장르별 후보(`pool`, 일반 유튜브 플레이리스트에서 사흘에 한 번) → `pick`(겹친 곡·자주 듣는 가수 우선, 가진 곡·최근 추천은 빼기). `MainViewModel.forYou`가 장르 3 : 들은 기록 1로 섞어 홈과 훑어듣기에 써요. 한 장르가 잘 맞는지는 `TasteTest`의 실제 시험으로
 - **메뉴가 길어지지 않게**(6.3.2): 플레이리스트 ⋯의 가끔 쓰는 건 '곡 정리' 안에, 곡 ⋯의 막기는 '안 듣기' 하나로. 홈은 내용이 있는 줄만 보이고, 데이터 아낄 때는 받아야 하는 줄을 접어요(`rich`). 최근 찾은 말은 검색 칸을 눌렀을 때만
+- **노래방이 먹먹하지 않게**(6.3.3): `VocalRemover`는 가운데를 통째로 빼지 않아요. 드럼처럼 넓게 퍼지는 순간음은 남기고(`hit`), 비어 버린 음역은 남은 반주로 채워요(`lift`). 목소리를 더 세게 빼면 다시 먹먹해지니 둘을 같이 보고 고치기
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

@@ -177,7 +177,7 @@ object SoundFx {
                 while (inb.remaining() >= 4) {
                     var l = inb.short.toFloat()
                     var r = inb.short.toFloat()
-                    if (k) { v!!.step(l, r); l = v.outA * 1.25f; r = v.outB * 1.25f }
+                    if (k) { v!!.step(l, r); l = v.outA * 1.12f; r = v.outB * 1.12f }
                     if (spin) { sp!!.step(l, r, lv); l = sp.outA; r = sp.outB }
                     if (cr) { cf!!.step(l, r); l = cf.outA; r = cf.outB }
                     if (mono) { val m = (l + r) * 0.5f; l = m; r = m }
