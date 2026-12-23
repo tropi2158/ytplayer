@@ -65,13 +65,15 @@ import kotlin.math.abs
 
 /** AI로 나눈 노래들: 파일 관리, 나누는 순서, 소리마다의 크기 */
 object Stems {
-    private class Model(val file: String, val url: String, val sha: String, val part: Separate.Part, val mb: Int)
+    internal class Model(val file: String, val url: String, val sha: String, val part: Separate.Part, val mb: Int)
 
     // 공개 음원 분리 모델: Ultimate Vocal Remover(목소리), KUIELab MDX-Net(드럼·베이스)
     private const val HOME = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/"
-    private val VOCALS = Model("vocals.onnx", HOME + "UVR_MDXNET_9482.onnx", "9d78f8566fa8198065214ab628be1de966a500c57786695aa4b13e2b27a7727d", Separate.VOCALS, 30)
+    private val VOCALS = Model("vocals.onnx", HOME + "UVR_MDXNET_9482.onnx", "f4f365207c56deb115bceedff3ad8fe98a751c745f9e370cecec6226b8b47184", Separate.VOCALS, 30)
     private val DRUMS = Model("drums.onnx", HOME + "kuielab_b_drums.onnx", "a6fecee758059b33ed99f6dabba297439b3e7cacfac4b1097bd324aff8052208", Separate.DRUMS, 22)
     private val BASS = Model("bass.onnx", HOME + "kuielab_b_bass.onnx", "b4b7080fe501d0bece62076c5d4eda4d6590c5207ed78ec84a57bac0740a061d", Separate.BASS, 30)
+
+    internal val models get() = listOf(VOCALS, DRUMS, BASS)
 
     data class Want(val track: Track, val full: Boolean) { val id: String get() = videoIdOf(track.url) ?: track.url }
 
@@ -212,7 +214,7 @@ object Stems {
         }
     }
 
-    private fun fetch(dir: File, m: Model, on: (Float) -> Unit) {
+    internal fun fetch(dir: File, m: Model, on: (Float) -> Unit) {
         val f = File(dir, m.file); if (f.exists()) return
         val part = File(dir, m.file + ".part"); val sum = MessageDigest.getInstance("SHA-256")
         OkHttpClient().newCall(Request.Builder().url(m.url).build()).execute().use { r ->
