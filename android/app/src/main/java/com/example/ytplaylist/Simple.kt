@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -345,8 +346,12 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
     var text by rememberSaveable { mutableStateOf(vm.lastQuery) }
     LaunchedEffect(vm.lastQuery) { if (vm.lastQuery.isNotEmpty()) text = vm.lastQuery }
     val keyboard = LocalSoftwareKeyboardController.current
+    // 검색 칸을 누르면 최근 찾은 말을, 아니면 둘러보기를
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var typing by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(typing) { focus.clearFocus() }
     val go: (String) -> Unit = { q ->
-        keyboard?.hide()
+        keyboard?.hide(); focus.clearFocus()
         // 유튜브 링크를 넣으면 바로 재생하거나 플레이리스트로 가져와요
         if (extractUrl(q) != null) { vm.handleSharedText(q); text = "" } else { text = q; vm.search(q) }
     }
@@ -373,7 +378,7 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
                     trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { text = ""; vm.clearSearch() }) { Icon(Icons.Default.Close, "지우기") } },
                     singleLine = true, glass = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(text) }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE).onFocusChanged { typing = it.hasFocus }
                 )
                 if (showing) Segmented(
                     Ytm.Find.entries.map { it.label } + "유튜브 전체", vm.find?.ordinal ?: Ytm.Find.entries.size, { keyboard?.hide(); vm.findAs(Ytm.Find.entries.getOrNull(it)) },
@@ -424,6 +429,14 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
             }
             return@LazyColumn
         }
+        if (typing && text.isEmpty() && vm.recentQueries.isNotEmpty()) {
+            item(key = "rqT") { Caption("최근 찾은 말") }
+            items(vm.recentQueries.take(8), key = { "q$it" }) { q ->
+                Text(q, style = MaterialTheme.typography.titleMedium, modifier = Modifier.animateItem().fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 12.dp))
+            }
+            item(key = "rqC") { Text("모두 지우기", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.clickable { vm.clearQueries() }.padding(horizontal = SIDE, vertical = 12.dp)) }
+            return@LazyColumn
+        }
         item(key = "shorts") {
             Row(
                 Modifier.padding(horizontal = SIDE).padding(top = 18.dp).fillMaxWidth().springClick { MoreUi.shorts = true }.clip(RoundedCornerShape(22.dp)).background(subtle(0.08f)).padding(horizontal = 18.dp, vertical = 16.dp),
@@ -464,13 +477,6 @@ fun SearchPage(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onT
             val why = vm.genreWhy
             if (why == null) Text("불러오고 있어요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = SIDE))
             else EmptyState(Icons.Default.CloudOff, "장르를 불러오지 못했어요", why, action = { Button(onClick = { vm.loadGenres() }) { Text("다시 불러오기") } })
-        }
-        if (vm.recentQueries.isNotEmpty()) {
-            item(key = "rqT") { Caption("최근 찾은 말") }
-            items(vm.recentQueries.take(5), key = { "q$it" }) { q ->
-                Text(q, style = MaterialTheme.typography.titleMedium, modifier = Modifier.animateItem().fillMaxWidth().clickable { go(q) }.padding(horizontal = SIDE, vertical = 12.dp))
-            }
-            item(key = "rqC") { Text("모두 지우기", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.clickable { vm.clearQueries() }.padding(horizontal = SIDE, vertical = 12.dp)) }
         }
         if (vm.recs.isNotEmpty()) {
             item(key = "recT") { Caption("듣던 곡과 비슷한 곡") }

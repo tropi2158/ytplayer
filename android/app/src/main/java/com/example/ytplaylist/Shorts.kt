@@ -59,6 +59,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 한 곡에서 들려주는 길이 */
@@ -115,6 +116,7 @@ private fun ShortsBody(vm: MainViewModel, onArtist: (String) -> Unit, onExit: ()
                 list.isEmpty() -> Center { CircularProgressIndicator() }
                 else -> {
                     val pager = rememberPagerState { list.size }
+                    val scope = rememberCoroutineScope()
                     // 끝에 가까워지면 더 가져와요. 방금 좋아한 곡이 있으면 그 곡과 비슷한 노래로
                     LaunchedEffect(pager.currentPage, list.size) { if (pager.currentPage >= list.size - 5) { vm.loadShorts(liked); liked = null } }
                     val tick = rememberTick()
@@ -126,7 +128,8 @@ private fun ShortsBody(vm: MainViewModel, onArtist: (String) -> Unit, onExit: ()
                             offset = { (pager.currentPage - i) + pager.currentPageOffsetFraction },
                             onLike = { if (!vm.isFavorite(t.url)) liked = t; vm.toggleFavorite(t) }, onPick = { picking = t },
                             onFull = { full = true; onExit(); vm.startRadio(t, quiet = true) },
-                            onArtist = { onExit(); onArtist(t.artist) }
+                            onArtist = { onExit(); onArtist(t.artist) },
+                            onSkip = { if (i + 1 < list.size) scope.launch { pager.animateScrollToPage(i + 1) } }
                         )
                     }
                 }
@@ -146,7 +149,7 @@ private val SOFT = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 14f)
 private fun Center(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
 
 @Composable
-private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boolean, offset: () -> Float, onLike: () -> Unit, onPick: () -> Unit, onFull: () -> Unit, onArtist: () -> Unit) {
+private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boolean, offset: () -> Float, onLike: () -> Unit, onPick: () -> Unit, onFull: () -> Unit, onArtist: () -> Unit, onSkip: () -> Unit) {
     val ctx = LocalContext.current
     var hold by remember { mutableStateOf(false) } // 눌러서 멈춤
     var ready by remember { mutableStateOf(false) }
@@ -195,6 +198,15 @@ private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boole
         player.prepare()
     }
     LaunchedEffect(active, hold) { player.playWhenReady = active && !hold }
+    // 다른 앱으로 나가거나 화면을 끄면 멈춰요
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(life, active) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && active) hold = true }
+        life.lifecycle.addObserver(o)
+        onDispose { life.lifecycle.removeObserver(o) }
+    }
+    // 못 트는 곡은 잠깐 알려주고 알아서 다음으로
+    LaunchedEffect(active, failed) { if (active && failed != null) { delay(900); onSkip() } }
     LaunchedEffect(active) {
         if (!active) { if (player.currentPosition != from) player.seekTo(from); hold = false; at = 0f; return@LaunchedEffect }
         while (true) {
@@ -229,7 +241,7 @@ private fun ShortPage(vm: MainViewModel, t: Track, active: Boolean, first: Boole
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.16f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f))))
 
-        if (failed != null) Text("이 곡은 들려줄 수 없어요. 위로 넘겨 주세요", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.align(Alignment.Center))
+        if (failed != null) Text("이 곡은 들려줄 수 없어서 넘어갈게요", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.align(Alignment.Center))
         else if (!ready && active) CircularProgressIndicator(Modifier.align(Alignment.Center))
         AnimatedVisibility(hold, Modifier.align(Alignment.Center), enter = scaleIn(initialScale = 1.4f) + fadeIn(), exit = scaleOut(targetScale = 1.3f) + fadeOut()) {
             Icon(Icons.Default.PlayArrow, "이어서 듣기", Modifier.size(84.dp), tint = Color.White.copy(alpha = 0.85f))

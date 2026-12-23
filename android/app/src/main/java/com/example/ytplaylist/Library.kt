@@ -73,6 +73,7 @@ fun PlaylistScreen(
     var finding by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
+    var tidyOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val name = if (pl.id == FAV_ID) "좋아요" else pl.name
@@ -294,6 +295,16 @@ fun PlaylistScreen(
                         )
                     }
                 }
+                // 곡 정리: 가끔 쓰는 것끼리
+                DropdownMenu(expanded = tidyOpen, onDismissRequest = { tidyOpen = false }) {
+                    @Composable
+                    fun row(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, f: () -> Unit) = DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { tidyOpen = false; f() })
+                    if (pl.tracks.any(SongMatch::isVideo)) row(Icons.Default.MusicNote, "음원 버전으로 바꾸기") { vm.startSwap(pl.id, false) }
+                    row(Icons.Default.Healing, "사라진 곡 찾기") { vm.startSwap(pl.id, true) }
+                    val dup = vm.duplicateCount(pl.id)
+                    if (dup > 0) row(Icons.Default.CleaningServices, "중복 곡 ${dup}개 빼기") { vm.removeDuplicates(pl.id) }
+                    if (downloading == null && pl.tracks.any { it.url in vm.pinnedUrls }) row(Icons.Default.DeleteSweep, "저장한 곡 지우기") { vm.removeOffline(pl.id) }
+                }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     fun go(f: () -> Unit): () -> Unit = { menuOpen = false; f() }
                     val auto = isAutoId(pl.id)
@@ -317,15 +328,11 @@ fun PlaylistScreen(
                         line(Icons.Default.CheckCircle, "여러 곡 고르기") { picks = emptySet() }
                     }
                     if (pl.url.isNotBlank()) line(Icons.Default.Refresh, "새로고침") { vm.refreshPlaylist(pl.id) }
-                    if (vm.duplicateCount(pl.id) > 0) line(Icons.Default.CleaningServices, "중복 곡 정리") { vm.removeDuplicates(pl.id) }
                     if (!auto && pl.tracks.isNotEmpty()) {
                         val on = if (pl.id == FAV_ID) vm.autoSaveFav else pl.id in vm.autoSave
                         line(if (on) Icons.Default.CheckCircle else Icons.Default.CloudDownload, if (on) "새 곡 자동 저장 끄기" else "새 곡 자동 저장") { if (pl.id == FAV_ID) vm.updateAutoSaveFav(!on) else vm.toggleAutoSave(pl.id) }
-                        if (pl.tracks.any(SongMatch::isVideo)) line(Icons.Default.MusicNote, "음원 버전으로 바꾸기") { vm.startSwap(pl.id, false) }
-                        line(Icons.Default.Healing, "사라진 곡 찾기") { vm.startSwap(pl.id, true) }
-                    }
-                    // 저장한 곡이 있을 때만
-                    if (downloading == null && pl.tracks.any { it.url in vm.pinnedUrls }) line(Icons.Default.DeleteSweep, "저장한 곡 지우기") { vm.removeOffline(pl.id) }
+                        line(Icons.Default.CleaningServices, "곡 정리") { tidyOpen = true }
+                    } else if (downloading == null && pl.tracks.any { it.url in vm.pinnedUrls }) line(Icons.Default.DeleteSweep, "저장한 곡 지우기") { vm.removeOffline(pl.id) }
                     if (!auto) {
                         MenuGap()
                         line(Icons.Default.Image, "커버 바꾸기") { ListUi.coverFor = pl.id }

@@ -157,10 +157,11 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
                 SongShelf(vm, vm.savedSongs.take(80), false, onTrackMenu) { vm.playList(vm.savedSongs, SEARCH_PID, it) }
             }
         }
+        // 데이터를 아낄 때는 새로 받아야 하는 줄을 접어 둬요 (빈 커버가 늘어서지 않게)
+        val rich = !DataGuard.savedOnlyUi
         if (vm.again.isNotEmpty()) item(key = "again") { ShelfHead("다시 듣기"); CoverShelf(vm, vm.again, onOpen, onTrackMenu) }
-        if (vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
         // 장르를 아직 안 골랐으면 한 줄로만
-        if (!vm.tasteAsked) item(key = "taste") {
+        if (rich && !vm.tasteAsked) item(key = "taste") {
             Row(
                 Modifier.padding(horizontal = EDGE).padding(top = 24.dp).fillMaxWidth().springClick { Taste.open = true }.clip(RoundedCornerShape(22.dp)).background(subtle(0.08f)).padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -175,7 +176,7 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
         if (vm.homeSongs.isNotEmpty()) item(key = "me") {
             Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 10.dp, top = 26.dp, bottom = 6.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (vm.homeMine) "나를 위한 곡" else "지금 듣기 좋은 노래", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (vm.homeMine) "나를 위한 곡" else "듣기 좋은 노래", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (vm.tasteBusy) Text("새로 고르고 있어요", style = MaterialTheme.typography.bodySmall, color = subtle(0.55f))
                     else if (vm.taste.isNotEmpty()) Text(vm.taste.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = subtle(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -185,19 +186,16 @@ fun ListenHome(vm: MainViewModel, bottomInset: Dp, onOpen: (String) -> Unit, onP
             }
             SongShelf(vm, vm.homeSongs, false, onTrackMenu) { vm.playShelf(vm.homeSongs, "foryou", "나를 위한 곡", it) }
         }
-        // 구독 중인 가수. 아직 없으면 어디서 하는지 알려줘요
-        item(key = "following") {
-            ShelfHead("구독 중인 가수")
-            if (vm.follows.isEmpty()) Text("찾기에서 가수를 열고 '구독'을 누르면 여기에 모여요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.55f), modifier = Modifier.padding(horizontal = EDGE))
-            else CoverShelf(vm, vm.follows.map { it.copy(sub = "") }, onOpen, onTrackMenu)
-        }
-        if (vm.followNew.isNotEmpty()) item(key = "follow") { ShelfHead("구독한 가수의 새 음악"); CoverShelf(vm, vm.followNew, onOpen, onTrackMenu) }
-        if (vm.homeChart.isNotEmpty()) item(key = "chart") {
+        if (rich && vm.homeMixes.isNotEmpty()) item(key = "mix") { ShelfHead("나만의 믹스"); CoverShelf(vm, vm.homeMixes, onOpen, onTrackMenu) }
+        // 구독한 가수가 있을 때만
+        if (vm.follows.isNotEmpty()) item(key = "following") { ShelfHead("구독 중인 가수"); CoverShelf(vm, vm.follows.map { it.copy(sub = "") }, onOpen, onTrackMenu) }
+        if (rich && vm.followNew.isNotEmpty()) item(key = "follow") { ShelfHead("구독한 가수의 새 음악"); CoverShelf(vm, vm.followNew, onOpen, onTrackMenu) }
+        if (rich && vm.homeChart.isNotEmpty()) item(key = "chart") {
             ShelfHead("인기 차트") { vm.playShelf(vm.homeChart, "chart", "인기 차트", 0) }
             SongShelf(vm, vm.homeChart, true, onTrackMenu) { vm.playShelf(vm.homeChart, "chart", "인기 차트", it) }
         }
-        if (vm.homeNew.isNotEmpty()) item(key = "new") { ShelfHead("새로 나온 앨범"); CoverShelf(vm, vm.homeNew, onOpen, onTrackMenu) }
-        vm.homeShelves.forEachIndexed { n, s -> item(key = "s$n" + s.title) { ShelfHead(s.title); CoverShelf(vm, s.items, onOpen, onTrackMenu) } }
+        if (rich && vm.homeNew.isNotEmpty()) item(key = "new") { ShelfHead("새로 나온 앨범"); CoverShelf(vm, vm.homeNew, onOpen, onTrackMenu) }
+        if (rich) vm.homeShelves.take(2).forEachIndexed { n, s -> item(key = "s$n" + s.title) { ShelfHead(s.title); CoverShelf(vm, s.items, onOpen, onTrackMenu) } }
         if (vm.homeSongs.isEmpty() && vm.homeChart.isEmpty()) item(key = "wait") {
             when {
                 vm.homeBusy -> SkeletonList(Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 10.dp, vertical = 24.dp))

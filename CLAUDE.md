@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 49 / "6.3.1"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 50 / "6.3.2"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -28,8 +28,8 @@
 
 ## 안드로이드 코드 지도 (`android/app/src/main/java/com/example/ytplaylist/`)
 
-- **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·메모·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
-- **화면**: `Simple.kt`(5.0 심플 UI: 홈 목록, 찾기, `PlainBackground`, 아래 막대 `Dock`, 태블릿 세로 `WideBar`, 태블릿 아래 가운데 탭 `TopTabs`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, 비주얼라이저, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
+- **데이터·재생**: `YtRepo.kt`(트랙·플레이리스트 모델, 추출, 관련 곡), `Store.kt`(저장), `PlaybackService.kt`(MediaSessionService, 셔플·스마트 셔플, 오디오 프로세서), `MainViewModel.kt`(거의 모든 상태와 동작), `SongPrefs.kt`(곡별 시작 지점·뺀 부분·가사 싱크), `DownloadService.kt`(오프라인 저장, foreground dataSync)
+- **화면**: `Simple.kt`(5.0 심플 UI: 홈 목록, 찾기, `PlainBackground`, 아래 막대 `Dock`, 태블릿 세로 `WideBar`, 태블릿 아래 가운데 탭 `TopTabs`), `Home.kt`(커버, 공유 전환, 플레이리스트 메뉴), `Library.kt`(플레이리스트 화면, 태블릿 2단, 당겨서 새로고침), `Player.kt`(전체 재생 화면, 가사, ⋯ 묶음 시트), `Sheets.kt`(대기열·설정·각종 시트), `Extras.kt`(검색·통계), `Components.kt`(TrackRow, MiniPlayer, `EmptyState` 등 공용), `FeatureSheets.kt`, `Tools.kt`
 - **iOS 27 키트 부품**: `Ios.kt` — `Switch`·`Slider`·`TextButton`·`AlertDialog`·`DropdownMenu`·`ModalBottomSheet` 등을 material3와 **같은 이름**으로 다시 만든 것. `material3.*`로 가져오면 이 부품이 쓰이고, 이름을 콕 집어 import하면 Material 모양이 나와요. 탭 화면은 `TabPage`, 묶음은 `InsetGroup`/`InsetRow`, 고르기는 `Segmented` (PC도 같은 이름의 `Ios.kt`, 묶음은 `InsetSection`)
 - **디자인**: `Liquid.kt`(리퀴드 글래스 엔진: `Backdrop`/`StackBackdrop`, AGSL 셰이더, `GlassSpecs`, `Modifier.liquidGlass`, 다른 창용 `rememberSceneSnapshot`, 젤리 손맛 `Gel`, 기울기 빛), `Glass.kt`(`GlassSurface`, 앨범 아트 배경 `ArtBackground`, `subtle()`, `sheetColor()`), `Motion.kt`(`expandStagger`, 오버슈트), `Morph.kt`(미니→전체 아트 모핑, `AlbumAccent`), `TitleClean.kt`(제목·가수 정리)
 - **이어지는 유리**(5.6): `Liquid.kt`의 `GlassPair`/`Modifier.liquidPair` — 유리 두 장을 한 셰이더로 그려 가까워지면 물방울처럼 합쳐져요. `Simple.kt`의 `Dock`이 탭과 재생 막대를 이걸로 그리고, 목록을 내리면 접혀요(`fold`, 설정 `barFold`). 안의 `MiniPlayer`는 `bare`로 유리 없이 올라가요. 재생 화면 뒤에는 커버 빛 `CoverSpill`(`Glass.kt`)
@@ -43,6 +43,7 @@
 - **6.2 기능**: `Shorts.kt`(훑어듣기: 쇼츠처럼 위로 넘기기, 후렴 자리는 `Hook`), `SongTools.kt`(`SongMatch` 같은 노래 찾기·`Chapters` 긴 영상 구간·`Credits` 만든 사람·`Spoken` 말로 틀기), `SongSheets.kt`(곡 바꾸기·목록 옮기기·기기 넘기기 시트, `FitRows`), `Loudness.kt`(곡마다 음량, `NightVolume`), `Nearby.kt`(같은 와이파이 기기 `Nearby`, 앱 안 업데이트 `Updater` — 릴리스 설명의 versionCode를 읽으니 build.yml의 NOTES 형식을 지키기). 유튜브 목록 새로고침은 `mergeRemote`로(내가 넣고 뺀 곡·사라진 곡 지키기). 화면 id `yt:ver:<영상>:<가수>:<제목>`은 다른 버전
 - **유튜브 뮤직이 비는 문제**(6.2.1): 사용자 태블릿(한국)에서는 `Ytm`이 오류 없이 빈 내용을 받아요(로그인 없이는 한국에서 막히는 것으로 추정, 여기 서버에서는 재현 안 됨). 그래서 `Ytm`의 함수는 `orWeb`으로 감싸 비면 `YtWeb.kt`(일반 유튜브)로 가요. **새 `Ytm` 기능을 넣으면 꼭 `YtWeb` 대체 길도 만들고 `WebLiveTest`(`Ytm.webOnly`)로 확인**. 음원 찾기는 `SongMatch.songsOf`(점수제), 성적은 `YTM_BENCH=파일 [YTM_WEB=1]`로 `MatchBench`
 - **관심 장르**(6.3): `Taste.kt` — 장르별 후보(`pool`, 일반 유튜브 플레이리스트에서 사흘에 한 번) → `pick`(겹친 곡·자주 듣는 가수 우선, 가진 곡·최근 추천은 빼기). `MainViewModel.forYou`가 장르 3 : 들은 기록 1로 섞어 홈과 훑어듣기에 써요. 한 장르가 잘 맞는지는 `TasteTest`의 실제 시험으로
+- **메뉴가 길어지지 않게**(6.3.2): 플레이리스트 ⋯의 가끔 쓰는 건 '곡 정리' 안에, 곡 ⋯의 막기는 '안 듣기' 하나로. 홈은 내용이 있는 줄만 보이고, 데이터 아낄 때는 받아야 하는 줄을 접어요(`rich`). 최근 찾은 말은 검색 칸을 눌렀을 때만
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

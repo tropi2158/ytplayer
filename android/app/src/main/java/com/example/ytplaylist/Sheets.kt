@@ -309,6 +309,7 @@ fun TrackMenuSheet(
     val fav = vm.isFavorite(t.url)
     val owner = vm.playlists.firstOrNull { it.id == pid }
     val canRemove = owner != null
+    var blocking by remember { mutableStateOf(false) }
     var pickTarget by remember { mutableStateOf(false) }
     // 직접 만든 목록 + 유튜브에서 가져온 목록 모두 (지금 목록은 제외)
     val targets = matchLists(vm.playlists.filter { it.id != FAV_ID && it.id != pid }, listOf(t))
@@ -353,10 +354,15 @@ fun TrackMenuSheet(
                 }
                 MenuGap()
                 val off = Blocked.has(t.url)
-                MenuRow(Icons.Default.Block, if (off) "다시 듣기 (막기 풀기)" else "이 곡 다시 안 듣기") { vm.block(t, !off); onDismiss() }
-                if (t.artist.isNotBlank()) {
-                    val who = Blocked.hasArtist(t.artist)
-                    MenuRow(Icons.Default.PersonOff, if (who) "이 가수 다시 듣기" else "이 가수 안 듣기") { vm.blockArtist(t.artist, !who); onDismiss() }
+                val who = t.artist.isNotBlank() && Blocked.hasArtist(t.artist)
+                when {
+                    who -> MenuRow(Icons.Default.PersonOff, "이 가수 다시 듣기") { vm.blockArtist(t.artist, false); onDismiss() }
+                    off -> MenuRow(Icons.Default.Block, "이 곡 다시 듣기") { vm.block(t, false); onDismiss() }
+                    !blocking -> MenuRow(Icons.Default.Block, "안 듣기") { blocking = true }
+                    else -> {
+                        MenuRow(Icons.Default.Block, "이 곡만 안 듣기") { vm.block(t, true); onDismiss() }
+                        if (t.artist.isNotBlank()) MenuRow(Icons.Default.PersonOff, "${t.shownArtist.take(20)} 노래 모두 안 듣기") { vm.blockArtist(t.artist, true); onDismiss() }
+                    }
                 }
                 if (canRemove) {
                     MenuRow(Icons.Default.RemoveCircleOutline, "이 목록에서 빼기") {
