@@ -15,9 +15,15 @@ jobs:
           cd tools/bench; for f in UVR_MDXNET_9482 kuielab_b_drums; do curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx; done
           python3 -m venv v; . v/bin/activate; pip install -q numpy MNN ncnn pnnx onnx onnxruntime 2>&1 | tail -3; pip list 2>/dev/null | grep -iE "mnn|ncnn|onnx"
           for f in UVR_MDXNET_9482 kuielab_b_drums; do mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode b 2>&1 | tail -2; mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.16.mnn --bizCode b --fp16 2>&1 | tail -1; done; ls -l *.mnn
-          for p in normal low; do for t in 4 2 1; do python3 mb.py UVR_MDXNET_9482.mnn 256 $t $p 2>&1 | tail -2; done; done
-          python3 mb.py UVR_MDXNET_9482.16.mnn 256 4 low 2>&1 | tail -2; python3 mb.py kuielab_b_drums.mnn 128 4 low 2>&1 | tail -2
           python3 - <<'E'
           import onnxruntime as o,numpy as np
-          x=np.random.default_rng(1).standard_normal((1,4,2048,256)).astype(np.float32); s=o.InferenceSession('UVR_MDXNET_9482.onnx'); print('RES ref',np.abs(s.run(None,{s.get_inputs()[0].name:x})[0]).sum())
+          o.set_default_logger_severity(3)
+          for f,T in(('UVR_MDXNET_9482',256),('kuielab_b_drums',128)):
+              x=np.random.default_rng(1).standard_normal((1,4,2048,T)).astype(np.float32); s=o.InferenceSession(f+'.onnx'); np.save(f,s.run(None,{s.get_inputs()[0].name:x})[0])
           E
+          cp UVR_MDXNET_9482.npy ref.npy
+          for t in 4 2 1; do python3 mb.py UVR_MDXNET_9482.mnn 256 $t low 2>&1 | grep -aE "RES|rror"; done
+          python3 mb.py UVR_MDXNET_9482.mnn 256 4 normal 2>&1 | grep -aE "RES|rror"
+          python3 mb.py UVR_MDXNET_9482.16.mnn 256 4 low 2>&1 | grep -aE "RES|rror"; python3 mb.py kuielab_b_drums.mnn 128 4 low 2>&1 | grep -aE "RES|rror"
+          pnnx UVR_MDXNET_9482.onnx "inputshape=[1,4,2048,256]" > p.log 2>&1; tail -3 p.log; ls *.ncnn.*; cut -d' ' -f1 UVR_MDXNET_9482.ncnn.param | sort | uniq -c | sort -rn | head -20
+          for q in 16 32; do python3 nc.py UVR_MDXNET_9482 256 4 $q 2>&1 | tail -3; done; python3 nc.py UVR_MDXNET_9482 256 1 16 2>&1 | tail -1
