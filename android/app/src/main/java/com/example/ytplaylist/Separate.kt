@@ -19,6 +19,17 @@ import kotlin.math.sqrt
  * 노래(PCM) → Mdx(모델 하나가 소리 하나를 골라냄) → StemPack(작게 저장) → StemMixer(재생 중에 섞기)
  */
 
+/** 계산을 여러 코어에 나눠 해요. [work](몇 번째 일꾼, 시작, 끝). 한 번에 한 곳(나누는 일)에서만 불러요 */
+object Cores {
+    val n = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(max(1, n - 1)) { Thread(it, "split").apply { isDaemon = true } }
+    fun each(count: Int, work: (Int, Int, Int) -> Unit) {
+        val per = (count + n - 1) / n
+        val jobs = (1 until n).filter { it * per < count }.map { w -> pool.submit { work(w, w * per, min(count, (w + 1) * per)) } }
+        try { work(0, 0, min(count, per)) } finally { jobs.forEach { j -> try { j.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } } }
+    }
+}
+
 /** 길이가 2의 거듭제곱이거나 그 세 배인 복소수 FFT */
 class Fft(val n: Int) {
     private val m = if (n % 3 == 0) n / 3 else n
@@ -113,14 +124,15 @@ class Resampled(private val src: Pcm, private val to: Int) {
         val need = ((from + n) * down / up - first + half + 2).toInt()
         if (tl.size < need) { tl = FloatArray(need); tr = FloatArray(need) }
         src.read(first, need, tl, tr)
-        for (i in 0 until n) {
+        fun fill(a0: Int, b0: Int) { for (i in a0 until b0) {
             val pos = (from + i) * down
             val base = (Math.floorDiv(pos, up.toLong()) - first).toInt() - half + 1
             val h = taps[Math.floorMod(pos, up.toLong()).toInt()]
             var a = 0f; var b = 0f
             for (k in h.indices) { a += tl[base + k] * h[k]; b += tr[base + k] * h[k] }
             l[i] = a; r[i] = b
-        }
+        } }
+        if (n > 20_000) Cores.each(n) { _, x, y -> fill(x, y) } else fill(0, n)
     }
 
     private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
@@ -136,9 +148,10 @@ class Mdx(private val nfft: Int, private val bins: Int, private val times: Int, 
     private val trim = nfft / 2
     /** 한 번에 얻는 샘플 수 */
     val step = len - 2 * trim
-    private val fft = Fft(nfft)
     private val win = FloatArray(nfft) { (0.5 - 0.5 * cos(2.0 * PI * it / nfft)).toFloat() }
-    private val re = FloatArray(nfft); private val im = FloatArray(nfft)
+    /** 일꾼마다 따로 쓰는 자리 */
+    private inner class Work { val fft = Fft(nfft); val re = FloatArray(nfft); val im = FloatArray(nfft); val ol = FloatArray(len + nfft); val or = FloatArray(len + nfft) }
+    private val works by lazy { Array(Cores.n) { Work() } }
     private val l = FloatArray(len); private val r = FloatArray(len)
     private val ol = FloatArray(len + nfft); private val or = FloatArray(len + nfft)
     private val env = FloatArray(len + nfft).also { e -> for (t in 0 until times) for (i in 0 until nfft) e[t * hop + i] += win[i] * win[i] }
@@ -149,7 +162,7 @@ class Mdx(private val nfft: Int, private val bins: Int, private val times: Int, 
     /** [src]의 [from]부터 [step]개를 골라내서 [a], [b]에 */
     fun run(src: Resampled, from: Long, a: FloatArray, b: FloatArray) {
         src.read(from - trim, len, l, r)
-        for (t in 0 until times) {
+        Cores.each(times) { w, first, end -> with(works[w]) { for (t in first until end) {
             for (i in 0 until nfft) { val k = at(t * hop + i); re[i] = l[k] / 32768f * win[i]; im[i] = r[k] / 32768f * win[i] }
             fft.forward(re, im)
             for (k in 0 until bins) {
@@ -157,10 +170,10 @@ class Mdx(private val nfft: Int, private val bins: Int, private val times: Int, 
                 x[k * times + t] = (re[k] + re[j]) * 0.5f; x[(bins + k) * times + t] = (im[k] - im[j]) * 0.5f
                 x[(2 * bins + k) * times + t] = (im[k] + im[j]) * 0.5f; x[(3 * bins + k) * times + t] = (re[j] - re[k]) * 0.5f
             }
-        }
+        } } }
         val y = net(x)
-        ol.fill(0f); or.fill(0f)
-        for (t in 0 until times) {
+        works.forEach { it.ol.fill(0f); it.or.fill(0f) }
+        Cores.each(times) { w, first, end -> with(works[w]) { for (t in first until end) {
             re.fill(0f); im.fill(0f)
             for (k in 0 until bins) {
                 val lr = y[k * times + t]; val li = if (k == 0) 0f else y[(bins + k) * times + t]
@@ -170,7 +183,9 @@ class Mdx(private val nfft: Int, private val bins: Int, private val times: Int, 
             }
             fft.inverse(re, im)
             for (i in 0 until nfft) { ol[t * hop + i] += re[i] * win[i]; or[t * hop + i] += im[i] * win[i] }
-        }
+        } } }
+        for (w in 1 until works.size) { val a0 = works[0]; val o = works[w]; for (i in a0.ol.indices) { a0.ol[i] += o.ol[i]; a0.or[i] += o.or[i] } }
+        val ol = works[0].ol; val or = works[0].or
         for (i in 0 until step) { val k = 2 * trim + i; val g = 32768f * scale / max(env[k], 1e-6f); a[i] = ol[k] * g; b[i] = or[k] * g }
     }
 }
@@ -184,22 +199,41 @@ object StemPack {
     private const val MAGIC = 0x53544D31
     private const val ORDER = 8
 
-    class Writer(file: File, val rate: Int, val stems: Int) : Closeable {
+    /** [expected]를 알려 주면 다 쓰기 전에도 [Reader]가 쓴 곳까지 읽을 수 있어요 */
+    class Writer(file: File, val rate: Int, val stems: Int, expected: Long = 0L) : Closeable {
         private val f = RandomAccessFile(file, "rw").also { it.setLength(0); it.write(ByteArray(32)) }
         private val at = ArrayList<Long>(); private var total = 0L
-        private val m = FloatArray(BLOCK); private val s = FloatArray(BLOCK)
-        private val bits = BitsOut()
+        val frames = expected
+        val capacity = ((expected + BLOCK - 1) / BLOCK).toInt()
+        internal val starts = LongArray(capacity); internal val sizes = IntArray(capacity)
+        /** 다 적은 조각 수 */
+        @Volatile var done = 0; private set
+        private class Work { val m = FloatArray(BLOCK); val s = FloatArray(BLOCK); val bits = BitsOut() }
+        private val works by lazy { Array(Cores.n) { Work() } }
 
         /** 소리마다 왼쪽·오른쪽. 끝이 모자라면 0으로 채워서 [n]에 진짜 길이를 */
-        fun block(lr: Array<Pair<FloatArray, FloatArray>>, n: Int) {
-            bits.clear()
-            for ((l, r) in lr) {
-                for (i in 0 until BLOCK) { m[i] = if (i < n) (l[i] + r[i]) * 0.5f else 0f; s[i] = if (i < n) (l[i] - r[i]) * 0.5f else 0f }
-                val q = grain(m, s)
-                encode(m, q, bits); encode(s, q, bits)
+        fun block(lr: Array<Pair<FloatArray, FloatArray>>, n: Int) = blocks(listOf(lr), intArrayOf(n))
+
+        /** 여러 조각을 여러 코어로 줄여서 차례대로 적어요 */
+        fun blocks(list: List<Array<Pair<FloatArray, FloatArray>>>, n: IntArray) {
+            val made = arrayOfNulls<ByteArray>(list.size)
+            Cores.each(list.size) { w, first, end -> for (i in first until end) made[i] = squeeze(works[w], list[i], n[i]) }
+            made.forEachIndexed { i, x ->
+                val here = f.filePointer
+                f.write(x!!); at += here; total += n[i]
+                if (at.size <= capacity) { starts[at.size - 1] = here; sizes[at.size - 1] = x.size; done = at.size }
             }
-            at += f.filePointer; total += n
-            f.write(bits.bytes, 0, bits.finish())
+        }
+
+        private fun squeeze(w: Work, lr: Array<Pair<FloatArray, FloatArray>>, n: Int): ByteArray {
+            w.bits.clear()
+            for ((l, r) in lr) {
+                for (i in 0 until BLOCK) { w.m[i] = if (i < n) (l[i] + r[i]) * 0.5f else 0f; w.s[i] = if (i < n) (l[i] - r[i]) * 0.5f else 0f }
+                val q = grain(w.m, w.s)
+                encode(w.m, q, w.bits); encode(w.s, q, w.bits)
+            }
+            val size = w.bits.finish()
+            return w.bits.bytes.copyOf(size)
         }
 
         override fun close() {
@@ -210,7 +244,8 @@ object StemPack {
         }
     }
 
-    class Reader(file: File) : Closeable {
+    /** [growing]을 주면 아직 쓰고 있는 파일을 읽어요 */
+    class Reader(file: File, private val growing: Writer? = null) : Closeable {
         private val f = RandomAccessFile(file, "r")
         val rate: Int; val stems: Int; val blocks: Int; val frames: Long
         private val at: LongArray
@@ -218,17 +253,25 @@ object StemPack {
         private val m = FloatArray(BLOCK); private val s = FloatArray(BLOCK)
 
         init {
-            val h = ByteArray(32); f.readFully(h); val b = ByteBuffer.wrap(h)
-            require(b.int == MAGIC); rate = b.int; stems = b.int; blocks = b.int; frames = b.long; val idx = b.long
-            val x = ByteArray(blocks * 8); f.seek(idx); f.readFully(x)
-            val y = ByteBuffer.wrap(x); at = LongArray(blocks + 1) { if (it < blocks) y.long else idx }
+            if (growing != null) { rate = growing.rate; stems = growing.stems; blocks = growing.capacity; frames = growing.frames; at = LongArray(0) }
+            else {
+                val h = ByteArray(32); f.readFully(h); val b = ByteBuffer.wrap(h)
+                require(b.int == MAGIC); rate = b.int; stems = b.int; blocks = b.int; frames = b.long; val idx = b.long
+                val x = ByteArray(blocks * 8); f.seek(idx); f.readFully(x)
+                val y = ByteBuffer.wrap(x); at = LongArray(blocks + 1) { if (it < blocks) y.long else idx }
+            }
         }
+
+        /** 그 조각이 벌써 만들어졌는지 */
+        fun has(i: Int) = growing == null || i < growing.done
 
         /** out[소리 * 2 + (0 왼쪽, 1 오른쪽)] */
         fun block(i: Int, out: Array<FloatArray>) {
-            if (i !in 0 until blocks) { out.forEach { it.fill(0f) }; return }
-            val n = (at[i + 1] - at[i]).toInt(); if (buf.size < n + 8) buf = ByteArray(n + 8)
-            f.seek(at[i]); f.readFully(buf, 0, n); buf.fill(0, n, n + 8)
+            if (i !in 0 until blocks || !has(i)) { out.forEach { it.fill(0f) }; return }
+            val start = if (growing != null) growing.starts[i] else at[i]
+            val n = if (growing != null) growing.sizes[i] else (at[i + 1] - at[i]).toInt()
+            if (buf.size < n + 8) buf = ByteArray(n + 8)
+            f.seek(start); f.readFully(buf, 0, n); buf.fill(0, n, n + 8)
             val b = BitsIn(buf)
             for (k in 0 until stems) {
                 decode(b, m); decode(b, s)
@@ -317,13 +360,13 @@ object StemPack {
 }
 
 /** 재생 중에 원래 소리를 나눈 소리들로 바꿔 끼우기. 크기와 켜고 끄기는 0.03초에 걸쳐 부드럽게 */
-class StemMixer(private val pack: StemPack.Reader) {
+class StemMixer(private val pack: StemPack.Reader, before: StemMixer? = null) {
     val rate get() = pack.rate
     val stems get() = pack.stems
     private var cached = -1
     private val cur = Array(pack.stems * 2) { FloatArray(StemPack.BLOCK) }
-    private val g = FloatArray(pack.stems) { 1f }
-    private var wet = 0f
+    private val g: FloatArray = FloatArray(pack.stems) { before?.g?.getOrNull(it) ?: 1f }
+    private var wet: Float = before?.wet ?: 0f
     private val k = 1f / (0.03f * pack.rate)
     /** 지금 나눈 소리가 나가고 있는지 */
     val live: Boolean get() = wet > 0f
@@ -338,7 +381,8 @@ class StemMixer(private val pack: StemPack.Reader) {
         for (i in 0 until n) {
             var l = src.short.toFloat(); var r = src.short.toFloat()
             val at = from + i; val b = (at / StemPack.BLOCK).toInt(); val o = (at % StemPack.BLOCK).toInt()
-            val inside = at in 0 until pack.frames
+            val inside = at in 0 until pack.frames && pack.has(b)
+            if (!pack.has(b)) wet = 0f // 아직 안 만든 곳은 원래 소리
             wet = toward(wet, if (inside) to else 0f)
             if (wet > 0f && at >= 0) {
                 if (b != cached) { pack.block(b, cur); cached = b }
@@ -378,36 +422,48 @@ object Separate {
     val DRUMS = Part("drums", 4096, 2048, 128, 1f)
     val BASS = Part("bass", 16384, 2048, 256, 1f)
 
-    /** 모델 하나로 노래 전체에서 소리 하나를 골라 [out]에 (44.1kHz) */
-    fun pick(song: Pcm, part: Part, out: File, net: (FloatArray) -> FloatArray, onStep: (Float) -> Unit): Pcm {
+    /** 모델 하나로 노래 전체에서 소리 하나를 골라 [out]에 (44.1kHz). [onPart]는 한 토막 적을 때마다 */
+    fun pick(song: Pcm, part: Part, out: File, net: (FloatArray) -> FloatArray, onPart: (Pcm) -> Unit = {}, onStep: (Float) -> Unit): Pcm {
         val src = Resampled(song, RATE); val m = Mdx(part.nfft, part.bins, part.times, part.scale, net)
         val a = FloatArray(m.step); val b = FloatArray(m.step)
         out.delete(); val o = Pcm(out, RATE); var at = 0L
         while (at < src.frames) {
             m.run(src, at, a, b)
             o.append(a, b, min(m.step.toLong(), src.frames - at).toInt())
-            at += m.step; onStep((at.toFloat() / src.frames).coerceAtMost(1f))
+            at += m.step; onPart(o); onStep((at.toFloat() / src.frames).coerceAtMost(1f))
         }
         return o
     }
 
-    /** 골라낸 소리들 + 나머지(원래 노래에서 뺀 것)를 한 파일로 */
-    fun pack(song: Pcm, parts: List<Pcm>, out: File, onStep: (Float) -> Unit) {
-        val src = parts.map { Resampled(it, song.rate) }
-        val n = StemPack.BLOCK
-        val x = Array(parts.size + 1) { FloatArray(n) to FloatArray(n) }
-        StemPack.Writer(out, song.rate, parts.size + 1).use { w ->
-            var at = 0L; val rest = x.last()
-            while (at < song.frames) {
-                val c = min(n.toLong(), song.frames - at).toInt()
-                song.read(at, n, rest.first, rest.second)
-                src.forEachIndexed { k, s ->
-                    val (l, r) = x[k]; s.read(at, n, l, r)
-                    for (i in 0 until n) { rest.first[i] -= l[i]; rest.second[i] -= r[i] }
+    /** 골라낸 소리들 + 나머지(원래 노래에서 뺀 것)를 [writer]에. 골라낸 데까지만 먼저 적을 수 있어요 */
+    class Packer(private val song: Pcm, private val parts: List<Pcm>, private val writer: StemPack.Writer) {
+        private val src = parts.map { Resampled(it, song.rate) }
+        private var at = 0L
+
+        /** 그 자리까지 골라냈는지. 샘플레이트를 바꿀 때 뒤의 몇 개가 더 필요해요 */
+        private fun ready() = parts.all { it.frames >= (at + StemPack.BLOCK) * it.rate / song.rate + 64 }
+
+        fun write(all: Boolean, onStep: (Float) -> Unit = {}) {
+            val n = StemPack.BLOCK
+            while (at < song.frames && (all || ready())) {
+                val batch = ArrayList<Array<Pair<FloatArray, FloatArray>>>(); val size = ArrayList<Int>()
+                while (batch.size < 16 && at < song.frames && (all || ready())) {
+                    val x = Array(parts.size + 1) { FloatArray(n) to FloatArray(n) }
+                    val rest = x.last(); val c = min(n.toLong(), song.frames - at).toInt()
+                    song.read(at, n, rest.first, rest.second)
+                    src.forEachIndexed { k, s ->
+                        val (l, r) = x[k]; s.read(at, n, l, r)
+                        for (i in 0 until n) { rest.first[i] -= l[i]; rest.second[i] -= r[i] }
+                    }
+                    batch += x; size += c; at += c
                 }
-                w.block(x, c); at += c
-                if ((at / n) % 64 == 0L) onStep(at.toFloat() / song.frames)
+                writer.blocks(batch, size.toIntArray())
+                onStep(at.toFloat() / song.frames)
             }
         }
+    }
+
+    fun pack(song: Pcm, parts: List<Pcm>, out: File, onStep: (Float) -> Unit) {
+        StemPack.Writer(out, song.rate, parts.size + 1).use { Packer(song, parts, it).write(true, onStep) }
     }
 }

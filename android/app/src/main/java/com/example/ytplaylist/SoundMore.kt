@@ -98,6 +98,7 @@ fun StemSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 mine || waiting -> {
                     Text(if (mine) "${Stems.step} · ${(Stems.progress * 100).toInt()}%${Stems.leftText()}" else "앞 곡이 끝나면 시작해요", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (mine) LinearProgressIndicator(progress = { Stems.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(CircleShape))
+                    if (Stems.early == id) SwitchRow("목소리 끄기", "만든 데까지는 지금 바로 들을 수 있어요", SoundFx.karaoke, SoundFx::updateKaraoke)
                     Text("창을 닫거나 다른 앱을 써도 계속 만들어요. 다 되면 알려드릴게요", style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f))
                     TextButton(onClick = { Stems.cancel(id) }) { Text("그만두기") }
                 }
@@ -127,6 +128,11 @@ fun StemSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     if (Stems.ready.isNotEmpty()) InsetGroup { InsetRow(Icons.Default.LibraryMusic, "나눠 둔 곡 ${Stems.ready.size}개", "모아 듣기 · 지우기 · ${Stems.bytes / 1048576}MB", divider = false) { SoundUi.open = "list" } }
                     Text("AI 모델: Ultimate Vocal Remover · KUIELab MDX-Net", style = MaterialTheme.typography.bodySmall, color = subtle(0.45f))
                 }
+            }
+            if (why == null) SwitchRow("반주 저절로 만들기", "듣는 곡과 다음 곡을 미리 만들어 둬요. 데이터에서는 저장된 곡만", Stems.autoOn) { on ->
+                Stems.updateAuto(on)
+                // 켜면 지금 곡부터. 받을 게 있으면 데이터에서는 한 번 물어봐요
+                if (on && kind == null) vm.splitNow(false)
             }
         }
     }

@@ -42,7 +42,8 @@ paths:
 - **AI 반주**(6.4, 사용자: "1번부터 6번까지 다 구현해봐"): `Separate.kt`(순수 계산: `Fft`·`Mdx`·`StemPack` 저장 형식·`StemMixer`), `SplitNet.kt`(모델 돌리기, arm64만), `Stems.kt`(모델 내려받기와 sha256 확인·순서·`SplitService` 알림·재생에 끼우는 `StemSink`/`SongAudioRenderer`). 모델은 앱에 넣지 않고 처음 쓸 때 받아요. 나눈 곡은 `filesDir/stems/<영상 id>.stm`(4분에 15~40MB)이고, 있으면 노래방 모드가 저절로 이걸 써요(`Stems.live`일 때 `VocalRemover`는 쉼)
   - 모델 주소나 확인용 값(sha256)을 바꾸면 **앱이 쓰는 그 주소에서 받은 파일**로 값을 재고 `YTM_LIVE=1 gradle testDebugUnitTest --tests '*SeparateTest*'`(`modelsDownload`)를 꼭 돌리기 (6.4에서 다른 곳 파일의 값을 적어 모두 실패했어요)
   - 시험: `AI_DIR=모델·mix.wav·inst.wav 폴더 gradle testDebugUnitTest --tests '*SeparateTest*'`. 재생기에 끼우는 시험(`StemPlaybackTest`, Robolectric)은 `test/**` 브랜치에 push하면 `player-test.yml`이 돌려요
-- 반주 만드는 속도를 올리는 작업이 `test/stems` 브랜치에 멈춰 있어요 → `docs/HANDOFF.md`
+- **저절로 만들기**(6.6, 사용자: "반주 자동으로 만들기"): 설정 `stem_auto`. `PlaybackService.makeStems`가 곡이 바뀌고 5초 뒤 지금·다음 곡을 `Stems.auto`에. 조용히 만들고(알림·오류 안내 없음), 데이터에서는 저장된 곡만, 절전·배터리 20% 아래면 쉬고, 저절로 만든 것만 2GB에서 오래된 것부터 지워요. 직접 누른 게 먼저예요
+- **만드는 중에도 듣기**(6.6, 사용자: "아직 느려"): 2개로 나눌 때는 `StemPack.Writer`가 쓰는 족족 `Reader(file, writer)`로 읽어요(`Stems.growing`). 아직 없는 곳은 원래 소리. STFT·리샘플·저장은 `Cores.each`로 여러 코어에
 - WAV처럼 압축 안 된 소리는 되감으면 재생기가 곡 바뀜을 늦게 알려요(Media3 1.4.1). 시험에서만 생기고 유튜브 노래(opus·aac)는 괜찮아요
 
 ## 그 밖

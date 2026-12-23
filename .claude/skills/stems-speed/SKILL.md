@@ -10,8 +10,9 @@ description: AI 반주 속도를 더 올리기(엔진은 6.5.0에서 MNN으로 �
 - 엔진 다시 빌드: `NDK=NDK폴더 tools/native/build.sh`. `test/**`에 push하면 `arm-bench`가 ARM에서 시간과 오차를 재요
 - 모델을 바꾸려면 `ai-models.yml`에서 새 파일 이름으로 올려요(덮어쓰지 않기, **`latest`로 표시하지 않기**). 앱 주소에서 받아 sha256을 재요
 
+6.6.0에서 STFT·저장을 여러 코어로 나누고, 만든 데까지 바로 들리게 했어요(처음부터 순서대로).
+
 남은 것:
 
-1. 앞뒤 계산 겹치기: STFT·되돌리기를 모델 도는 동안 다른 스레드에서
-2. 듣고 있는 자리부터 나눠 바로 들리게(저장 형식 `StemPack`에 조각 번호가 필요)
-3. 안 쓰는 x86 `libtranslate_jni.so`를 빼 APK 줄이기
+1. 듣고 있는 자리부터 나누기(`Pcm`에 자리를 골라 적기가 필요)
+2. 안 쓰는 x86 `libtranslate_jni.so`를 빼 APK 줄이기

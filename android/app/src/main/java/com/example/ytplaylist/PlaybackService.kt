@@ -305,6 +305,15 @@ class PlaybackService : MediaLibraryService() {
         handler.post { toggleFavFromNotification() }
     }
 
+    private val makeStems = object : Runnable {
+        override fun run() {
+            val p = PlayerHolder.player ?: return
+            if (!p.playWhenReady) return
+            val now = listOfNotNull(p.currentMediaItemIndex, p.nextMediaItemIndex.takeIf { it >= 0 }).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it) }
+            Stems.auto(this@PlaybackService, now.map { m -> Track(urlOf(m.mediaId), m.mediaMetadata.title?.toString().orEmpty(), m.mediaMetadata.artist?.toString().orEmpty(), m.mediaMetadata.artworkUri?.toString(), 0L) })
+        }
+    }
+
     override fun onCreate() {
         instance = this
         SongPrefs.init(this)
@@ -415,6 +424,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) { handler.removeCallbacks(makeStems); handler.postDelayed(makeStems, 5_000) }
                 if (playWhenReady) handler.post { hopIfUnsaved() }
             }
 
@@ -450,6 +460,8 @@ class PlaybackService : MediaLibraryService() {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && listenedThisItem < 30_000L) SongPrefs.markSkip(prev)
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) SongPrefs.markDone(prev)
                 }
+                // 반주 저절로 만들기: 바로 넘기는 곡은 빼려고 조금 있다가
+                handler.removeCallbacks(makeStems); handler.postDelayed(makeStems, 5_000)
                 lastLyricIdx = -2
                 lastItemUrl = mediaItem?.mediaId?.let { urlOf(it) } ?: ""
                 listenedThisItem = 0L
@@ -1045,6 +1057,7 @@ class PlaybackService : MediaLibraryService() {
         SleepTimer.cancel()
         prefetchWriter?.cancel()
         prefetchExecutor.shutdownNow()
+        handler.removeCallbacks(makeStems)
         PlayerHolder.player = null
         AudioFx.release()
         SoundFx.release()

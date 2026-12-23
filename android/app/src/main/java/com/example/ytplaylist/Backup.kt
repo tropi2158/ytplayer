@@ -11,7 +11,7 @@ object SettingsBackup {
         "accent", "art_color", "artist_gap", "auto_play_connect", "auto_save_fav", "autoplay_related", "bar_fold", "check_updates", "clean_titles",
         "data_saved_only", "dynamic", "ear", "ear_break", "ear_on", "fade_ms", "font_scale", "fuller", "glass", "glass_clear", "glass_tilt", "haptics",
         "list_spot", "live_glow", "lock_lyrics", "long_resume", "loud_match", "low_quality", "night_vol", "night_vol_from", "night_vol_max", "night_vol_to",
-        "pip_auto", "prefetch", "prefetch_wifi", "release_alert", "resume", "side_open", "skip_offtopic", "skip_silence", "smart_shuffle", "suggest",
+        "pip_auto", "prefetch", "prefetch_wifi", "release_alert", "resume", "side_open", "skip_offtopic", "skip_silence", "smart_shuffle", "suggest", "stem_auto",
         "theme_mode", "weak_hop", "taste", "follows", "saved_items", "smart_rules", "blocked", "blocked_artists"
     )
     private val groups = listOf("fx_", "phone_", "mix_", "songkey_", "sp_start", "sp_cuts", "sp_lyoff")

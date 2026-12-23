@@ -75,7 +75,7 @@ object Stems {
 
     internal val models get() = listOf(VOCALS, DRUMS, BASS)
 
-    data class Want(val track: Track, val full: Boolean) { val id: String get() = videoIdOf(track.url) ?: track.url }
+    data class Want(val track: Track, val full: Boolean, val auto: Boolean = false) { val id: String get() = videoIdOf(track.url) ?: track.url }
 
     /** 영상 id → 나눠 둔 소리 수 (2: 목소리·반주, 4: 목소리·드럼·베이스·나머지) */
     val ready = mutableStateMapOf<String, Int>()
@@ -141,6 +141,7 @@ object Stems {
         if (loaded) return; loaded = true
         val app = ctx.applicationContext
         val p = app.getSharedPreferences("yt", Context.MODE_PRIVATE); prefs = p
+        autoOn = p.getBoolean("stem_auto", false)
         for ((k, v) in p.all) if (k.startsWith("mix_") && v is String) v.split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }?.let { mix[k.removePrefix("mix_")] = it; fast[k.removePrefix("mix_")] = it.toFloatArray() }
         runCatching { Store.parseTracks(org.json.JSONArray(p.getString("stem_info", "[]"))) }.getOrDefault(emptyList()).forEach { t -> videoIdOf(t.url)?.let { info[it] = t } }
         scope.launch {
@@ -153,6 +154,58 @@ object Stems {
     }
 
     fun fileFor(id: String): File? = files[id]
+
+    // ----- 만드는 중에도 듣기 -----
+    internal class Growing(val id: String, val file: File, val writer: StemPack.Writer)
+    @Volatile internal var growing: Growing? = null; private set
+    /** 다 만들기 전에 들을 수 있게 된 곡 */
+    var early by mutableStateOf<String?>(null); private set
+    private fun stopGrowing() { if (growing != null) { growing = null; version++ }; early = null }
+
+    // ----- 저절로 만들기 -----
+    var autoOn by mutableStateOf(false); private set
+    fun updateAuto(on: Boolean) {
+        autoOn = on; prefs?.edit()?.putBoolean("stem_auto", on)?.apply()
+        if (!on) { queue.removeAll { it.auto }; if (working?.auto == true) stop = true } else failed.clear()
+    }
+    private val failed = HashSet<String>()
+    private const val AUTO_MAX = 2L shl 30
+    private const val LONG_SONG = 12 * 60
+    private fun madeAuto() = prefs?.getString("stem_made_auto", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    private fun rememberAuto(id: String, auto: Boolean) {
+        val l = madeAuto() - id
+        prefs?.edit()?.putString("stem_made_auto", (if (auto) l + id else l).joinToString(","))?.apply()
+    }
+
+    /** 지금 곡과 다음 곡의 반주를 미리. 재생 쪽에서 불러요 (화면 스레드) */
+    fun auto(ctx: Context, tracks: List<Track>) {
+        load(ctx); if (!autoOn) return
+        val app = ctx.applicationContext
+        val ids = tracks.mapNotNull { videoIdOf(it.url) }
+        queue.removeAll { it.auto && it.id !in ids }
+        if (working?.let { it.auto && it.id !in ids } == true) stop = true
+        if (blocked(app) != null || lowBattery(app)) return
+        for (t in tracks) {
+            val id = videoIdOf(t.url) ?: continue
+            if (id in ready || File(dir(app), "$id.stm").exists() || id in failed || working?.id == id || queue.any { it.id == id }) continue
+            // 데이터·오프라인에서는 저장된 곡만, 모델이 벌써 있을 때
+            if ((DataGuard.savedOnly || DataGuard.noNet) && !(modelsReady(app, false) && DataGuard.isSaved(app, t.url))) continue
+            add(app, Want(t, false, true))
+        }
+    }
+
+    private fun lowBattery(ctx: Context): Boolean {
+        if (ctx.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return true
+        val b = ctx.getSystemService(android.os.BatteryManager::class.java) ?: return false
+        return !b.isCharging && b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..19
+    }
+
+    /** 저절로 만든 것이 2GB를 넘으면 오래된 것부터 지워요. 직접 만든 건 안 지워요 */
+    private fun trim(keep: String) {
+        val l = madeAuto().filter { files[it] != null }
+        var sum = l.sumOf { sizeOf(it) }
+        for (id in l) { if (sum <= AUTO_MAX) break; if (id == keep) continue; sum -= sizeOf(id); remove(id) }
+    }
     fun modelsReady(ctx: Context, full: Boolean) = (if (full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)).all { File(modelDir(ctx), it.file).exists() }
     fun modelMb(ctx: Context, full: Boolean) = (if (full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)).filter { !File(modelDir(ctx), it.file).exists() }.sumOf { it.mb }
 
@@ -163,7 +216,7 @@ object Stems {
         return if (m.totalMem < 2_800_000_000L) "메모리가 3GB 이상인 기기에서만 나눌 수 있어요" else null
     }
 
-    fun remove(id: String) { files.remove(id)?.delete(); ready.remove(id); resetVolume(id); info.remove(id); saveInfo(); bytes = files.values.sumOf { it.length() }; version++ }
+    fun remove(id: String) { rememberAuto(id, false); files.remove(id)?.delete(); ready.remove(id); resetVolume(id); info.remove(id); saveInfo(); bytes = files.values.sumOf { it.length() }; version++ }
     fun modelBytes(ctx: Context) = modelDir(ctx).listFiles().orEmpty().sumOf { it.length() }
     fun removeModels(ctx: Context) { if (working == null) modelDir(ctx).listFiles()?.forEach { it.delete() } }
     fun removeAll() { files.keys.toList().forEach(::remove) }
@@ -174,15 +227,25 @@ object Stems {
 
     fun request(ctx: Context, t: Track, full: Boolean) {
         val w = Want(t, full)
-        if (working?.id == w.id || queue.any { it.id == w.id }) return
-        error = null; queue += w
-        val app = ctx.applicationContext
+        error = null
+        // 저절로 만들던 것이면 직접 만든 것으로 바꿔요
+        if (working?.id == w.id && working?.full == full) { working = w; return }
+        queue.removeAll { it.id == w.id && it.auto }
+        if (queue.any { it.id == w.id }) return
+        // 직접 누른 게 먼저
+        if (working?.auto == true) stop = true
+        add(ctx.applicationContext, w)
+    }
+
+    private fun add(app: Context, w: Want) {
+        val at = if (w.auto) queue.size else queue.indexOfFirst { it.auto }.let { if (it < 0) queue.size else it }
+        queue.add(at, w)
         if (job?.isActive != true) { job = scope.launch { drain(app) }; SplitService.kick(app) }
     }
 
     fun cancel(id: String) {
         queue.removeAll { it.id == id }
-        if (working?.id == id) { stop = true }
+        if (working?.id == id) { if (working?.auto == true) failed += id; stop = true }
     }
     fun cancelAll() { queue.clear(); stop = true }
     @Volatile private var stop = false
@@ -197,8 +260,17 @@ object Stems {
                 runCatching { if (lock?.isHeld == true) lock.release() }
                 temp(app).listFiles()?.forEach { it.delete() }
                 withContext(Dispatchers.Main) {
-                    r.onSuccess { f -> files[w.id] = f; ready[w.id] = if (w.full) 4 else 2; bytes = files.values.sumOf { it.length() }; version++; know(w.id, w.track); told(app, w, "AI 반주가 준비됐어요", "'${w.track.shownTitle}' 반주가 준비됐어요") }
-                    r.onFailure { e -> if (e !is Stopped) { error = w.id to why(e); told(app, w, "AI 반주를 만들지 못했어요", "'${w.track.shownTitle}' ${why(e)}") } }
+                    val auto = working?.auto ?: w.auto
+                    r.onSuccess { f ->
+                        files[w.id] = f; ready[w.id] = if (w.full) 4 else 2; stopGrowing(); version++; know(w.id, w.track)
+                        rememberAuto(w.id, auto); if (auto) trim(w.id) else told(app, w, "AI 반주가 준비됐어요", "'${w.track.shownTitle}' 반주가 준비됐어요")
+                        bytes = files.values.sumOf { it.length() }
+                    }
+                    r.onFailure { e ->
+                        stopGrowing()
+                        // 저절로 만든 건 조용히 넘어가고 이번에는 다시 하지 않아요
+                        if (e !is Stopped) { if (auto) failed += w.id else { error = w.id to why(e); told(app, w, "AI 반주를 만들지 못했어요", "'${w.track.shownTitle}' ${why(e)}") } }
+                    }
                     working = null
                 }
             }
@@ -251,10 +323,20 @@ object Stems {
         val song = decode(src, File(t, "song.pcm")) { tell(0.1f + 0.04f * it, "노래 여는 중") }
         song.use {
             if (song.frames < song.rate * 5L) throw IllegalStateException("짧은 곡")
+            if (w.auto && song.frames > song.rate.toLong() * LONG_SONG) throw IllegalStateException("긴 곡")
             val cores = Runtime.getRuntime().availableProcessors()
             val choices = listOf(4, 3, 2).filter { it <= cores }.ifEmpty { listOf(cores) }
             val threads = ThreadPick(choices, prefs?.getInt("split_threads", 0) ?: 0)
             val parts = ArrayList<Pcm>()
+            val out = File(t, "out.stm")
+            // 목소리·반주만 나눌 때는 만든 데까지 바로 들려줘요
+            val writer = if (w.full) null else StemPack.Writer(out, song.rate, 2, song.frames)
+            var packer: Separate.Packer? = null
+            fun sofar(p: Pcm) {
+                val to = writer ?: return
+                (packer ?: Separate.Packer(song, listOf(p), to).also { packer = it }).write(false)
+                if (growing == null && to.done > 0) { growing = Growing(w.id, out, to); version++; scope.launch(Dispatchers.Main) { early = w.id } }
+            }
             try {
                 models.forEachIndexed { i, m ->
                     val label = if (i == 0) "목소리 가려내는 중" else if (i == 1) "드럼 가려내는 중" else "베이스 가려내는 중"
@@ -268,17 +350,16 @@ object Stems {
                         if (i == 0) threads.took(System.nanoTime() - from)
                         return y
                     }
-                    try { parts += Separate.pick(song, m.part, File(t, "$i.pcm"), ::run) { p -> tell(0.14f + 0.8f * (i + p) / models.size, label) } }
+                    try { parts += Separate.pick(song, m.part, File(t, "$i.pcm"), ::run, ::sofar) { p -> tell(0.14f + 0.8f * (i + p) / models.size, label) } }
                     finally { net?.close() }
                 }
                 if (threads.best > 0) prefs?.edit()?.putInt("split_threads", threads.best)?.apply()
-                val out = File(t, "out.stm")
-                Separate.pack(song, parts, out) { p -> tell(0.94f + 0.06f * p, "저장하는 중") }
+                if (writer != null) { packer?.write(true); writer.close() } else Separate.pack(song, parts, out) { p -> tell(0.94f + 0.06f * p, "저장하는 중") }
                 val to = File(dir(app), w.id + ".stm")
                 // 틀고 있는 파일을 지우지 않게 새 이름으로 바꿔 끼워요
                 if (!out.renameTo(to)) { out.copyTo(to, true); out.delete() }
                 return to
-            } finally { parts.forEach { runCatching { it.close() } } }
+            } finally { parts.forEach { runCatching { it.close() } }; runCatching { writer?.takeIf { out.exists() }?.close() } }
         }
     }
 
@@ -389,9 +470,15 @@ class StemSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private fun find(): StemMixer? {
         val id = Stems.songOf(offset)
         if (id != openId || seen != Stems.version) {
-            mixer?.close(); mixer = null; openId = id; seen = Stems.version
+            val old = mixer; val same = id == openId
+            openId = id; seen = Stems.version
             val f = id?.let(Stems::fileFor)
-            if (f != null) mixer = runCatching { StemMixer(StemPack.Reader(f)) }.getOrNull()
+            val g = Stems.growing?.takeIf { it.id == id }
+            mixer = runCatching {
+                val pack = if (f != null) StemPack.Reader(f) else g?.let { StemPack.Reader(it.file, it.writer) }
+                pack?.let { StemMixer(it, old.takeIf { same }) }
+            }.getOrNull()
+            old?.close()
         }
         return mixer?.takeIf { it.rate == rate }
     }

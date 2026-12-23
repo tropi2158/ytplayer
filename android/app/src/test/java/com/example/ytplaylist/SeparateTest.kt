@@ -68,6 +68,29 @@ class SeparateTest {
         assertTrue(snr > 34)
     }
 
+    /** 만드는 중에 읽어도, 다 만든 뒤와 똑같아야 해요 */
+    @Test fun readsWhileWriting() {
+        val s = song(48000, 20) { i -> val x = 5000 * sin(2 * PI * 300 * i / 48000.0); x to -x }
+        val v = song(44100, 20) { i -> val x = 3000 * sin(2 * PI * 700 * i / 44100.0); x to x }
+        val part = Pcm(tmp("part").also { it.delete() }, 44100)
+        val f = tmp("live"); val w = StemPack.Writer(f, s.rate, 2, s.frames)
+        val p = Separate.Packer(s, listOf(part), w)
+        val l = FloatArray(44100); val r = FloatArray(44100)
+        for (sec in 0 until 10) { v.read(sec * 44100L, 44100, l, r); part.append(l, r, 44100) }
+        p.write(false)
+        assertTrue(w.done > 0 && w.done < w.capacity)
+        val live = StemPack.Reader(f, w)
+        assertTrue(live.has(0)); assertTrue(!live.has(w.capacity - 1))
+        val early = Array(4) { FloatArray(StemPack.BLOCK) }; live.block(3, early)
+        for (sec in 10 until 20) { v.read(sec * 44100L, 44100, l, r); part.append(l, r, 44100) }
+        p.write(true); assertEquals(w.capacity, w.done); w.close()
+        val done = StemPack.Reader(f); assertEquals(s.frames, done.frames); assertEquals(w.capacity, done.blocks)
+        val whole = tmp("whole"); Separate.pack(s, listOf(v), whole) {}
+        val a = Array(4) { FloatArray(StemPack.BLOCK) }; val b = Array(4) { FloatArray(StemPack.BLOCK) }
+        for (i in 0 until done.blocks) { done.block(i, a); StemPack.Reader(whole).use { it.block(i, b) }; for (k in 0..3) assertTrue("조각 $i", a[k].contentEquals(b[k])) }
+        done.block(3, a); for (k in 0..3) assertTrue(a[k].contentEquals(early[k]))
+    }
+
     @Test fun mixerSwapsSmoothly() {
         val s = song(48000, 6) { i -> val a = 4000 * sin(2 * PI * 300 * i / 48000.0); val b = 4000 * sin(2 * PI * 1100 * i / 48000.0); (a + b) to (a + b) }
         val v = song(44100, 6) { i -> val b = 4000 * sin(2 * PI * 1100 * i / 44100.0); b to b }
