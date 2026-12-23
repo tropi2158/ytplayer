@@ -10,3 +10,7 @@ captures/
 # 서명 키는 저장소에 넣지 않아요 (GitHub Secrets 사용)
 *.keystore
 *.jks
+
+# 내 컴퓨터에만 두는 Claude Code 설정
+.claude/settings.local.json
+CLAUDE.local.md
