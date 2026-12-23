@@ -125,6 +125,9 @@ object SoundFx {
         }
     }
 
+    /** 원래 소리와 비교하는 동안 안드로이드 효과도 쉬기 */
+    fun mute(v: Boolean) { runCatching { rv?.enabled = !v && reverb > 0 }; if (Build.VERSION.SDK_INT >= 28) runCatching { dp?.enabled = !v && evenLoudness } }
+
     @androidx.annotation.RequiresApi(28)
     private fun buildDynamics(session: Int): DynamicsProcessing {
         val cfg = DynamicsProcessing.Config.Builder(
@@ -144,6 +147,9 @@ object SoundFx {
         private var vocal: VocalRemover? = null
         private var spinner: Spin8D? = null
         private var cross: Crossfeed? = null
+        private var tone: ToneChain? = null
+        private var toneAt = -1
+        private var toneOn = false
         private var kOn = false
         private var sOn = false
         private var cOn = false
@@ -157,7 +163,7 @@ object SoundFx {
 
         override fun onFlush() {
             val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100
-            vocal = VocalRemover(rate); spinner = Spin8D(rate); cross = Crossfeed(rate)
+            vocal = VocalRemover(rate); spinner = Spin8D(rate); cross = Crossfeed(rate); tone = ToneChain(rate); toneAt = -1
         }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -166,17 +172,21 @@ object SoundFx {
             val out = replaceOutputBuffer(size)
             val inb = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
             val v = vocal; val sp = spinner; val cf = cross
-            val k = karaoke && v != null
-            val spin = spin8d && sp != null
-            val cr = crossfeed && !spin && cf != null // 8D와 같이 쓰면 효과가 서로 지워져요
-            val mono = monoMix
+            val raw = Tone.raw // 원래 소리와 비교하는 중
+            val k = karaoke && v != null && !raw && !Stems.live // AI로 나눈 곡은 이미 목소리가 빠져 있어요
+            val spin = spin8d && sp != null && !raw
+            val cr = crossfeed && !spin && cf != null && !raw // 8D와 같이 쓰면 효과가 서로 지워져요
+            val mono = monoMix && !raw
+            val tn = tone
+            if (tn != null && toneAt != Tone.version) { toneAt = Tone.version; val p = Tone.plan(); toneOn = p != null; if (p != null) tn.set(p.first, p.second, p.third) }
+            val tc = toneOn && tn != null && !raw
             // 켜는 순간 예전 소리가 섞여 나오지 않게 비우고 시작
             if (k && !kOn) v!!.reset()
             if (k) v!!.strength = karaokeLevel
             if (spin && !sOn) sp!!.reset()
             if (cr && !cOn) cf!!.reset()
             kOn = k; sOn = spin; cOn = cr
-            if (!k && !spin && !cr && !mono) {
+            if (!k && !spin && !cr && !mono && !tc) {
                 out.put(inb)
             } else {
                 val lv = spinLevel
@@ -187,6 +197,7 @@ object SoundFx {
                     if (spin) { sp!!.step(l, r, lv); l = sp.outA; r = sp.outB }
                     if (cr) { cf!!.step(l, r); l = cf.outA; r = cf.outB }
                     if (mono) { val m = (l + r) * 0.5f; l = m; r = m }
+                    if (tc) { tn!!.step(l, r); l = tn.outA; r = tn.outB }
                     out.putShort(l.coerceIn(-32768f, 32767f).toInt().toShort())
                     out.putShort(r.coerceIn(-32768f, 32767f).toInt().toShort())
                 }
@@ -197,6 +208,6 @@ object SoundFx {
             out.flip()
         }
 
-        override fun onReset() { vocal = null; spinner = null; cross = null }
+        override fun onReset() { vocal = null; spinner = null; cross = null; tone = null }
     }
 }

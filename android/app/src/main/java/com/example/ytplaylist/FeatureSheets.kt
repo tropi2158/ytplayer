@@ -40,8 +40,9 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("소리", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                HoldOriginal()
                 if (soundLabel(vm.speed).isNotEmpty()) TextButton(onClick = {
-                    vm.updatePitch(0); vm.updateSpeed(1f); SoundFx.updateReverb(0)
+                    vm.updatePitch(0); vm.updateSpeed(1f); SoundFx.updateReverb(0); Stems.resetVolume()
                     if (SoundFx.karaoke) SoundFx.updateKaraoke(false)
                     if (SoundFx.spin8d) SoundFx.update8d(false)
                 }) { Text("원래대로") }
@@ -50,13 +51,16 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             StepRow("속도", if (vm.speed == 1f) "보통" else speedLabel(vm.speed), at > 0, at < speeds.lastIndex) { d -> vm.updateSpeed(speeds[at + d]) }
             StepRow("키", if (SoundFx.pitchSemis == 0) "원래 키" else "%+d 반음".format(SoundFx.pitchSemis), SoundFx.pitchSemis > -6, SoundFx.pitchSemis < 6) { d -> vm.updatePitch(SoundFx.pitchSemis + d) }
 
+            val split = Stems.ready.containsKey(videoIdOf(vm.playingUrl).orEmpty())
             SwitchRow(
                 "노래방 모드",
-                if (SoundFx.karaoke && SoundFx.karaokeMono) "이 곡은 양쪽 소리가 똑같아서 목소리만 빼기 어려워요. 전체를 조금 줄였어요"
+                if (split) "AI가 나눈 반주로 들려줘요"
+                else if (SoundFx.karaoke && SoundFx.karaokeMono) "이 곡은 양쪽 소리가 똑같아서 목소리만 빼기 어려워요. 전체를 조금 줄였어요"
                 else "목소리는 줄이고 반주만 남겨요",
                 SoundFx.karaoke, SoundFx::updateKaraoke
             )
-            if (SoundFx.karaoke) Segmented(listOf("반주 살리기", "보통", "목소리 싹 빼기"), SoundFx.karaokeLevel, { SoundFx.updateKaraokeLevel(it) })
+            if (SoundFx.karaoke && !split) Segmented(listOf("반주 살리기", "보통", "목소리 싹 빼기"), SoundFx.karaokeLevel, { SoundFx.updateKaraokeLevel(it) })
+            InsetGroup { InsetRow(Icons.Default.AutoAwesome, "AI 반주 · 악기별 볼륨", stemLine(vm), divider = false) { onDismiss(); SoundUi.open = "stems" } }
             SwitchRow("8D 오디오", "소리가 머리 둘레를 빙 돌아요 (양쪽 이어폰)", SoundFx.spin8d, SoundFx::update8d)
             if (SoundFx.spin8d) Segmented(listOf("은은하게", "보통", "강하게"), SoundFx.spinLevel, { SoundFx.updateSpinLevel(it) })
             Text("울림", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
@@ -67,11 +71,14 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
             }
             Text("늘 켜 두기", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             SwitchRow("편안한 이어폰", if (SoundFx.spin8d) "8D를 끄면 쓸 수 있어요" else "좌우를 살짝 섞어서 오래 들어도 덜 피곤해요", SoundFx.crossfeed, SoundFx::updateCrossfeed)
+            SwitchRow("작게 들어도 풍성하게", "음량을 낮추면 약해지는 저음과 고음을 채워요", Tone.fuller, Tone::updateFuller)
             SwitchRow("한쪽 이어폰", "한쪽만 껴도 양쪽 소리가 다 들려요", SoundFx.monoMix, SoundFx::updateMonoMix)
             SwitchRow("곡마다 음량 맞추기", "유난히 큰 곡을 다른 곡과 비슷하게 낮춰요", vm.loudMatch, vm::updateLoudMatch)
             SwitchRow("작은 소리도 잘 들리게", "한 곡 안에서 큰 소리와 작은 소리의 차이를 줄여요", SoundFx.evenLoudness, SoundFx::updateEven)
             InsetGroup(Modifier.padding(top = 6.dp)) {
                 InsetRow(Icons.Default.Mic, "노래방 화면", "화면 가득 큰 가사와 반주", divider = true) { onDismiss(); FeatureNav.open("tool:KARAOKE") }
+                InsetRow(Icons.Default.Headphones, "이어폰 보정", Tone.phone?.let { if (Tone.phoneOn) it.name else "꺼짐 · ${it.name}" } ?: "모델을 고르면 치우친 소리를 바로잡아요", divider = true) { onDismiss(); SoundUi.open = "phone" }
+                InsetRow(Icons.Default.Hearing, "내 귀에 맞추기", if (Tone.ear == null) "'삐' 소리로 잘 안 들리는 음역을 찾아 채워요" else if (Tone.earOn) "맞춘 소리로 듣고 있어요" else "꺼짐", divider = true) { onDismiss(); SoundUi.open = "ear" }
                 InsetRow(Icons.Default.Equalizer, "이퀄라이저", "음역대별로 조절 · 이어폰마다 따로 기억", divider = false) { onDismiss(); onOpenEq() }
             }
         }

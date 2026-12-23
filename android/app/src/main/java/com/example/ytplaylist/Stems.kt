@@ -1,0 +1,390 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.example.ytplaylist
+
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Timeline
+import androidx.media3.datasource.DataSourceInputStream
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.MediaSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
+/** AI로 나눈 노래들: 파일 관리, 나누는 순서, 소리마다의 크기 */
+object Stems {
+    private class Model(val file: String, val url: String, val sha: String, val part: Separate.Part, val mb: Int)
+
+    // 공개 음원 분리 모델: Ultimate Vocal Remover(목소리), KUIELab MDX-Net(드럼·베이스)
+    private const val HOME = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/"
+    private val VOCALS = Model("vocals.onnx", HOME + "UVR_MDXNET_9482.onnx", "9d78f8566fa8198065214ab628be1de966a500c57786695aa4b13e2b27a7727d", Separate.VOCALS, 30)
+    private val DRUMS = Model("drums.onnx", HOME + "kuielab_b_drums.onnx", "a6fecee758059b33ed99f6dabba297439b3e7cacfac4b1097bd324aff8052208", Separate.DRUMS, 22)
+    private val BASS = Model("bass.onnx", HOME + "kuielab_b_bass.onnx", "b4b7080fe501d0bece62076c5d4eda4d6590c5207ed78ec84a57bac0740a061d", Separate.BASS, 30)
+
+    data class Want(val track: Track, val full: Boolean) { val id: String get() = videoIdOf(track.url) ?: track.url }
+
+    /** 영상 id → 나눠 둔 소리 수 (2: 목소리·반주, 4: 목소리·드럼·베이스·나머지) */
+    val ready = mutableStateMapOf<String, Int>()
+    private val files = ConcurrentHashMap<String, File>()
+    val queue = mutableStateListOf<Want>()
+    var working by mutableStateOf<Want?>(null); private set
+    var progress by mutableFloatStateOf(0f); private set
+    var step by mutableStateOf(""); private set
+    var error by mutableStateOf<Pair<String, String>?>(null) // 영상 id, 이유
+    var bytes by mutableStateOf(0L); private set
+    @Volatile var version = 0; private set
+    /** 지금 나눈 소리가 나가는 중 (노래방의 예전 방식과 음량 재기는 쉬어요) */
+    @Volatile var live = false; internal set
+
+    // 소리마다 크기 (0~1.5): 목소리, 드럼, 베이스, 나머지
+    val names = listOf("목소리", "드럼", "베이스", "나머지 악기")
+    val volume = mutableStateListOf(1f, 1f, 1f, 1f)
+    @Volatile private var v4 = floatArrayOf(1f, 1f, 1f, 1f)
+
+    fun updateVolume(i: Int, v: Float) { volume[i] = v; v4 = volume.toFloatArray() }
+    fun resetVolume() { for (i in 0..3) volume[i] = 1f; v4 = floatArrayOf(1f, 1f, 1f, 1f) }
+
+    /** 재생 중에 불러요. null이면 원래 소리 */
+    internal fun gains(stems: Int, out: FloatArray): FloatArray? {
+        if (Tone.raw) return null
+        val v = v4; val voice = if (SoundFx.karaoke) 0f else v[0]
+        out[0] = voice
+        if (stems == 2) out[1] = v[3] else { out[1] = v[1]; out[2] = v[2]; out[3] = v[3] }
+        return out
+    }
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "stems").apply { mkdirs() }
+    private fun modelDir(ctx: Context) = File(ctx.filesDir, "ai").apply { mkdirs() }
+    private fun temp(ctx: Context) = File(ctx.cacheDir, "split").apply { mkdirs() }
+
+    private var loaded = false
+    fun load(ctx: Context) {
+        if (loaded) return; loaded = true
+        val app = ctx.applicationContext
+        scope.launch {
+            temp(app).listFiles()?.forEach { it.delete() }
+            val found = dir(app).listFiles().orEmpty().filter { it.name.endsWith(".stm") }.mapNotNull { f -> runCatching { StemPack.Reader(f).use { f.name.removeSuffix(".stm") to it.stems } }.getOrNull()?.also { files[it.first] = f } }
+            withContext(Dispatchers.Main) { found.forEach { ready[it.first] = it.second }; bytes = files.values.sumOf { it.length() }; version++ }
+        }
+    }
+
+    fun fileFor(id: String): File? = files[id]
+    fun modelsReady(ctx: Context, full: Boolean) = (if (full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)).all { File(modelDir(ctx), it.file).exists() }
+    fun modelMb(ctx: Context, full: Boolean) = (if (full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)).filter { !File(modelDir(ctx), it.file).exists() }.sumOf { it.mb }
+
+    /** 이 기기에서 돌릴 수 있는지. 안 되면 이유 */
+    fun blocked(ctx: Context): String? {
+        if ("arm64-v8a" !in Build.SUPPORTED_ABIS) return "이 기기의 칩에서는 AI로 나눌 수 없어요"
+        val m = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
+        return if (m.totalMem < 2_800_000_000L) "메모리가 3GB 이상인 기기에서만 나눌 수 있어요" else null
+    }
+
+    fun remove(id: String) { files.remove(id)?.delete(); ready.remove(id); bytes = files.values.sumOf { it.length() }; version++ }
+    fun removeAll() { files.keys.toList().forEach(::remove) }
+
+    // ----- 나누기 -----
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+
+    fun request(ctx: Context, t: Track, full: Boolean) {
+        val w = Want(t, full)
+        if (working?.id == w.id || queue.any { it.id == w.id }) return
+        error = null; queue += w
+        val app = ctx.applicationContext
+        if (job?.isActive != true) { job = scope.launch { drain(app) }; SplitService.kick(app) }
+    }
+
+    fun cancel(id: String) {
+        queue.removeAll { it.id == id }
+        if (working?.id == id) { stop = true }
+    }
+    fun cancelAll() { queue.clear(); stop = true }
+    @Volatile private var stop = false
+
+    private suspend fun drain(app: Context) {
+        val lock = app.getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "playlist:split")
+        try {
+            while (true) {
+                val w = withContext(Dispatchers.Main) { queue.firstOrNull()?.also { queue.removeAt(0); working = it; progress = 0f; step = "준비 중"; stop = false } } ?: break
+                runCatching { lock?.acquire(60 * 60_000L) }
+                val r = runCatching { split(app, w) }
+                runCatching { if (lock?.isHeld == true) lock.release() }
+                temp(app).listFiles()?.forEach { it.delete() }
+                withContext(Dispatchers.Main) {
+                    r.onSuccess { f -> files[w.id] = f; ready[w.id] = if (w.full) 4 else 2; bytes = files.values.sumOf { it.length() }; version++; PlaybackEvents.messages.tryEmit("'${w.track.shownTitle}' 반주가 준비됐어요") }
+                    r.onFailure { e -> if (e !is Stopped) { error = w.id to why(e); PlaybackEvents.messages.tryEmit("AI로 나누지 못했어요: ${why(e)}") } }
+                    working = null
+                }
+            }
+        } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { working = null } }
+    }
+
+    private class Stopped : Exception()
+    private fun why(e: Throwable) = when {
+        e is OutOfMemoryError -> "메모리가 모자라요. 다른 앱을 닫고 다시 해 주세요"
+        e is SavedOnlyException || e.cause is SavedOnlyException -> "데이터에서는 저장된 곡만 나눌 수 있어요"
+        e.message?.contains("ENOSPC") == true -> "저장 공간이 모자라요"
+        e is IOException -> e.message?.takeIf { m -> m.any { it in '가'..'힣' } } ?: "인터넷 연결을 확인해 주세요"
+        e is UnsatisfiedLinkError || e is NoClassDefFoundError -> "이 기기에서는 AI를 돌릴 수 없어요"
+        else -> "이 곡은 나눌 수 없어요"
+    }
+
+    private fun tell(p: Float, s: String) { if (stop) throw Stopped(); if (p - progress > 0.004f || s != step) scope.launch(Dispatchers.Main) { progress = p; step = s } }
+
+    private fun split(app: Context, w: Want): File {
+        val models = if (w.full) listOf(VOCALS, DRUMS, BASS) else listOf(VOCALS)
+        val t = temp(app); t.listFiles()?.forEach { it.delete() }
+        if (t.usableSpace < 500_000_000L) throw IOException("저장 공간이 500MB 넘게 남아 있어야 해요")
+        models.forEachIndexed { i, m -> fetch(modelDir(app), m) { tell(0.1f * (i + it) / models.size, "AI 모델 받는 중") } }
+        tell(0.1f, "노래 여는 중")
+        val src = File(t, "src"); copySong(app, w.track.url, src)
+        val song = decode(src, File(t, "song.pcm")) { tell(0.1f + 0.04f * it, "노래 여는 중") }
+        song.use {
+            if (song.frames < song.rate * 5L) throw IllegalStateException("짧은 곡")
+            val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+            val parts = ArrayList<Pcm>()
+            try {
+                models.forEachIndexed { i, m ->
+                    val label = if (i == 0) "목소리 가려내는 중" else if (i == 1) "드럼 가려내는 중" else "베이스 가려내는 중"
+                    OnnxNet(File(modelDir(app), m.file), m.part, threads).use { net ->
+                        parts += Separate.pick(song, m.part, File(t, "$i.pcm"), net::run) { p -> tell(0.14f + 0.8f * (i + p) / models.size, label) }
+                    }
+                }
+                val out = File(t, "out.stm")
+                Separate.pack(song, parts, out) { p -> tell(0.94f + 0.06f * p, "저장하는 중") }
+                val to = File(dir(app), w.id + ".stm")
+                // 틀고 있는 파일을 지우지 않게 새 이름으로 바꿔 끼워요
+                if (!out.renameTo(to)) { out.copyTo(to, true); out.delete() }
+                return to
+            } finally { parts.forEach { runCatching { it.close() } } }
+        }
+    }
+
+    private fun fetch(dir: File, m: Model, on: (Float) -> Unit) {
+        val f = File(dir, m.file); if (f.exists()) return
+        val part = File(dir, m.file + ".part"); val sum = MessageDigest.getInstance("SHA-256")
+        OkHttpClient().newCall(Request.Builder().url(m.url).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("AI 모델을 받지 못했어요 (${r.code})")
+            val body = r.body!!; val all = body.contentLength().coerceAtLeast(1); var got = 0L; val b = ByteArray(1 shl 16)
+            part.outputStream().use { o -> body.byteStream().use { i -> while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); sum.update(b, 0, n); got += n; on(got.toFloat() / all) } } }
+        }
+        if (sum.digest().joinToString("") { "%02x".format(it) } != m.sha) { part.delete(); throw IOException("받은 AI 모델이 온전하지 않아요. 다시 해 주세요") }
+        part.renameTo(f)
+    }
+
+    /** 저장된 곡 → 들으면서 받아 둔 곡 → 인터넷 순서로 */
+    private fun copySong(app: Context, url: String, out: File) {
+        val http = DefaultHttpDataSource.Factory().setUserAgent(NewPipeDownloader.USER_AGENT).setAllowCrossProtocolRedirects(true)
+        val auto = CacheDataSource.Factory().setCache(CacheProvider.get(app)).setUpstreamDataSourceFactory(ResolvingDataSource.Factory(http, YtResolver())).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val all = CacheDataSource.Factory().setCache(CacheProvider.getPinned(app)).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(auto).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        DataSourceInputStream(all.createDataSource(), DataSpec(Uri.parse(url))).use { i ->
+            out.outputStream().use { o -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); if (stop) throw Stopped() } }
+        }
+    }
+
+    private fun decode(src: File, out: File, on: (Float) -> Unit): Pcm {
+        val ex = MediaExtractor(); var codec: MediaCodec? = null; var pcm: Pcm? = null
+        try {
+            ex.setDataSource(src.path)
+            val k = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: throw IllegalStateException("소리가 없어요")
+            ex.selectTrack(k); val fmt = ex.getTrackFormat(k)
+            val dur = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
+            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!); codec = c
+            c.configure(fmt, null, null, 0); c.start()
+            val info = MediaCodec.BufferInfo(); var fed = false; var ch = 2; var float = false; var idle = 0
+            while (true) {
+                if (!fed) {
+                    val i = c.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val n = ex.readSampleData(c.getInputBuffer(i)!!, 0)
+                        if (n < 0) { c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true } else { c.queueInputBuffer(i, 0, n, ex.sampleTime, 0); ex.advance() }
+                    }
+                }
+                val o = c.dequeueOutputBuffer(info, 10_000)
+                if (o < 0) { if (fed && ++idle > 500) break; continue }
+                idle = 0
+                if (info.size > 0) {
+                    val f = c.getOutputFormat(o)
+                    ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT); float = f.containsKey(MediaFormat.KEY_PCM_ENCODING) && f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    val p = pcm ?: Pcm(out.also { it.delete() }, f.getInteger(MediaFormat.KEY_SAMPLE_RATE)).also { n ->
+                        pcm = n
+                        // 앞이 비어 있는 곡은 그만큼 채워서 자리를 맞춰요
+                        val lead = (info.presentationTimeUs.coerceIn(0, 2_000_000) * n.rate / 1_000_000).toInt(); if (lead > 0) n.append(ByteArray(lead * 4), lead * 4)
+                    }
+                    val b = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder()); b.position(info.offset); b.limit(info.offset + info.size)
+                    val n = info.size / ((if (float) 4 else 2) * ch); val x = ByteBuffer.allocate(n * 4).order(ByteOrder.LITTLE_ENDIAN)
+                    fun one(): Short = if (float) (b.float * 32767f).coerceIn(-32768f, 32767f).toInt().toShort() else b.short
+                    repeat(n) { val l = one(); val r = if (ch > 1) one() else l; for (z in 2 until ch) one(); x.putShort(l); x.putShort(r) }
+                    p.append(x.array(), n * 4)
+                    if (dur > 0) on((info.presentationTimeUs.toFloat() / dur).coerceIn(0f, 1f))
+                }
+                c.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+            return pcm ?: throw IllegalStateException("소리가 없어요")
+        } catch (e: Throwable) { runCatching { pcm?.close() }; throw e } finally { runCatching { codec?.release() }; ex.release() }
+    }
+
+    // ----- 재생에 끼우기 -----
+    /** 재생기의 시간 자리 → 어느 곡인지 */
+    private val songAt = ConcurrentHashMap<Long, String>()
+    internal fun note(offset: Long, id: String?) { if (songAt.size > 200) songAt.clear(); if (id == null) songAt.remove(offset) else songAt[offset] = id }
+    internal fun songOf(offset: Long): String? = songAt[offset]
+}
+
+/** 지금 나가는 소리가 어느 곡의 어디인지 적어 두는 오디오 렌더러 */
+class SongAudioRenderer(ctx: Context, adapter: MediaCodecAdapter.Factory, selector: MediaCodecSelector, fallback: Boolean, h: android.os.Handler, l: AudioRendererEventListener, sink: AudioSink) :
+    MediaCodecAudioRenderer(ctx, adapter, selector, fallback, h, l, sink) {
+    override fun onStreamChanged(formats: Array<out Format>, startPositionUs: Long, offsetUs: Long, mediaPeriodId: MediaSource.MediaPeriodId) {
+        val id = runCatching {
+            val t = timeline; val p = t.getPeriodByUid(mediaPeriodId.periodUid, Timeline.Period())
+            videoIdOf(urlOf(t.getWindow(p.windowIndex, Timeline.Window()).mediaItem.mediaId))
+        }.getOrNull()
+        Stems.note(offsetUs, id)
+        super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
+    }
+}
+
+/** 나눠 둔 곡이면, 스피커로 가기 직전에 소리마다 크기를 바꿔 다시 섞어요 */
+class StemSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    private var rate = 0; private var ok = false; private var offset = 0L
+    private var held: ByteBuffer? = null; private var mine = false   // 아직 다 못 넘긴 버퍼
+    private var next = -1L
+    private var mixer: StemMixer? = null; private var openId: String? = null; private var seen = -1
+    private var rep = ByteBuffer.allocateDirect(1 shl 15).order(ByteOrder.LITTLE_ENDIAN)
+    private val g = FloatArray(4)
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        ok = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW && inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT && inputFormat.channelCount == 2
+        rate = inputFormat.sampleRate; next = -1
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+    }
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) { offset = outputStreamOffsetUs; next = -1; super.setOutputStreamOffsetUs(outputStreamOffsetUs) }
+    override fun flush() { held = null; next = -1; super.flush() }
+    override fun reset() { held = null; next = -1; mixer?.close(); mixer = null; openId = null; Stems.live = false; super.reset() }
+
+    private fun find(): StemMixer? {
+        val id = Stems.songOf(offset)
+        if (id != openId || seen != Stems.version) {
+            mixer?.close(); mixer = null; openId = id; seen = Stems.version
+            val f = id?.let(Stems::fileFor)
+            if (f != null) mixer = runCatching { StemMixer(StemPack.Reader(f)) }.getOrNull()
+        }
+        return mixer?.takeIf { it.rate == rate }
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (held !== buffer) {
+            val m = if (ok) find() else null
+            val gain = m?.let { Stems.gains(it.stems, g) }
+            val plain = m == null || (!m.live && (gain == null || (0 until m.stems).all { abs(gain[it] - 1f) < 0.01f }))
+            val n = buffer.remaining() / 4
+            if (m == null || plain) { mine = false; Stems.live = false; next = -1 } else {
+                val at = (presentationTimeUs - offset) * rate / 1_000_000
+                // 파일에 적힌 시간은 1ms 단위라 흔들려요. 크게 어긋날 때만 다시 맞추고, 아니면 세어서 가요
+                if (next < 0 || abs(at - next) > rate / 40) next = at
+                if (rep.capacity() < n * 4) rep = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.LITTLE_ENDIAN)
+                rep.clear()
+                val src = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                mine = runCatching { m.mix(src, rep, next, n, gain) }.isSuccess
+                rep.flip(); next += n; Stems.live = mine && m.live
+            }
+            held = buffer
+        }
+        val done = super.handleBuffer(if (mine) rep else buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (done) { held = null; if (mine) buffer.position(buffer.limit()) }
+        return done
+    }
+}
+
+/** 앱을 닫아도 계속 나누게 해 주는 알림 */
+class SplitService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var on = false
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "stop") Stems.cancelAll()
+        DownloadService.ensureChannel(this)
+        runCatching { ServiceCompat.startForeground(this, ID, build(), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0) }
+        if (!on) {
+            on = true
+            scope.launch {
+                kotlinx.coroutines.delay(1500)
+                while (isActive && (Stems.working != null || Stems.queue.isNotEmpty())) { getSystemService(NotificationManager::class.java)?.notify(ID, build()); kotlinx.coroutines.delay(1000) }
+                ServiceCompat.stopForeground(this@SplitService, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    private fun build(): Notification {
+        val stop = PendingIntent.getService(this, 1, Intent(this, SplitService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val w = Stems.working
+        return NotificationCompat.Builder(this, "offline").setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("AI 반주 만드는 중 · ${(Stems.progress * 100).toInt()}%").setContentText(w?.track?.shownTitle ?: "준비 중")
+            .setProgress(100, (Stems.progress * 100).toInt(), w == null).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            .setContentIntent(open).addAction(0, "멈추기", stop).build()
+    }
+
+    companion object {
+        private const val ID = 4022
+        fun kick(ctx: Context) { runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, SplitService::class.java)) } }
+    }
+}

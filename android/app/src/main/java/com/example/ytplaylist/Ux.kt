@@ -43,6 +43,7 @@ object SettingsUi {
 fun soundLabel(speed: Float): String {
     val on = buildList {
         if (SoundFx.karaoke) add("노래방")
+        if (Stems.volume.any { it != 1f }) add("악기 볼륨")
         if (SoundFx.spin8d) add("8D")
         if (SoundFx.pitchSemis != 0) add("키 %+d".format(SoundFx.pitchSemis))
         if (speed != 1f) add(speedLabel(speed))

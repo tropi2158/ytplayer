@@ -87,7 +87,7 @@ object Loudness {
     val meter = Meter()
     val sink = object : TeeAudioProcessor.AudioBufferSink {
         override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) = meter.format(sampleRateHz, channelCount, encoding)
-        override fun handleBuffer(buffer: ByteBuffer) = meter.feed(buffer)
+        override fun handleBuffer(buffer: ByteBuffer) { if (!Stems.live) meter.feed(buffer) }
     }
 
     /** 곡이 바뀔 때: 방금 곡의 크기를 남기고 새로 재기 시작 */
