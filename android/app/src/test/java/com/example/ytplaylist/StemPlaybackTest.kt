@@ -77,10 +77,10 @@ class StemPlaybackTest {
                 out.add(SongAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, StemSink(fake)))
             }
         }
-        val p = ExoPlayer.Builder(ctx, f).build()
+        val p = ExoPlayer.Builder(ctx, f).setUsePlatformDiagnostics(false).build()
         fun item(id: String, k: Int) = MediaItem.Builder().setMediaId("$k|https://www.youtube.com/watch?v=$id").setUri(Uri.fromFile(file)).build()
         p.setMediaItems(listOf(item("BBBBBBBBBBB", 0), item("AAAAAAAAAAA", 1), item("CCCCCCCCCCC", 2))); p.prepare(); p.play()
-        fun until(what: String, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5); p.playerError?.let { throw it }; if (System.currentTimeMillis() - t > 40_000) throw AssertionError("$what: ${p.playbackState} ${p.currentMediaItemIndex} ${p.currentPosition}") } }
+        fun until(what: String, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10)); Thread.sleep(3); p.playerError?.let { throw it }; if (System.currentTimeMillis() - t > 40_000) throw AssertionError("$what: ${p.playbackState} ${p.currentMediaItemIndex} ${p.currentPosition} 받은 조각 ${got.size}") } }
         until("끝까지") { p.playbackState == Player.STATE_ENDED }
         fun voice(g: Got): Double { var c = 0.0; var s = 0.0; val m = g.x.size / 2; for (i in 0 until m) { c += g.x[i * 2] * cos(2 * PI * 2000 * i / rate); s += g.x[i * 2] * sin(2 * PI * 2000 * i / rate) }; return hypot(c, s) * 2 / m }
         val all = synchronized(got) { got.toList() }.filter { it.x.size > 1000 }
