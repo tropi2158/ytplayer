@@ -47,6 +47,7 @@ fun SoundSheet(vm: MainViewModel, onDismiss: () -> Unit, onOpenEq: () -> Unit) {
                     if (SoundFx.spin8d) SoundFx.update8d(false)
                 }) { Text("원래대로") }
             }
+            effectsOn(vm).let { if (it.isNotEmpty()) Text("켜진 것: $it", style = MaterialTheme.typography.bodyMedium, color = subtle(0.6f)) }
             val at = speeds.indices.minBy { kotlin.math.abs(speeds[it] - vm.speed) }
             StepRow("속도", if (vm.speed == 1f) "보통" else speedLabel(vm.speed), at > 0, at < speeds.lastIndex) { d -> vm.updateSpeed(speeds[at + d]) }
             StepRow("키", if (SoundFx.pitchSemis == 0) "원래 키" else "%+d 반음".format(SoundFx.pitchSemis), SoundFx.pitchSemis > -6, SoundFx.pitchSemis < 6) { d -> vm.updatePitch(SoundFx.pitchSemis + d) }

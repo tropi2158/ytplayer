@@ -174,8 +174,8 @@ object Tone {
         return raw.indices.map { i -> (raw[i] * 0.6f + (raw[max(0, i - 1)] + raw[min(raw.size - 1, i + 1)]) * 0.2f).coerceIn(-3f, 9f) }
     }
 
-    /** 작은 음량에서 채울 양 (저음 dB, 고음 dB) */
-    fun fill(quietDb: Int): Pair<Float, Float> { val x = (quietDb - 10).coerceIn(0, 34).toFloat(); return x * 0.26f to x * 0.10f }
+    /** 작은 음량에서 채울 양 (저음 dB, 고음 dB). 저음만 많이 채우면 먹먹해져서 비슷하게 채워요 */
+    fun fill(quietDb: Int): Pair<Float, Float> { val x = (quietDb - 10).coerceIn(0, 34).toFloat(); return x * 0.15f to x * 0.12f }
 
     /** 지금 켜진 것들을 필터로. 켜진 게 없으면 null */
     fun plan(): Triple<List<Band>, List<Band>, Float>? {
@@ -185,7 +185,7 @@ object Tone {
             EAR_HZ.forEachIndexed { i, hz -> l += Band('p', hz.toFloat(), a[i], 1.1f); r += Band('p', hz.toFloat(), b[i], 1.1f) }
             pre -= max(a.max(), b.max()).coerceAtLeast(0f) * 0.6f
         }
-        if (fuller) { val (lo, hi) = fill(quiet); if (lo > 0.4f) { for (x in listOf(l, r)) { x += Band('l', 110f, lo, 0.7f); x += Band('h', 9000f, hi, 0.7f) }; pre -= lo * 0.4f } }
+        if (fuller) { val (lo, hi) = fill(quiet); if (lo > 0.4f) { for (x in listOf(l, r)) { x += Band('l', 110f, lo, 0.7f); x += Band('h', 6000f, hi, 0.7f) }; pre -= lo * 0.25f } }
         if (l.isEmpty() && r.isEmpty()) { rawGain = 1f; return null }
         rawGain = 10f.pow((pre + (loudness(l) + loudness(r)) / 2) / 20f).coerceIn(0.1f, 1f)
         return Triple(l, r, pre)

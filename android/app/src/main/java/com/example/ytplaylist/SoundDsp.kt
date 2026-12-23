@@ -11,8 +11,8 @@ import kotlin.math.sqrt
  * 목소리 빼기 (노래방).
  * 왼쪽-오른쪽을 단순히 빼면 이어폰에서 목소리 울림이 그대로 남아요. 그래서 소리를 주파수로 나눠
  * '양쪽에 똑같이 들어 있는 성분(가운데 목소리)'만 골라 빼고, 저음과 양옆 악기는 스테레오 그대로 둬요.
- * 가운데를 통째로 빼면 스네어·하이햇까지 사라져 먹먹해져요. 그래서 짧게 치는 소리(타악기)는 남기고([hit]),
- * 많이 비어 버린 음역은 남은 반주를 조금 키워 균형을 맞춰요([lift]).
+ * 짧게 치는 소리(드럼)는 남기고([hit]), 어느 음역도 다른 음역보다 더 줄지 않게 맞춰요([balance]).
+ * 값은 진짜 노래에 AI로 나눈 반주를 정답으로 두고 골랐어요. 만들어 낸 시험 소리로만 고르면 실제 노래에서 먹먹해져요.
  * 결과는 [SIZE] 샘플만큼(약 46ms) 늦게 나와요. 안드로이드에 기대지 않는 순수 계산이라 단위 테스트로 확인해요.
  */
 class VocalRemover(private val rate: Int) {
@@ -29,15 +29,15 @@ class VocalRemover(private val rate: Int) {
 
     /** 빼는 세기: 0 자연스럽게(반주 위주), 1 보통, 2 깨끗하게(목소리를 가장 많이) */
     var strength = 1
-    private val drumKeep = floatArrayOf(0.95f, 0.9f, 0.6f)
-    private val press = floatArrayOf(0.8f, 0.94f, 0.985f)
-    private val airKeep = floatArrayOf(0.6f, 0.12f, 0f)
+    internal var drumKeep = floatArrayOf(0.8f, 0.55f, 0.2f)
+    internal var depth = floatArrayOf(0.85f, 1f, 1f)
+    /** 얼마나 가운데에 있어야 목소리로 볼지: 여기부터 빼기 시작해서 [nearTo]면 끝까지 빼요 */
+    internal var nearFrom = floatArrayOf(0.7f, 0.6f, 0.5f)
+    internal var nearTo = floatArrayOf(1f, 0.95f, 0.85f)
+    internal var bass = 0.35f
 
-    /** 목소리는 110Hz 위에서만 빼요. [air]는 10kHz 위의 숨소리 자리 */
+    /** 목소리는 110Hz 위에서만 빼요 */
     private val low = FloatArray(SIZE / 2 + 1) { ((it.toFloat() * rate / SIZE - 110f) / 90f).coerceIn(0f, 1f) }
-    private val air = FloatArray(SIZE / 2 + 1) { ((it.toFloat() * rate / SIZE - 9000f) / 4000f).coerceIn(0f, 1f) }
-    /** 높은 음일수록 울림 때문에 가운데에서 살짝 벗어나 있어서 더 넓게 잡아요 */
-    private val nearFrom = FloatArray(SIZE / 2 + 1) { 0.55f - 0.25f * ((it.toFloat() * rate / SIZE - 1500f) / 2500f).coerceIn(0f, 1f) }
 
     // ----- '탁' 하고 시작했는지: 북은 1~2ms 만에 커지고, ㅅ·ㅊ 발음은 천천히 커져요 -----
     private val kHigh = (1.0 - Math.exp(-2.0 * PI * 2500.0 / rate)).toFloat()
@@ -64,10 +64,30 @@ class VocalRemover(private val rate: Int) {
     private val hitLo = (1500f * SIZE / rate).toInt(); private val hitHi = min(half, (9000f * SIZE / rate).toInt())
     private val sortT = FloatArray(PAST); private val sortF = FloatArray(WIDE)
 
-    // ----- 음역 균형: 뺀 만큼의 일부를 남은 반주로 채우기 -----
+    // ----- 얼마나 가운데에 있는 소리인지: 앞 두 조각, 옆 칸과 함께 봐야 물소리 같은 잡음이 안 생겨요 -----
+    private val both = Array(3) { FloatArray(half) }; private val same = Array(3) { FloatArray(half) }
+    private var ring = 0
+    private val center = FloatArray(half)
+
+    private fun findCenter(lv: Int) {
+        val e = both[ring]; val c = same[ring]; ring = (ring + 1) % 3
+        for (k in 0 until half) {
+            val j = (SIZE - k) and (SIZE - 1)
+            val lr = (re[k] + re[j]) * 0.5f; val li = (im[k] - im[j]) * 0.5f
+            val rr = (im[k] + im[j]) * 0.5f; val ri = (re[j] - re[k]) * 0.5f
+            e[k] = lr * lr + li * li + rr * rr + ri * ri; c[k] = 2f * (lr * rr + li * ri)
+        }
+        val from = nearFrom[lv]; val span = nearTo[lv] - from
+        for (k in 0 until half) {
+            var a = 1e-6f; var b = 0f
+            for (i in max(0, k - 1)..min(half - 1, k + 1)) { a += both[0][i] + both[1][i] + both[2][i]; b += same[0][i] + same[1][i] + same[2][i] }
+            center[k] = ((b / a - from) / span).coerceIn(0f, 1f)
+        }
+    }
+
+    // ----- 음역 균형: 어느 음역이 더 많이 빠졌으면 그만큼 채우고, 덜 빠졌으면 줄이기 -----
     private val before = FloatArray(BANDS); private val after = FloatArray(BANDS)
-    private val done = FloatArray(BANDS)
-    private var lowGain = 1f
+    private var lowGain = 1f; private var loud = 1f
     private val gain = FloatArray(BANDS) { 1f }
     private val lift = FloatArray(half) { 1f }
     /** 200Hz부터 한 옥타브씩 */
@@ -78,7 +98,7 @@ class VocalRemover(private val rate: Int) {
 
     fun reset() {
         inL.fill(0f); inR.fill(0f); outL.fill(0f); outR.fill(0f); fill = 0; sideRatio = 0.1f
-        past.forEach { it.fill(0f) }; hit.fill(0f); before.fill(0f); after.fill(0f); done.fill(0f); lowGain = 1f; gain.fill(1f); lift.fill(1f)
+        past.forEach { it.fill(0f) }; hit.fill(0f); before.fill(0f); after.fill(0f); lowGain = 1f; loud = 1f; both.forEach { it.fill(0f) }; same.forEach { it.fill(0f) }; gain.fill(1f); lift.fill(1f)
         hpA = 0f; hpB = 0f; blockE = 0f; blockN = 0; calm = 0f; sinceTap = 1 shl 20
     }
 
@@ -166,14 +186,16 @@ class VocalRemover(private val rate: Int) {
     }
 
     private fun balance() {
-        for (b in 0 until BANDS) gain[b] = if (after[b] > 1f) Math.pow((before[b] / after[b]).toDouble(), 0.45).toFloat().coerceIn(1f, 2.6f) else 1f
-        // 그래도 모자란 만큼은 저음을 같이 낮춰요. 저음만 원래 크기로 남으면 먹먹하게 들려요
-        var left = 0f
-        for (b in 2..5) left += if (before[b] > 1f) (done[b] / before[b]).coerceAtMost(1f) else 1f
-        lowGain += (sqrt(left / 4f).coerceIn(0.84f, 1f) - lowGain) * 0.05f
+        // 200Hz~6kHz가 평균 얼마나 남았는지를 기준으로
+        var ln = 0f; var n = 0
+        for (b in 1..5) if (before[b] > 1f) { ln += kotlin.math.ln((after[b] / before[b]).coerceIn(1e-4f, 1f)); n++ }
+        val rest = if (n > 0) kotlin.math.exp(ln / n) else 1f
+        for (b in 0 until BANDS) gain[b] = if (before[b] > 1f) sqrt(rest / (after[b] / before[b]).coerceIn(1e-4f, 1f)).coerceIn(0.5f, 2f) else 1f
+        // 목소리 자리가 비면 저음만 도드라져서 먹먹하게 들려요. 비트가 약해지지 않을 만큼만 같이 낮추고, 전체를 그만큼 키워요
+        lowGain = Math.pow(rest.toDouble(), 0.5 * bass).toFloat().coerceIn(0.75f, 1f); loud = 1f / lowGain
         for (k in 0 until half) {
             val o = octave[k]
-            lift[k] = if (o <= 0f) 1f + (gain[0] - 1f) * (o + 1f) else { val i = min(o.toInt(), BANDS - 2); gain[i] + (gain[i + 1] - gain[i]) * (o - i) }
+            lift[k] = loud * if (o <= 0f) lowGain + (gain[0] - lowGain) * (o + 1f) else { val i = min(o.toInt(), BANDS - 2); gain[i] + (gain[i + 1] - gain[i]) * (o - i) }
         }
     }
 
@@ -182,44 +204,28 @@ class VocalRemover(private val rate: Int) {
         fft(re, im, false)
         // 왼쪽을 실수, 오른쪽을 허수에 넣어 한 번에 변환했어요 → 둘로 나눠 처리하고 다시 합쳐요
         findHits()
-        // 양쪽 차이가 거의 없는 곡은 가운데를 다 빼면 남는 게 없어서 조금 남겨요
         val lv = strength.coerceIn(0, 2)
-        val loud = 1f / sqrt(lowGain) // 저음을 낮춘 만큼 전체를 조금 키워요
-        val keep = if (monoSource || lv > 0) 0f else 0.06f * (1f - (sideRatio / 0.02f).coerceIn(0f, 1f))
-        for (b in 0 until BANDS) { before[b] *= 0.99f; after[b] *= 0.99f; done[b] *= 0.99f }
+        findCenter(lv)
+        // 양쪽 차이가 거의 없는 곡은 가운데를 다 빼면 남는 게 없어서 조금 남겨요
+        val keep = 0.35f * (1f - (sideRatio / 0.02f).coerceIn(0f, 1f))
+        for (b in 0 until BANDS) { before[b] *= 0.988f; after[b] *= 0.988f }
         var sumE = 1e-9f; var difE = 0f
+        val mono = monoSource
         for (k in 0..SIZE / 2) {
             val j = (SIZE - k) and (SIZE - 1)
             val lr = (re[k] + re[j]) * 0.5f; val li = (im[k] - im[j]) * 0.5f
             val rr = (im[k] + im[j]) * 0.5f; val ri = (re[j] - re[k]) * 0.5f
             val sr = lr + rr; val si = li + ri
             val dr = lr - rr; val di = li - ri
-            val s2 = sr * sr + si * si; val d2 = dr * dr + di * di
-            sumE += s2; difE += d2
-            // 가운데 성분: (L-aS)와 (R-aS)가 서로 겹치지 않게 되는 a
-            val a = if (s2 > 1e-9f) max(0f, 0.5f * (1f - sqrt(d2 / s2))) else 0f
-            val drum = hit[k]
-            val b = low[k] * (1f - airKeep[lv] * air[k]) * (1f - drumKeep[lv] * drum) * (1f - keep)
-            var up = lift[k]
-            var nlr: Float; var nli: Float; var nrr: Float; var nri: Float
-            if (monoSource) {
-                // 모노 곡: 이어지는 소리만 조금 줄이는 게 최선
-                val g = 1f - 0.75f * b
-                nlr = lr * g; nli = li * g; nrr = rr * g; nri = ri * g
-            } else {
-                // 거의 가운데인 성분은 남은 것까지 더 눌러서 목소리 울림도 줄여요
-                val near = ((a * 2f - nearFrom[k]) / 0.35f).coerceIn(0f, 1f)
-                val g = 1f - press[lv] * near * b
-                up = 1f + (up - 1f) * (1f - near) // 목소리 자리에 남은 건 키우지 않아요
-                nlr = (lr - a * sr * b) * g; nli = (li - a * si * b) * g
-                nrr = (rr - a * sr * b) * g; nri = (ri - a * si * b) * g
-            }
+            sumE += sr * sr + si * si; difE += dr * dr + di * di
+            val drum = 1f - drumKeep[lv] * hit[k]
+            // 가운데 성분(두 귀의 평균)만 빼고 양옆 차이는 건드리지 않아요. 모노 곡은 이어지는 소리만 조금
+            val cut = 0.5f * low[k] * drum * if (mono) 0.7f else depth[lv] * center[k] * (1f - keep)
+            var nlr = lr - cut * sr; var nli = li - cut * si; var nrr = rr - cut * sr; var nri = ri - cut * si
             val o = octave[k]
-            if (o >= 0f) { val i = min((o + 0.5f).toInt(), BANDS - 1); before[i] += lr * lr + li * li + rr * rr + ri * ri; after[i] += nlr * nlr + nli * nli + nrr * nrr + nri * nri }
+            if (o >= -0.5f) { val i = min((o + 0.5f).toInt(), BANDS - 1); before[i] += lr * lr + li * li + rr * rr + ri * ri; after[i] += nlr * nlr + nli * nli + nrr * nrr + nri * nri }
+            val up = lift[k]
             nlr *= up; nli *= up; nrr *= up; nri *= up
-            if (o >= 0f) done[min((o + 0.5f).toInt(), BANDS - 1)] += nlr * nlr + nli * nli + nrr * nrr + nri * nri
-            val tone = loud * (1f + (lowGain - 1f) * (0.5f - o).coerceIn(0f, 1f))
-            nlr *= tone; nli *= tone; nrr *= tone; nri *= tone
             re[k] = nlr - nri; im[k] = nli + nrr
             if (j != k) { re[j] = nlr + nri; im[j] = nrr - nli }
         }
@@ -336,7 +342,8 @@ class Crossfeed(rate: Int) {
         val i = (w - min(d, 63)) and 63
         fl += (bl[i] - fl) * k; fr += (br[i] - fr) * k
         w = (w + 1) and 63
-        outA = l * 0.80f + fr * 0.34f
-        outB = r * 0.80f + fl * 0.34f
+        // 건너편 저음을 섞은 만큼 내 쪽 저음을 덜어요. 그래야 가운데 소리의 고음이 줄어 보이지 않아요
+        outA = l + (fr - fl) * 0.3f
+        outB = r + (fl - fr) * 0.3f
     }
 }

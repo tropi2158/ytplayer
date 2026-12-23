@@ -39,6 +39,21 @@ object SettingsUi {
     var open by mutableStateOf<String?>(null)
 }
 
+/** 지금 소리를 바꾸고 있는 것 모두 (늘 켜 두는 것까지). 소리가 이상할 때 뭐가 켜져 있는지 바로 보이게 */
+fun effectsOn(vm: MainViewModel): String = buildList {
+    if (SoundFx.karaoke) add("노래방")
+    if (Stems.mix.containsKey(videoIdOf(vm.playingUrl).orEmpty())) add("악기 볼륨")
+    if (SoundFx.spin8d) add("8D")
+    if (SoundFx.reverb != 0) add("울림")
+    if (SoundFx.crossfeed && !SoundFx.spin8d) add("편안한 이어폰")
+    if (Tone.fuller) add("작게 들어도 풍성하게")
+    if (SoundFx.monoMix) add("한쪽 이어폰")
+    if (SoundFx.evenLoudness) add("작은 소리도 잘 들리게")
+    if (Tone.isPhone && Tone.phoneOn && Tone.phone != null) add("이어폰 보정")
+    if (Tone.isPhone && Tone.earOn && Tone.ear != null) add("내 귀에 맞추기")
+    if (AudioFx.fxOn) add("이퀄라이저")
+}.joinToString(" · ")
+
 /** 켜 둔 소리 효과를 짧게 (없으면 빈 글자). 늘 켜 두는 편의 설정은 빼요 */
 fun soundLabel(speed: Float, url: String): String {
     val on = buildList {

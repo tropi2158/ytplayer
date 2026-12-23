@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 57 / "6.4.2"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 58 / "6.4.3"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -48,6 +48,7 @@
   - 6.3.4(사용자: "고음이 덜빠져", "일본어 카 발음이 잘 안걸러져"): ㅅ은 천천히 커지는지(`listen`), 카·타는 2~5kHz에만 몰렸는지(`findHits`의 `snare`/`hat`)로 드럼과 구별. 세기 세 단계 `SoundFx.karaokeLevel`(반주 살리기·보통·목소리 싹 빼기)
   - 6.3.5(사용자: "다 먹먹해졌어"): 먹먹함은 드럼 크기가 아니라 **고음-저음 균형**으로 재요(`karaokeStaysBright`). `lift`로 옆 악기를 키우고, 모자라면 `lowGain`으로 저음을 같이 낮춰요. 이 방식(가운데 빼기)은 목소리 제거와 음질이 서로 당기는 한계가 있어요 → 더 좋게 하려면 AI 음원 분리
   - 6.3.6(사용자: "랩 음악에서 비트가 흐려져"): 120Hz 아래가 같이 커지면 킥으로 보고 남기기(`kick`), 스네어는 새로 커진 소리만 보고 판단, 저음은 1.5dB 넘게 낮추지 않기
+  - 6.4.3(사용자: "너무 먹먹한데"): **새로 설계했어요.** 위의 `lift`·`lowGain`·대역 규칙은 만들어 낸 소리에만 맞아서, 진짜 노래에서는 고음 반주가 8~10dB 줄고 중음은 5dB 커졌어요. 지금은 가운데 성분만 빼고(`findCenter`) 모든 음역이 똑같이 줄게 맞춰요(`balance`). **값을 바꿀 때는 꼭 진짜 노래로 재기**: `tools/karaoke/README.md`. '편안한 이어폰'과 '작게 들어도 풍성하게'도 고음을 깎지 않게 바꿨어요
 - **AI 반주**(6.4, 사용자: "1번부터 6번까지 다 구현해봐"): `Separate.kt`(순수 계산: `Fft`·`Mdx`·`StemPack` 저장 형식·`StemMixer`), `OnnxNet.kt`(모델 돌리기, arm64만), `Stems.kt`(모델 내려받기와 sha256 확인·순서·`SplitService` 알림·재생에 끼우는 `StemSink`/`SongAudioRenderer`). 모델은 앱에 넣지 않고 처음 쓸 때 받아요. 나눈 곡은 `filesDir/stems/<영상 id>.stm`(4분에 15~40MB)이고, 있으면 노래방 모드가 저절로 이걸 써요(`Stems.live`일 때 `VocalRemover`는 쉼)
   - 모델 주소나 확인용 값(sha256)을 바꾸면 **앱이 쓰는 그 주소에서 받은 파일**로 값을 재고 `YTM_LIVE=1 gradle testDebugUnitTest --tests '*SeparateTest*'`(`modelsDownload`)를 꼭 돌리기 (6.4에서 다른 곳 파일의 값을 적어 모두 실패했어요)
   - 시험: `AI_DIR=모델·mix.wav·inst.wav 폴더 gradle testDebugUnitTest --tests '*SeparateTest*'`. 재생기에 끼우는 시험(`StemPlaybackTest`, Robolectric)은 `test/**` 브랜치에 push하면 `player-test.yml`이 돌려요

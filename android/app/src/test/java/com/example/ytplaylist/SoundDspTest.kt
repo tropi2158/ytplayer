@@ -31,7 +31,7 @@ class SoundDspTest {
             a[i] = v.outA; b[i] = v.outB
         }
         println("목소리 L ${level(a, 1000.0)} R ${level(b, 1000.0)} / 베이스 ${level(a, 60.0)} / 왼쪽 악기 ${level(a, 2500.0)} (오른쪽으로 샘 ${level(b, 2500.0)}) / 오른쪽 악기 ${level(b, 3700.0)}")
-        assertTrue(level(a, 1000.0) < -25 && level(b, 1000.0) < -25)
+        println("가운데 목소리 ${level(a, 1000.0)} dB"); assertTrue(level(a, 1000.0) < -18 && level(b, 1000.0) < -18)
         assertEquals(0.0, level(a, 60.0), 4.5) // 균형을 맞추느라 저음을 조금 낮출 수 있어요
         assertEquals(0.0, level(a, 2500.0), 4.5)
         assertEquals(0.0, level(b, 3700.0), 4.5)
@@ -48,7 +48,7 @@ class SoundDspTest {
         for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * drum[i].toDouble(); q += drum[i].toDouble() * drum[i] }
         val db = 20 * log10(c / q)
         println("가운데 드럼 $db dB, 목소리 ${level(out, 700.0)} dB")
-        assertTrue(db > -5.5) // 먹먹하던 6.3.2는 -7~-10
+        assertTrue(db > -7)
         assertTrue(level(out, 700.0) < -15)
     }
 
@@ -70,30 +70,58 @@ class SoundDspTest {
             for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * x[i].toDouble(); q += x[i].toDouble() * x[i] }
             val db = 20 * log10(Math.abs(c / q) + 1e-9)
             println("발음 $name $db dB")
-            assertTrue(db < -12)
+            assertTrue(db < -9)
         }
     }
 
-    /** 목소리를 뺀 뒤에도 고음과 저음의 균형이 원곡과 비슷해야 해요. 고음만 줄면 먹먹해져요 (6.3.4는 -4dB대) */
+    /** 목소리를 뺀 뒤에도 고음과 중음이 똑같이 줄어야 해요. 고음만 줄면 먹먹해져요 */
     @Test fun karaokeStaysBright() {
-        val rnd = java.util.Random(7); val v = VocalRemover(rate)
-        fun k(hz: Double) = 1 - Math.exp(-2 * PI * hz / rate)
-        val a = FloatArray(n); val x = FloatArray(n); var ph = 0.0
-        for (i in 0 until n) {
-            ph += 2 * PI * 300 * (1 + 0.015 * sin(2 * PI * 5.5 * i / rate)) / rate
-            var voice = 0.0; for (h in 1..36) voice += sin(ph * h) / h * 2500
-            val c = (voice + 5000 * sin(2 * PI * 65 * i / rate)).toFloat()
-            val l = c + (rnd.nextGaussian() * 700).toFloat(); val r = c + (rnd.nextGaussian() * 700).toFloat()
-            x[i] = l; v.step(l, r); a[i] = v.outA
+        for (lv in 0..2) {
+            val rnd = java.util.Random(7); val v = VocalRemover(rate).apply { strength = lv }
+            fun k(hz: Double) = 1 - Math.exp(-2 * PI * hz / rate)
+            val a = FloatArray(n); val x = FloatArray(n); var ph = 0.0
+            for (i in 0 until n) {
+                ph += 2 * PI * 300 * (1 + 0.015 * sin(2 * PI * 5.5 * i / rate)) / rate
+                var voice = 0.0; for (h in 1..36) voice += sin(ph * h) / h * 2500
+                val c = (voice + 5000 * sin(2 * PI * 65 * i / rate)).toFloat()
+                val l = c + (rnd.nextGaussian() * 700).toFloat(); val r = c + (rnd.nextGaussian() * 700).toFloat()
+                x[i] = l; v.step(l, r); a[i] = v.outA
+            }
+            /** 3kHz 위와 300~2000Hz의 크기 차이 */
+            fun tilt(s: FloatArray): Double {
+                var y = 0.0; var z = 0.0; var w = 0.0; var mid = 0.0; var hi = 0.0
+                for (i in 0 until n) { y += (s[i] - y) * k(300.0); z += (s[i] - y - z) * k(2000.0); w += (s[i] - w) * k(3000.0); if (i > n / 2) { mid += z * z; hi += (s[i] - w) * (s[i] - w) } }
+                return 10 * log10(hi / mid)
+            }
+            val d = tilt(a) - tilt(x)
+            println("고음-중음 변화 (세기 $lv) $d dB")
+            assertTrue(Math.abs(d) < 3)
         }
-        fun tilt(s: FloatArray): Double {
-            var y = 0.0; var lo = 0.0; var hi = 0.0; var z = 0.0; val kl = k(150.0); val kh = k(3000.0)
-            for (i in 0 until n) { y += (s[i] - y) * kl; z += (s[i] - z) * kh; if (i > n / 2) { lo += y * y; hi += (s[i] - z) * (s[i] - z) } }
-            return 10 * log10(hi / lo)
+    }
+
+    /** 편안한 이어폰: 가운데 소리의 높낮이 균형은 그대로, 양옆 저음만 가까워져요 */
+    @Test fun crossfeedKeepsBalance() {
+        fun g(hz: Double, side: Boolean): Double {
+            val c = Crossfeed(rate); val a = FloatArray(n)
+            for (i in 0 until n) { val x = tone(hz, i); c.step(x, if (side) -x else x); a[i] = c.outA }
+            return level(a, hz)
         }
-        val d = tilt(a) - tilt(x)
-        println("고음 균형 변화 $d dB")
-        assertTrue(d > -2.5)
+        println("편안한 이어폰 가운데 ${listOf(80.0, 500.0, 2000.0, 9000.0).map { g(it, false) }}")
+        for (hz in listOf(80.0, 300.0, 1000.0, 3000.0, 9000.0)) assertEquals(0.0, g(hz, false), 0.3)
+        assertTrue(g(80.0, true) < -5); assertEquals(0.0, g(9000.0, true), 0.5)
+    }
+
+    /** 진짜 노래로 재기: REAL_DIR 안의 *.mix(44.1kHz 스테레오 16비트)를 세기마다 처리해 *.lv0~2.out으로. 점수는 tools/karaoke/score.py */
+    @Test fun karaokeOnRealSongs() {
+        val dir = System.getenv("REAL_DIR")?.let { java.io.File(it) }; org.junit.Assume.assumeTrue(dir != null)
+        for (f in dir!!.listFiles()!!.filter { it.name.endsWith(".mix") }) {
+            val sb = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); val m = sb.remaining() / 2
+            for (lv in 0..2) {
+                val v = VocalRemover(44100).apply { strength = lv }; val r = java.nio.ByteBuffer.allocate(m * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until m) { v.step(sb.get(i * 2).toFloat(), sb.get(i * 2 + 1).toFloat()); r.putShort(v.outA.coerceIn(-32768f, 32767f).toInt().toShort()); r.putShort(v.outB.coerceIn(-32768f, 32767f).toInt().toShort()) }
+                java.io.File(dir, f.name.removeSuffix(".mix") + ".lv$lv.out").writeBytes(r.array())
+            }
+        }
     }
 
     /** 랩 비트: 킥과 808은 그대로 있어야 해요 */

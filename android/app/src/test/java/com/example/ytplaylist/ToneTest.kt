@@ -41,7 +41,7 @@ class ToneTest {
         val dip = ref.mapIndexed { i, v -> if (i >= 5) v + 20 else v }; val g = Tone.fit(dip, dip + ref); println("8k·12k만 20dB 덜 들리면 $g"); assertTrue(g[6] > 6 && g[2] < 1f && g.max() <= 9f)
     }
 
-    @Test fun quietGetsFuller() { assertEquals(0f, Tone.fill(0).first, 0f); assertTrue(Tone.fill(30).first > 4f); assertTrue(Tone.fill(60).first <= 9f) }
+    @Test fun quietGetsFuller() { assertEquals(0f, Tone.fill(0).first, 0f); assertTrue(Tone.fill(30).first > 2.5f); assertTrue(Tone.fill(30).second > 2f); assertTrue(Tone.fill(60).first <= 9f) }
 
     /** 원래 소리와 비교할 때 크기를 맞추는 값 */
     @Test fun loudnessFollowsFilters() {
