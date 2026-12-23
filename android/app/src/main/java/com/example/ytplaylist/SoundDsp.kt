@@ -108,10 +108,16 @@ class VocalRemover(private val rate: Int) {
         return s / (b - a)
     }
 
+    private fun level(x: FloatArray, from: Float, to: Float): Float {
+        val a = bin(from); val b = max(a + 1, bin(to)); var s = 0f
+        for (k in a until b) s += x[k]
+        return s / (b - a)
+    }
+
     /** 낮은 음역이 고르게 찼으면 1에 가깝고(북), 배음만 뾰족하면 작아요(노래) */
-    private fun flat(now: FloatArray): Float {
+    private fun flat(now: FloatArray, old: FloatArray): Float {
         val a = bin(250f); val b = bin(1500f); var ln = 0f; var s = 0f
-        for (k in a until b) { ln += kotlin.math.ln(now[k] + 1e-3f); s += now[k] }
+        for (k in a until b) { val v = max(now[k] * 0.1f, now[k] - old[k]); ln += kotlin.math.ln(v + 1e-3f); s += v }
         return kotlin.math.exp(ln / (b - a)) / (s / (b - a) + 1e-3f)
     }
 
@@ -147,11 +153,15 @@ class VocalRemover(private val rate: Int) {
         val mid = rise(now, old, 2000f, 5000f) + 1e-3f
         val body = rise(now, old, 200f, 1000f) / mid
         val top = rise(now, old, 8000f, 13000f) / mid
-        val snare = ((body - 0.35f) / 0.35f).coerceIn(0f, 1f) * ((flat(now) - 0.5f) / 0.16f).coerceIn(0f, 1f)
+        // 이어지던 노래·랩은 빼고 새로 커진 소리만 봐요
+        val snare = ((body - 0.25f) / 0.3f).coerceIn(0f, 1f) * ((flat(now, old) - 0.28f) / 0.14f).coerceIn(0f, 1f)
+        // 킥: 목소리에는 없는 120Hz 아래가 같이 '쿵' 해요
+        val sub = rise(now, old, 35f, 120f); val was = level(old, 35f, 120f)
+        val kick = ((sub / (was + 1e-3f) - 0.5f) / 0.7f).coerceIn(0f, 1f) * ((sub / mid - 1.5f) / 2f).coerceIn(0f, 1f)
         val hat = ((top - 0.45f) / 0.35f).coerceIn(0f, 1f)
         for (k in 0 until half) {
             val up = ((k.toFloat() * rate / SIZE - 5000f) / 1500f).coerceIn(0f, 1f)
-            hit[k] *= gate * tap * max(snare, hat * up)
+            hit[k] = max(hit[k] * gate * tap * max(snare, hat * up), hit[k] * kick * tap)
         }
     }
 
@@ -160,7 +170,7 @@ class VocalRemover(private val rate: Int) {
         // 그래도 모자란 만큼은 저음을 같이 낮춰요. 저음만 원래 크기로 남으면 먹먹하게 들려요
         var left = 0f
         for (b in 2..5) left += if (before[b] > 1f) (done[b] / before[b]).coerceAtMost(1f) else 1f
-        lowGain += (sqrt(left / 4f).coerceIn(0.55f, 1f) - lowGain) * 0.05f
+        lowGain += (sqrt(left / 4f).coerceIn(0.84f, 1f) - lowGain) * 0.05f
         for (k in 0 until half) {
             val o = octave[k]
             lift[k] = if (o <= 0f) 1f + (gain[0] - 1f) * (o + 1f) else { val i = min(o.toInt(), BANDS - 2); gain[i] + (gain[i + 1] - gain[i]) * (o - i) }

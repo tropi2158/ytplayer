@@ -19,7 +19,7 @@
 
 ## 버전
 
-- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 53 / "6.3.5"). 기능을 내보낼 때마다 올려요.
+- 안드로이드: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 54 / "6.3.6"). 기능을 내보낼 때마다 올려요.
 - PC: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.3.0). 둘을 같이 올려요.
 - 서명: 같은 키 하나로 계속 서명해요. 바꾸면 기존 설치본 위에 업데이트가 안 되니 건드리지 마세요.
   키는 저장소에 없어요(`.gitignore`). CI는 Secrets `ANDROID_KEYSTORE_B64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`로 서명하고,
@@ -47,6 +47,7 @@
 - **노래방이 먹먹하지 않게**(6.3.3): `VocalRemover`는 가운데를 통째로 빼지 않아요. 드럼처럼 넓게 퍼지는 순간음은 남기고(`hit`), 비어 버린 음역은 남은 반주로 채워요(`lift`). 목소리를 더 세게 빼면 다시 먹먹해지니 둘을 같이 보고 고치기
   - 6.3.4(사용자: "고음이 덜빠져", "일본어 카 발음이 잘 안걸러져"): ㅅ은 천천히 커지는지(`listen`), 카·타는 2~5kHz에만 몰렸는지(`findHits`의 `snare`/`hat`)로 드럼과 구별. 세기 세 단계 `SoundFx.karaokeLevel`(반주 살리기·보통·목소리 싹 빼기)
   - 6.3.5(사용자: "다 먹먹해졌어"): 먹먹함은 드럼 크기가 아니라 **고음-저음 균형**으로 재요(`karaokeStaysBright`). `lift`로 옆 악기를 키우고, 모자라면 `lowGain`으로 저음을 같이 낮춰요. 이 방식(가운데 빼기)은 목소리 제거와 음질이 서로 당기는 한계가 있어요 → 더 좋게 하려면 AI 음원 분리
+  - 6.3.6(사용자: "랩 음악에서 비트가 흐려져"): 120Hz 아래가 같이 커지면 킥으로 보고 남기기(`kick`), 스네어는 새로 커진 소리만 보고 판단, 저음은 1.5dB 넘게 낮추지 않기
 - **6.0 도구**: `Extras6.kt`(끌어서 담기 `DragHub`/`dragSong`, 휴지통 `Trash`, 노래방 화면, `matchLists`)
 - **유리 속 빛**: `Glow.kt`(`Modifier.liveGlow`) — iOS 27 시리 구슬 느낌(사용자 요청). 큰 재생 버튼과 재생 막대 테두리에만, 색은 커버에서. 다른 곳에 늘리지 말 것(난잡해져요)
 - **5.2 기능**: `More.kt`(조건 목록 `SmartRule`, 신곡 알림 `NewReleases`, 뮤직비디오 `VideoPane`), 홈 커버 끌어 옮기기 `GridDrag`(`Simple.kt`), 안드로이드 오토 목록(`PlaybackService`의 `MediaLibrarySession`), 기기별 이퀄라이저(`AudioFx.onDevicesChanged`), 가사 저장·검색(`Lyrics.find`)

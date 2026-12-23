@@ -96,6 +96,18 @@ class SoundDspTest {
         assertTrue(d > -2.5)
     }
 
+    /** 랩 비트: 킥과 808은 그대로 있어야 해요 */
+    @Test fun karaokeKeepsKick() {
+        val v = VocalRemover(rate); val rnd = java.util.Random(9); val out = FloatArray(n)
+        val kick = FloatArray(n) { val u = (it % (rate * 2 / 3)).toDouble() / rate; (15000 * sin(2 * PI * (50 * u + 3.2 * (1 - Math.exp(-u * 30)))) * Math.exp(-u * 9)).toFloat() }
+        for (i in 0 until n) { val c = kick[i] + tone(700.0, i) + tone(1400.0, i) * 0.5f; v.step(c + (rnd.nextGaussian() * 400).toFloat(), c + (rnd.nextGaussian() * 400).toFloat()); out[i] = v.outA }
+        var c = 0.0; var q = 0.0
+        for (i in n / 3 until n - VocalRemover.SIZE) { c += out[i + VocalRemover.SIZE] * kick[i].toDouble(); q += kick[i].toDouble() * kick[i] }
+        val db = 20 * log10(c / q)
+        println("킥 $db dB")
+        assertTrue(db > -2)
+    }
+
     @Test fun karaokeDetectsMono() {
         val v = VocalRemover(rate)
         for (i in 0 until n) v.step(tone(1000.0, i), tone(1000.0, i))
