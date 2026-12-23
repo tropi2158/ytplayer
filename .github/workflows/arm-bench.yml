@@ -44,8 +44,9 @@ jobs:
           A=root/system/apex; if [ -d $A/com.android.runtime ]; then sudo mount --bind $A/com.android.runtime root/apex/com.android.runtime; else (mkdir x && cd x && unzip -q ../$A/com.android.runtime*.*pex && ls -l && (unzip -qo original_apex 2>/dev/null || true)); sudo mount -o loop,ro x/apex_payload.img root/apex/com.android.runtime; fi
           sudo ls root/apex/com.android.runtime/bin
           sudo mount --bind out root/data/b; sudo mount -t proc proc root/proc; sudo mount --bind /dev root/dev
+          sudo mount --bind /sys root/sys; for d in root/system/apex/*/; do n=$(basename $d); sudo mkdir -p root/apex/$n; mountpoint -q root/apex/$n || sudo mount --bind $d root/apex/$n; done
           for v in 1.22.0 1.32.0; do mkdir -p out/l$v; mv out/$v.so out/l$v/libonnxruntime.so; done; chmod +x out/bench-*
-          R() { sudo chroot root /system/bin/env -i LD_LIBRARY_PATH=/data/b/l$1:/apex/com.android.runtime/lib64/bionic:/system/lib64 /apex/com.android.runtime/bin/linker64 /data/b/bench-$1 /data/b/$2 $3 $4 $5 2>&1 | grep -v "linkerconfig\|WARNING" | sed "s/^/$1 $2 /"; }
+          R() { sudo chroot root /system/bin/env -i LD_LIBRARY_PATH=/data/b/l$1:/apex/com.android.runtime/lib64/bionic:/system/lib64:/apex/com.android.i18n/lib64:/apex/com.android.art/lib64 /apex/com.android.runtime/bin/linker64 /data/b/bench-$1 /data/b/$2 $3 $4 $5 2>&1 | grep -v "linkerconfig\|WARNING" | sed "s/^/$1 $2 /"; }
           for v in 1.22.0 1.32.0; do for m in now cpu xnn xnnt; do R $v UVR_MDXNET_9482.onnx 256 $m 4; done; done
           for m in now xnn; do R 1.32.0 UVR_MDXNET_9482.onnx 256 $m 2; done
           for m in cpu xnn; do R 1.32.0 v16.onnx 256 $m 4; done
