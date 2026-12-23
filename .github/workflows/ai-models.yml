@@ -1,0 +1,33 @@
+# AI 반주 모델을 MNN 형식(16비트)으로 바꿔 'ai-models' 릴리스에 올려요. 한 번 올린 파일은 덮지 않아요
+# (앱에 그 파일의 sha256이 적혀 있어서, 바꾸려면 이름을 새로 지어야 해요)
+name: ai-models
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+    paths: [".github/workflows/ai-models.yml"]
+permissions:
+  contents: write
+jobs:
+  convert:
+    runs-on: ubuntu-24.04-arm   # x86에서는 변환이 실패했어요
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - run: |
+          if ! gh release view ai-models -R $R >/dev/null 2>&1; then
+            python3 -m venv /tmp/v; . /tmp/v/bin/activate; pip install -q MNN==3.6.2
+            while read sha f; do
+              curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx
+              echo "$sha  $f.onnx" | sha256sum -c
+              mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode ytplayer --fp16 | tail -1
+            done <<LIST
+          f4f365207c56deb115bceedff3ad8fe98a751c745f9e370cecec6226b8b47184 UVR_MDXNET_9482
+          a6fecee758059b33ed99f6dabba297439b3e7cacfac4b1097bd324aff8052208 kuielab_b_drums
+          b4b7080fe501d0bece62076c5d4eda4d6590c5207ed78ec84a57bac0740a061d kuielab_b_bass
+          LIST
+            gh release create ai-models *.mnn -R $R --latest=false --target ${{ github.sha }} -t "AI 반주 모델" \
+              -n "앱이 AI 반주를 처음 만들 때 받는 모델이에요. Ultimate Vocal Remover, KUIELab MDX-Net 모델을 MNN 형식으로 바꿨어요."
+          fi
+          mkdir back && cd back && gh release download ai-models -R $R && sha256sum *.mnn && ls -l

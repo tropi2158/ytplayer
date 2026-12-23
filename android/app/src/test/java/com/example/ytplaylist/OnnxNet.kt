@@ -8,7 +8,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** 모델 파일 하나를 열어 돌려요. 기기 안에서만 돌고 소리를 어디로 보내지 않아요 */
+/** 원본 ONNX 모델 돌리기 (시험에서만. 앱은 SplitNet) */
 class OnnxNet(file: File, private val part: Separate.Part, threads: Int) : Closeable {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession = OrtSession.SessionOptions().use { o ->

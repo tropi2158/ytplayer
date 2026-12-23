@@ -353,6 +353,21 @@ class StemMixer(private val pack: StemPack.Reader) {
     fun close() = pack.close()
 }
 
+/** 처음 몇 조각의 시간을 재서 이 기기에서 가장 빠른 스레드 수를 골라요. 칩마다 많다고 빠르지 않아요 */
+class ThreadPick(private val choices: List<Int>, saved: Int) {
+    private val time = LongArray(choices.size)
+    private var n = 0
+    /** 고른 수. 아직 재는 중이면 0 */
+    var best = if (saved in choices) saved else 0; private set
+    val now: Int get() = if (best > 0) best else choices[n / 2]
+    /** [now]로 한 조각 돌리는 데 걸린 시간. 수마다 첫 조각은 데우는 것이라 버려요 */
+    fun took(nanos: Long) {
+        if (best > 0) return
+        if (n % 2 == 1) time[n / 2] = nanos
+        if (++n == choices.size * 2) best = choices[time.indices.minBy { time[it] }]
+    }
+}
+
 /** 노래 하나를 처음부터 끝까지 나누기 */
 object Separate {
     const val RATE = 44100

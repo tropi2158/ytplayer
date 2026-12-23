@@ -10,10 +10,10 @@ import kotlin.math.abs
 
 /** 같은 노래의 다른 영상을 찾는 일: 음원으로 바꾸기, 사라진 곡 대신하기, 글로 적힌 목록 옮기기 */
 object SongMatch {
-    private val OTHER = listOf("cover", "커버", "live", "라이브", "remix", "리믹스", "inst", "instrumental", "karaoke", "노래방", "mr", "sped up", "slowed", "nightcore", "8d", "piano", "피아노", "reaction", "teaser", "티저", "직캠", "fancam", "연속", "모음", "playlist", "acoustic", "a cappella", "acapella", "japanese", "english", "demo", "originally", "tribute", "voice memo", "female version", "male version", "남자키", "여자키", "orgel", "오르골")
+    private val OTHER = listOf("cover", "커버", "live", "라이브", "remix", "리믹스", "inst", "instrumental", "karaoke", "노래방", "mr", "sped up", "slowed", "nightcore", "8d", "piano", "피아노", "reaction", "teaser", "티저", "직캠", "fancam", "연속", "모음", "playlist", "acoustic", "a cappella", "acapella", "japanese", "english", "demo", "originally", "tribute", "voice memo", "female version", "male version", "남자키", "여자키", "orgel", "오르골", "noraebang", "국악", "orchestral", "오케스트라", "melody", "멜로디 버전")
     private fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
     private fun words(s: String) = Regex("[\\p{L}\\p{N}]+").findAll(s.lowercase()).map { it.value }.toSet()
-    private fun flags(s: String): Set<String> { val w = words(s); val low = s.lowercase(); return OTHER.filter { if (it.all { c -> c in 'a'..'z' }) it in w else low.contains(it) }.toSet() }
+    internal fun flags(s: String): Set<String> { val w = words(s); val low = s.lowercase(); return OTHER.filter { if (it.all { c -> c in 'a'..'z' }) it in w else low.contains(it) }.toSet() }
 
     /** 가수 이름의 여러 표기: "아이유(IU)" → 아이유, iu */
     internal fun names(artist: String) = TitleClean.artist(artist).split('(', ')', ',', '&', '/', '·').map(::plain).filter { it.length >= 2 }
@@ -66,7 +66,25 @@ object SongMatch {
         return (sequenceOf(BRACKET.replace(s, " ")) + inside).map(::plain).filter { it.isNotEmpty() }.toList().ifEmpty { listOf(plain(s)) }
     }
 
-    internal fun rate(t: Track, known: Ytm.Known?, song: Track, ids: Set<String>, rank: Int): Hit? {
+    /** 검색 결과 위쪽에 몰려 나온 가수. 한글로 '아이묭'을 찾으면 あいみょん 곡이 몰려 나오는 것처럼, 다른 글자로 적힌 같은 가수를 알 수 있어요 */
+    internal fun lead(found: List<Track>): String? = found.take(5).map { plain(TitleClean.artist(it.artist)) }.filter { it.isNotEmpty() && it != "release" && it != "variousartists" }
+        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value >= 2 }?.key
+
+    /** 글자가 안 맞아도(원곡은 영어·일본어, 영상은 한글 제목) 검색이 그 가수를 가리키고 길이가 같으면 후보. 알아서 체크하지는 않아요 */
+    internal fun cross(t: Track, song: Track, leads: Set<String>, rank: Int): Hit? {
+        if (plain(TitleClean.artist(song.artist)) !in leads || t.durationSec <= 0 || abs(t.durationSec - song.durationSec) > 3) return null
+        if (flags(nfkc(song.title)) != flags(nfkc(t.title))) return null
+        return Hit(song, false, 5.0 - 0.1 * rank - 0.1 * abs(t.durationSec - song.durationSec))
+    }
+
+    /** 찾기 화면의 순서: 음원 먼저(가수가 몰리지 않으면 영상과 번갈아), 말하지 않은 커버·반주는 뒤로 */
+    internal fun order(q: String, songs: List<Track>, videos: List<Track>): List<Track> {
+        val main = if (lead(songs) != null) songs + videos else (0 until maxOf(songs.size, videos.size)).flatMap { listOfNotNull(videos.getOrNull(it), songs.getOrNull(it)) }
+        val asked = flags(q)
+        return main.distinctBy { it.url }.sortedBy { if (asked.containsAll(flags(it.title + " " + it.artist))) 0 else 1 }
+    }
+
+    internal fun rate(t: Track, known: Ytm.Known?, song: Track, ids: Set<String>, rank: Int, alias: String? = null): Hit? {
         val all = plain(nfkc(t.title + " " + t.artist))
         val mine = pieces(t.title).map(::plain).toSet()
         val real = known?.takeIf { it.official }
@@ -79,7 +97,7 @@ object SongMatch {
             }
         }
         if (title == 0.0) return null
-        val who = (real != null && ids.any { it in real.artistIds }) || names(nfkc(song.artist)).any { all.contains(it) } ||
+        val who = alias == plain(TitleClean.artist(song.artist)) || (real != null && ids.any { it in real.artistIds }) || names(nfkc(song.artist)).any { all.contains(it) } ||
             (real != null && names(nfkc(real.artist)).let { r -> names(nfkc(song.artist)).any { it in r } })
         val gap = if (t.durationSec <= 0 || song.durationSec <= 0) -1L else abs(t.durationSec - song.durationSec)
         val time = when { gap < 0 -> 0.4; gap <= 3 -> 1.0; gap <= 10 -> 0.8; gap <= 30 -> 0.5; gap <= 90 -> 0.3; else -> 0.0 }
@@ -97,26 +115,35 @@ object SongMatch {
     /** 같은 노래의 음원 후보. 가장 그럴듯한 것부터 다섯 개까지 */
     fun songsOf(t: Track): List<Hit> {
         val vid = videoIdOf(t.url)
-        val known = vid?.let { runCatching { Ytm.known(it) }.getOrNull() }?.takeIf { it.official }
-            ?: vid?.let { runCatching { YtWeb.credit(it) }.getOrNull() }?.let { (n, a) -> Ytm.Known(n, a, emptySet(), true) }
-        val best = LinkedHashMap<String, Hit>()
-        // 확실한 말부터 차례로 찾고, 자신 있는 게 나오면 멈춰요
-        for (q in queries(t, known)) {
-            runCatching { Ytm.songs(q) }.getOrDefault(emptyList()).take(10).forEachIndexed { i, (s, ids) ->
+        fun songs(q: String) = runCatching { Ytm.songs(q) }.getOrDefault(emptyList())
+        val plainQ = queries(t, null).firstOrNull() ?: return emptyList()
+        // 유튜브가 소리로 알아낸 곡명·가수와, 제목 그대로 찾기를 한꺼번에
+        var known: Ytm.Known? = null; var first = emptyList<Pair<Track, Set<String>>>()
+        par(listOf<() -> Unit>(
+            { known = vid?.let { runCatching { Ytm.known(it) }.getOrNull() }?.takeIf { it.official }
+                ?: vid?.let { runCatching { YtWeb.credit(it) }.getOrNull() }?.let { (n, a) -> Ytm.Known(n, a, emptySet(), true) } },
+            { first = songs(plainQ) }
+        ))
+        val qs = queries(t, known)
+        val credit = if (known != null) qs.first().let { if (it == plainQ) first else songs(it) } else emptyList()
+        val alias = lead(credit.map { it.first })
+        val found = arrayListOf(credit, first)
+        fun judge(): List<Hit> {
+            val leads = found.mapNotNull { l -> lead(l.map { it.first }) }.toSet()
+            val best = LinkedHashMap<String, Hit>()
+            for (l in found) l.take(10).forEachIndexed { i, (s, ids) ->
                 if (videoIdOf(s.url) == vid) return@forEachIndexed
-                rate(t, known, s, ids, i)?.let { h -> if ((best[s.url]?.score ?: -99.0) < h.score) best[s.url] = h }
+                (rate(t, known, s, ids, i, alias) ?: cross(t, s, leads, i))?.let { h -> val old = best[s.url]; if (old == null || (!old.sure && h.sure) || (old.sure == h.sure && old.score < h.score)) best[s.url] = h }
             }
-            if (best.values.any { it.sure }) break
-            if (Ytm.songsBlocked) break
+            return best.values.sortedWith(compareByDescending<Hit> { it.sure }.thenByDescending { it.score }).take(5)
         }
-        // 유튜브 뮤직에서 못 찾았거나 막혀 있으면: 일반 유튜브의 정식 음원에서 곡명+가수로
-        if (best.values.none { it.sure }) for ((n, a) in pairs(t, known)) {
-            runCatching { YtWeb.exact(n, a) }.getOrDefault(emptyList()).take(10).forEachIndexed { i, s ->
-                if (videoIdOf(s.url) != vid) rate(t, known, s, emptySet(), i)?.let { h -> if ((best[s.url]?.score ?: -99.0) < h.score) best[s.url] = h }
-            }
-            if (best.values.any { it.sure }) break
-        }
-        return best.values.sortedWith(compareByDescending<Hit> { it.sure }.thenByDescending { it.score }).take(5)
+        // 가수까지 맞은 게(6점부터) 있으면 바로. 제목과 길이만 같으면 같은 제목의 다른 노래일 수 있어 더 찾아요
+        judge().let { r -> if (r.firstOrNull()?.let { it.sure && it.score >= 6 } == true) return r }
+        // 자신 있는 게 없으면 다른 말들과 '곡명+가수'를 한꺼번에 더 찾아요
+        val more = qs.filter { it != plainQ && (known == null || it != qs.first()) }.take(2).map { q -> { songs(q) } } +
+            pairs(t, known).take(4).map { (n, a) -> { runCatching { YtWeb.exact(n, a) }.getOrDefault(emptyList()).map { it to emptySet<String>() } } }
+        found += par(more).filterNotNull()
+        return judge()
     }
 
     /** 제목에서 짐작한 (곡명, 가수) 짝들. 그럴듯한 것부터 */
@@ -177,8 +204,12 @@ object SongMatch {
     /** 가수와 제목이 따로 줄에 있는 글처럼 보이는지 */
     fun looksPaired(text: String): Boolean = lines(text, false).let { l -> l.size >= 4 && l.size % 2 == 0 && l.count { it.contains(" - ") || it.contains(" – ") } < l.size / 4 && text.lines().none { it.contains('\t') } }
 
-    fun find(line: String): Track? = Ytm.search(line.replace(" - ", " ").replace(" – ", " ").take(100), Ytm.Find.SONG).firstNotNullOfOrNull { x ->
-        x.track?.takeIf { t -> val h = plain(line); names(t.artist).any { h.contains(it) } || h.contains(plain(t.title.substringBefore('('))) }
+    fun find(line: String): Track? {
+        val l = Ytm.search(line.replace(" - ", " ").replace(" – ", " ").take(100), Ytm.Find.SONG).mapNotNull { it.track }
+        val h = plain(line)
+        // 글자가 하나도 안 맞으면(한글로 적힌 외국 곡) 검색이 가리키는 가수의 첫 곡
+        return l.firstOrNull { t -> names(t.artist).any { h.contains(it) } || h.contains(plain(t.title.substringBefore('('))) }
+            ?: lead(l)?.let { a -> l.firstOrNull { plain(TitleClean.artist(it.artist)) == a && flags(it.title) == flags(line) } }
     }
 }
 
