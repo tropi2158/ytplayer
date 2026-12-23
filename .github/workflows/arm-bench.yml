@@ -1,23 +1,40 @@
-# AI 반주를 ARM 칩에서 어떤 방식으로 돌리는 게 빠른지 재 보기 (릴리스와 상관없어요)
+# 앱에 들어가는 AI 엔진 파일을 ARM 칩 + 안드로이드 시스템 파일 위에서 그대로 돌려 보기 (릴리스와 상관없어요)
 name: arm-bench
 on:
   push:
     branches: ["test/**"]
-    paths: ["tools/bench/**", ".github/workflows/arm-bench.yml"]
+    paths: ["tools/bench/**", ".github/workflows/arm-bench.yml", "android/app/src/main/jniLibs/**"]
 permissions:
   contents: read
 jobs:
-  run:
-    runs-on: ubuntu-24.04-arm
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: |
-          cd tools/bench; for f in UVR_MDXNET_9482 kuielab_b_drums; do curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx; done
-          python3 -m venv v; . v/bin/activate; pip install -q numpy MNN ncnn pnnx onnx onnxruntime 2>&1 | tail -3; pip list 2>/dev/null | grep -iE "mnn|ncnn|onnx"
-          for f in UVR_MDXNET_9482 kuielab_b_drums; do mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode b 2>&1 | tail -2; mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.16.mnn --bizCode b --fp16 2>&1 | tail -1; done; ls -l *.mnn
+          mkdir out; L=android/app/src/main/jniLibs/arm64-v8a; cp $L/*.so out
+          $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++ -O2 -std=c++17 tools/bench/sbench.cpp -o out/sbench -L $L -lsplit -lMNN
+          cd out; for f in UVR_MDXNET_9482 kuielab_b_drums; do curl -sSfL -o $f.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$f.onnx; done
+          python3 -m venv /tmp/v; . /tmp/v/bin/activate; pip install -q numpy MNN==3.6.2 onnxruntime
+          for f in UVR_MDXNET_9482 kuielab_b_drums; do mnnconvert -f ONNX --modelFile $f.onnx --MNNModel $f.mnn --bizCode ytplayer --fp16 2>&1 | tail -1; done
           curl -sSfL -o song.wav https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/qi-feng-le-zh.wav
-          python3 real.py ref 2>&1 | grep RES
-          for w in -1 0 1 2 3; do for p in low normal; do python3 real.py UVR_MDXNET_9482.mnn 256 4 $p $w 2>&1 | grep -aE "RES|rror"; done; done
-          for t in 1 2 3; do python3 real.py UVR_MDXNET_9482.mnn 256 $t low 0 2>&1 | grep -aE "RES|rror"; done
-          for q in 0.1 0.03; do python3 real.py UVR_MDXNET_9482.mnn 256 4 low 0 $q 2>&1 | grep -aE "RES|rror"; done
-          for w in 0 3; do python3 real.py kuielab_b_drums.mnn 128 4 low $w 2>&1 | grep -aE "RES|rror"; done
+          python3 ../tools/bench/real.py ref; python3 -c "
+          import numpy as np,glob
+          for f in glob.glob('*.npy'): np.load(f).astype(np.float32).tofile(f[:-4]+'.raw')"
+          rm *.npy *.onnx song.wav; ls -l
+      - uses: actions/upload-artifact@v4
+        with: { name: bench, path: out, retention-days: 1 }
+  run:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: bench, path: out }
+      - run: |
+          docker pull -q redroid/redroid:14.0.0_64only-latest
+          mkdir root; docker export $(docker create redroid/redroid:14.0.0_64only-latest /x) | sudo tar -x -C root
+          sudo mkdir -p root/data/b root/proc root/dev root/sys; sudo mount --bind out root/data/b; sudo mount -t proc proc root/proc; sudo mount --bind /dev root/dev; sudo mount --bind /sys root/sys
+          for d in root/system/apex/*/; do n=$(basename $d); sudo mkdir -p root/apex/$n; sudo mount --bind $d root/apex/$n; done
+          R() { sudo chroot root /system/bin/env -i LD_LIBRARY_PATH=/data/b:/apex/com.android.runtime/lib64/bionic:/system/lib64:/apex/com.android.i18n/lib64:/apex/com.android.art/lib64 /apex/com.android.runtime/bin/linker64 /data/b/sbench "$@" 2>&1 | grep -v "linkerconfig\|WARNING"; }
+          for t in 1 2 3 4; do R /data/b/UVR_MDXNET_9482.mnn /data/b/UVR_MDXNET_9482 256 $t; done
+          R /data/b/kuielab_b_drums.mnn /data/b/kuielab_b_drums 128 4

@@ -87,6 +87,18 @@ class SeparateTest {
         for (i in 1 until out.size) assertTrue(abs(out[i] - out[i - 1]) < 1200) // 켜고 끌 때 '틱' 소리 없이
     }
 
+    /** 앱이 쓰는 주소에서 앱의 코드로 받아 보기. 주소나 확인용 값을 바꾸면 꼭 돌리기: YTM_LIVE=1 */
+    @Test fun modelsDownload() {
+        assumeTrue(System.getenv("YTM_LIVE") != null)
+        val dir = File.createTempFile("models", "").also { it.delete(); it.mkdirs() }
+        for (m in Stems.models) {
+            Stems.fetch(dir, m) {}
+            val f = File(dir, m.file); assertTrue(m.file, f.exists())
+            OnnxNet(f, m.part, 2).use { n -> assertEquals(4 * m.part.bins * m.part.times, n.run(FloatArray(4 * m.part.bins * m.part.times)).size) }
+            println("받기 ${m.file} ${f.length() / 1048576}MB"); f.delete()
+        }
+    }
+
     /** 진짜 모델로: AI_DIR에 모델과 mix.wav(목소리+반주), inst.wav(반주만)를 두고 */
     @Test fun realModel() {
         val dir = System.getenv("AI_DIR"); assumeTrue(dir != null)
