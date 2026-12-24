@@ -13,7 +13,7 @@ object YtWeb {
     private const val LIST = "EgIQAw%3D%3D"
 
     /** 한꺼번에 너무 많이 보내면 유튜브가 거절해요 */
-    private val gate = java.util.concurrent.Semaphore(6)
+    private val gate = java.util.concurrent.Semaphore(8)
 
     private fun post(path: String, b: JSONObject): JSONObject {
         b.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20241106.01.00").put("hl", "ko").put("gl", "KR")))

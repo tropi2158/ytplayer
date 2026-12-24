@@ -31,6 +31,7 @@ import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1624,20 +1625,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         swapPid = pid; swapGone = gone; swaps = emptyList(); swapDone = 0; swapAll = list.size
         swapJob?.cancel()
         swapJob = viewModelScope.launch {
-            for (part in list.chunked(6)) {
-                val r = withContext(Dispatchers.IO) {
-                    part.map { t -> async {
-                        if (gone && !SongMatch.gone(t)) null
-                        else {
-                            val h = runCatching { SongMatch.songsOf(t) }.getOrDefault(emptyList())
-                            val more = if (gone && h.none { it.sure }) runCatching { SongMatch.substitute(t) }.getOrNull() else null
-                            Swap(t, (listOfNotNull(more) + h.map { it.track }).distinctBy { it.url }, more != null || h.firstOrNull()?.sure == true)
-                        }
-                    } }.awaitAll()
-                }
-                swaps = (swaps + r.filterNotNull()).sortedBy { if (it.sure) 0 else if (it.hits.isNotEmpty()) 1 else 2 }
-                swapDone += part.size
-            }
+            // 다 된 곡부터 바로 보여줘요. 한꺼번에 여섯 곡까지
+            val gate = kotlinx.coroutines.sync.Semaphore(6)
+            list.forEach { t -> launch {
+                val r = gate.withPermit { withContext(Dispatchers.IO) {
+                    if (gone && !SongMatch.gone(t)) null
+                    else {
+                        val h = runCatching { SongMatch.songsOf(t) }.getOrDefault(emptyList())
+                        val more = if (gone && h.none { it.sure }) runCatching { SongMatch.substitute(t) }.getOrNull() else null
+                        Swap(t, (listOfNotNull(more) + h.map { it.track }).distinctBy { it.url }, more != null || h.firstOrNull()?.sure == true)
+                    }
+                } }
+                if (r != null) swaps = (swaps + r).sortedBy { if (it.sure) 0 else if (it.hits.isNotEmpty()) 1 else 2 }
+                swapDone += 1
+            } }
         }
     }
 

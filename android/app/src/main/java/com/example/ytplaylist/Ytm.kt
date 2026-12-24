@@ -70,12 +70,15 @@ object Ytm {
 
     private fun <T> orWeb(kind: String, web: () -> T, empty: (T) -> Boolean, ytm: () -> T): T {
         var why: IOException? = null
+        var early: java.util.concurrent.Future<Result<T>>? = null
         if (!skip(kind)) try {
+            // 아직 되는 곳인지 모르면 일반 유튜브에도 미리 보내 둬요. 막힌 곳에서 차례로 두 번 기다리지 않게
+            if (kind !in good) early = ahead(web)
             val r = ytm()
             if (!empty(r)) { good += kind; return r }
             bad.merge(kind, 1, Int::plus)
         } catch (e: IOException) { why = e; bad.merge(kind, 1, Int::plus) }
-        return try { web() } catch (e: Exception) { throw why ?: (e as? IOException) ?: IOException(e.message, e) }
+        return try { early?.get()?.getOrThrow() ?: web() } catch (e: Exception) { throw why ?: (e as? IOException) ?: IOException(e.message, e) }
     }
 
     private fun walk(o: Any?, key: String, out: MutableList<Any>, max: Int) {
@@ -263,7 +266,14 @@ object Ytm {
     private const val TAIL = "AWoKEAkQBRAKEAMQBA%3D%3D"
     enum class Find(val label: String, val code: String) { SONG("노래", "EgWKAQII"), ARTIST("가수", "EgWKAQIg"), ALBUM("앨범", "EgWKAQIY"), VIDEO("뮤비·커버", "EgWKAQIQ") }
 
-    fun search(q: String, f: Find): List<Item> = orWeb("search", { YtWeb.find(q, f) }, { it.isEmpty() }) { search0(q, f) }
+    /** 방금 찾은 것은 잠깐 들고 있어요 (노래·가수 칸을 오가거나 다시 찾을 때 바로) */
+    private val recent = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Item>>>()
+    fun search(q: String, f: Find): List<Item> {
+        val key = "$webOnly|$f|$q"
+        recent[key]?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000L }?.let { return it.second }
+        return orWeb("search", { YtWeb.find(q, f) }, { it.isEmpty() }) { search0(q, f) }
+            .also { if (it.isNotEmpty()) { if (recent.size > 40) recent.clear(); recent[key] = System.currentTimeMillis() to it } }
+    }
     private fun search0(q: String, f: Find): List<Item> =
         objs(post("search", JSONObject().put("query", q).put("params", f.code + TAIL)), "musicResponsiveListItemRenderer").mapNotNull { line(it) }.distinctBy { it.id }
 
@@ -283,7 +293,8 @@ object Ytm {
     @Synchronized private fun mixAlive(): Boolean {
         if (skip("mix")) return false
         if ("mix" in good) return true
-        val ok = runCatching { mixRaw("gdZLi9oWNZg").isNotEmpty() }.getOrDefault(false)
+        // 연결이 안 된 것은 막힌 것으로 치지 않아요
+        val ok = runCatching { mixRaw("gdZLi9oWNZg").isNotEmpty() }.getOrNull() ?: return false
         if (ok) good += "mix" else bad["mix"] = 9
         return ok
     }
@@ -301,7 +312,7 @@ object Ytm {
 
     private fun artistIds(l: List<JSONObject>) = l.mapNotNull { one(it, "browseId") as? String }.filter { it.startsWith("UC") }.toSet()
 
-    fun known(vid: String): Known? = mix(vid).firstOrNull { it.optString("videoId") == vid }?.let { r ->
+    fun known(vid: String): Known? = (if ("mix" in good || mixAlive()) mix(vid) else emptyList()).firstOrNull { it.optString("videoId") == vid }?.let { r ->
         val by = runs(r.optJSONObject("longBylineText"))
         val kind = one(r, "musicVideoType") as? String ?: ""
         Known(text(r.optJSONObject("title")), artistOf(by), artistIds(by), kind.endsWith("_OMV") || kind.endsWith("OFFICIAL_SOURCE_MUSIC") || kind.endsWith("_ATV"))
