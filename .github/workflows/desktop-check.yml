@@ -1,0 +1,18 @@
+name: PC 컴파일 확인
+on:
+  push:
+    branches: ["test/**"]
+    paths: ["desktop/**", ".github/workflows/desktop-check.yml", "android/app/src/main/java/com/example/ytplaylist/**"]
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - run: cd desktop && gradle compileKotlin --no-daemon > /tmp/pc.log 2>&1 || F=1; grep -E "^e:|BUILD|FAILED" -A2 /tmp/pc.log | cut -c1-300 | head -60; exit ${F:-0}

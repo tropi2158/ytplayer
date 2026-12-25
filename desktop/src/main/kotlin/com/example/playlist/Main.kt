@@ -217,6 +217,10 @@ fun AppScreen(state: AppState) {
                 add(ContextMenuItem("셔플 재생") { state.shuffleIn(pid) })
             }
             if (p.url.isNotBlank()) add(ContextMenuItem("새로고침") { state.refreshPlaylist(pid) })
+            if (p.tracks.isNotEmpty()) {
+                add(ContextMenuItem("음원 버전으로 바꾸기") { state.music.startSwap(pid, false) })
+                add(ContextMenuItem("사라진 곡 찾기") { state.music.startSwap(pid, true) })
+            }
             if (state.duplicateCount(pid) > 0) add(ContextMenuItem("중복 곡 정리 (${state.duplicateCount(pid)}곡)") { state.removeDuplicates(pid) })
             if (p.tracks.isNotEmpty()) {
                 if (state.offlineProgress.containsKey(pid)) add(ContextMenuItem("오프라인 저장 멈추기") { state.cancelOffline(pid) })

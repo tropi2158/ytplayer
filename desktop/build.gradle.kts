@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.example.playlist"
-version = "1.3.0"
+version = "1.4.0"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -36,6 +36,15 @@ kotlin {
     jvmToolchain(17)
 }
 
+// 음원 찾기는 안드로이드와 같은 파일을 그대로 써요 (화면·안드로이드 코드가 없는 것만)
+val shared by tasks.registering(Sync::class) {
+    from("../android/app/src/main/java/com/example/ytplaylist") {
+        include("Net.kt", "Ytm.kt", "YtWeb.kt", "SongTools.kt", "TitleClean.kt")
+    }
+    into(layout.buildDirectory.dir("shared"))
+}
+sourceSets.main { kotlin.srcDir(shared) }
+
 // 실제 유튜브에서 오디오 주소를 뽑아 보는 점검 (.github/workflows/extract-check.yml)
 tasks.register<JavaExec>("extractCheck") {
     group = "verification"
@@ -58,7 +67,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Playlist"
-            packageVersion = "1.3.0"
+            packageVersion = "1.4.0"
             description = "YouTube playlist music player"
             vendor = "tropicalgd2158"
             includeAllModules = true

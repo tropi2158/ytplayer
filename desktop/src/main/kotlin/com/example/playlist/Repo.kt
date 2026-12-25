@@ -100,6 +100,8 @@ object YtRepo {
 
     /** 이 곡과 비슷한 곡 (유튜브 추천) */
     fun related(videoUrl: String): List<Track> {
+        // 음악 라디오에서 먼저. 비었거나 막히면 예전 추천
+        videoIdOf(videoUrl)?.let { id -> runCatching { com.example.ytplaylist.Ytm.radio(id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it } }
         val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
         return info.relatedItems.filterIsInstance<StreamInfoItem>()
             .filter { it.url.isNotBlank() && it.duration in 60..900 }

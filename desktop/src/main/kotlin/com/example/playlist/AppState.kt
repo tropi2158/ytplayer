@@ -24,7 +24,7 @@ import java.io.File
 import java.util.Calendar
 import kotlin.random.Random
 
-enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ, FEATURES }
+enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ, FEATURES, SWAP }
 
 /** 앱 전체 상태 (안드로이드 ViewModel을 PC용으로 옮긴 것) */
 class AppState {
@@ -38,6 +38,8 @@ class AppState {
     }
 
     val engine = Engine(prefs, scope) { toast(it) }
+
+    val music = Music(this)
 
     // ================= 화면 =================
     var panel by mutableStateOf(Panel.NONE)
@@ -86,14 +88,6 @@ class AppState {
     var lyrics by mutableStateOf<LyricsState>(LyricsState.Idle)
         private set
     private var lyricsUrl = ""
-    var searchResults by mutableStateOf<List<Track>>(emptyList())
-        private set
-    var searching by mutableStateOf(false)
-        private set
-    var searchError by mutableStateOf<String?>(null)
-        private set
-    var lastQuery by mutableStateOf("")
-        private set
 
     // ================= 캐시 정보 =================
     var cacheBytes by mutableLongStateOf(0L)
@@ -194,7 +188,7 @@ class AppState {
         Store.save(prefs, playlists)
     }
 
-    private fun updatePlaylists(list: List<Playlist>) {
+    internal fun updatePlaylists(list: List<Playlist>) {
         playlists = withFav(list)
         favUrls = playlists.first { it.id == FAV_ID }.tracks.map { it.url }.toSet()
         persist()
@@ -556,28 +550,9 @@ class AppState {
     }
 
     // ================= 검색 =================
-    fun search(q: String) {
-        val query = q.trim()
-        if (query.isEmpty()) return
-        lastQuery = query
-        searching = true
-        searchError = null
-        panel = Panel.SEARCH
-        scope.launch {
-            try {
-                searchResults = withContext(Dispatchers.IO) { YtRepo.search(query) }
-                if (searchResults.isEmpty()) searchError = "검색 결과가 없어요"
-            } catch (e: Exception) {
-                searchError = friendlyError(e)
-            }
-            searching = false
-        }
-    }
+    fun search(q: String) = music.search(q)
 
-    fun findArtist(artist: String) {
-        val a = artist.replace(Regex("(?i)\\s*-\\s*topic$|vevo$"), "").trim()
-        if (a.isNotEmpty()) search(a)
-    }
+    fun findArtist(artist: String) = music.openArtist(artist)
 
     // ================= 추천 / 통계 =================
     data class Pick(val pid: String, val track: Track, val reason: String)

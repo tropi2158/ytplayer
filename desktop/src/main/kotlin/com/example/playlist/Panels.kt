@@ -71,56 +71,8 @@ fun SidePanelContent(state: AppState, panel: Panel, trackMenu: (Track, String, I
         Panel.QUEUE -> PanelScaffold("재생 대기열", close) { QueueBody(state) }
         Panel.EQ -> PanelScaffold("이퀄라이저", close) { EqBody(state) }
         Panel.FEATURES -> PanelScaffold("모든 기능", close) { FeaturesBody(state) }
+        Panel.SWAP -> PanelScaffold(if (state.music.swapGone) "사라진 곡 찾기" else "음원 버전으로 바꾸기", { state.music.closeSwap() }) { SwapBody(state) }
         Panel.NONE -> {}
-    }
-}
-
-// ======================= 검색 =======================
-
-@Composable
-private fun ColumnScope.SearchBody(state: AppState, trackMenu: (Track, String, Int) -> List<ContextMenuItem>) {
-    var text by remember { mutableStateOf(state.lastQuery) }
-    LaunchedEffect(state.lastQuery) { if (state.lastQuery.isNotEmpty()) text = state.lastQuery }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text("곡 제목이나 가수 이름 (Enter)") },
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { state.search(text) }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus)
-    )
-    Spacer(Modifier.height(6.dp))
-    Text("누르면 바로 재생 · 오른쪽 클릭으로 좋아요·담기", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(6.dp))
-    // 기능도 함께 찾기 ("타이머", "단축키"처럼 적으면 앱 기능이 위에 떠요)
-    val feats = remember(text) { Features.match(text, 3) }
-    feats.forEach { f -> FeatureRow(f, { FeatureNav.open(state, f.open) }) }
-    when {
-        state.searching -> SkeletonList(Modifier.weight(1f))
-        state.searchError != null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(state.searchError ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        }
-        else -> {
-            val results = state.searchResults
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                itemsIndexed(results, key = { i, t -> "$i${t.url}" }) { i, t ->
-                    val isCurrent = state.playingPid == SEARCH_PID && t.url == state.playingUrl
-                    TrackRow(
-                        number = i + 1, t = t, selected = isCurrent, playing = isCurrent && state.engine.isPlaying,
-                        saved = false, favorite = state.isFavorite(t.url), isNew = false,
-                        onClick = { state.playList(results, SEARCH_PID, i) },
-                        onPlayNext = { state.playNext(t, SEARCH_PID) },
-                        onQueue = { state.addToQueue(t, SEARCH_PID) },
-                        onFav = { state.toggleFavorite(t) },
-                        menu = { trackMenu(t, SEARCH_PID, i) }
-                    )
-                }
-            }
-        }
     }
 }
 

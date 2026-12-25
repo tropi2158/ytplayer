@@ -3,7 +3,15 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+      # PC가 같이 쓰는 안드로이드 파일
+      - "android/app/src/main/java/com/example/ytplaylist/Net.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/Ytm.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/YtWeb.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/SongTools.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/TitleClean.kt"
 permissions:
   contents: write
 jobs:
