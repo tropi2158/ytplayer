@@ -40,6 +40,7 @@ class AppState {
     val engine = Engine(prefs, scope) { toast(it) }
 
     val music = Music(this)
+    val home = MusicHome(this)
     val backing = Backing(this).also { b -> engine.pickSource = b::pick; engine.onReady = b::next }
 
     // ================= 화면 =================
@@ -836,29 +837,6 @@ class AppState {
         private set
     fun updateAutoplayRelated(v: Boolean) { autoplayRelated = v; putBool("autoplay_related", v) }
     fun updateCleanTitles(v: Boolean) { cleanTitles = v; TitleClean.on = v; putBool("clean_titles", v) }
-
-    var recs by mutableStateOf<List<Track>>(emptyList())
-        private set
-    var recsLoading by mutableStateOf(false)
-        private set
-    private var recsFor = ""
-
-    fun loadRecs(force: Boolean = false) {
-        val seed = engine.current?.track?.url ?: recent.firstOrNull()?.track?.url ?: return
-        if (!online || recsLoading) return
-        if (!force && seed == recsFor && recs.isNotEmpty()) return
-        recsFor = seed
-        recsLoading = true
-        scope.launch {
-            val list = withContext(Dispatchers.IO) { runCatching { YtRepo.related(seed) }.getOrNull() }
-            if (list != null) {
-                val mine = playlists.flatMap { it.tracks }.map { it.url }.toSet()
-                recs = (list.filter { it.url !in mine } + list.filter { it.url in mine })
-                    .distinctBy { it.url }.filter { it.url != seed }.take(16)
-            }
-            recsLoading = false
-        }
-    }
 
     private var radioMode = false
     private var extending = false

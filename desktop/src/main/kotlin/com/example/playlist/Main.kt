@@ -159,6 +159,7 @@ private fun handleKey(state: AppState, ev: KeyEvent): Boolean {
             when {
                 state.panel != Panel.NONE -> state.panel = Panel.NONE
                 state.expanded -> state.collapseRequest++
+                state.openId == PAGE_ID -> state.home.back()
                 state.openId != null -> state.openId = null
             }
             true
@@ -290,7 +291,8 @@ fun AppScreen(state: AppState) {
                         label = "screen"
                     ) { id ->
                         val pl = state.playlist(id)
-                        if (pl == null) {
+                        if (id == PAGE_ID) MusicPageScreen(state, trackMenu)
+                        else if (pl == null) {
                             HomeScreen(
                                 state, this@SharedTransitionLayout, this@AnimatedContent,
                                 onPlaylistMenu = playlistMenu,

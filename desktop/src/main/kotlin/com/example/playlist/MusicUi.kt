@@ -88,7 +88,7 @@ fun ColumnScope.SearchBody(state: AppState, trackMenu: TrackMenu) {
 }
 
 @Composable
-private fun SongRow(state: AppState, t: Track, list: List<Track>, i: Int, trackMenu: TrackMenu) {
+internal fun SongRow(state: AppState, t: Track, list: List<Track>, i: Int, trackMenu: TrackMenu) {
     val isCurrent = state.playingPid == SEARCH_PID && t.url == state.playingUrl
     TrackRow(
         number = i + 1, t = t, selected = isCurrent, playing = isCurrent && state.engine.isPlaying,

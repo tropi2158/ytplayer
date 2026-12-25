@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.example.playlist"
-version = "1.5.0"
+version = "6.6.1"
 
 // AI 엔진에서 윈도우용만 골라 담아요 (다 넣으면 설치 파일이 90MB 넘게 커져요)
 val ort by configurations.creating
@@ -79,7 +79,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Playlist"
-            packageVersion = "1.5.0"
+            packageVersion = "6.6.1"
             description = "YouTube playlist music player"
             vendor = "tropicalgd2158"
             includeAllModules = true
