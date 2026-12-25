@@ -28,10 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ytplaylist.Ytm
 
-private typealias TrackMenu = (Track, String, Int) -> List<ContextMenuItem>
+internal typealias TrackMenu = (Track, String, Int) -> List<ContextMenuItem>
 
 @Composable
-fun ColumnScope.SearchBody(state: AppState, trackMenu: TrackMenu) {
+internal fun ColumnScope.SearchBody(state: AppState, trackMenu: TrackMenu) {
     val music = state.music
     var text by remember { mutableStateOf(music.query) }
     LaunchedEffect(music.query) { if (music.query.isNotEmpty()) text = music.query }

@@ -53,7 +53,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private typealias TrackMenu = (Track, String, Int) -> List<ContextMenuItem>
 
 /** openId 가 이 값이면 가수·앨범·믹스 화면을 크게 보여줘요 */
 const val PAGE_ID = "__page__"
