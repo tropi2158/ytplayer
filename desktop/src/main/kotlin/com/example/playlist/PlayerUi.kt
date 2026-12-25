@@ -175,6 +175,7 @@ fun MoreToolsMenu(state: AppState, expanded: Boolean, onDismiss: () -> Unit) {
             leadingIcon = { Icon(Icons.Default.Loop, null) },
             onClick = { state.abStep(); onDismiss() }
         )
+        DropdownMenuItem(text = { Text("목소리 끄기 (노래방·AI 반주)") }, leadingIcon = { Icon(Icons.Default.Mic, null) }, onClick = { state.panel = Panel.VOCAL; onDismiss() })
         DropdownMenuItem(text = { Text("이퀄라이저") }, leadingIcon = { Icon(Icons.Default.Equalizer, null) }, onClick = { state.panel = Panel.EQ; onDismiss() })
     }
 }

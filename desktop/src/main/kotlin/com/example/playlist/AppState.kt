@@ -24,7 +24,7 @@ import java.io.File
 import java.util.Calendar
 import kotlin.random.Random
 
-enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ, FEATURES, SWAP }
+enum class Panel { NONE, SETTINGS, STATS, SEARCH, QUEUE, EQ, FEATURES, SWAP, VOCAL }
 
 /** 앱 전체 상태 (안드로이드 ViewModel을 PC용으로 옮긴 것) */
 class AppState {
@@ -40,6 +40,7 @@ class AppState {
     val engine = Engine(prefs, scope) { toast(it) }
 
     val music = Music(this)
+    val backing = Backing(this).also { b -> engine.pickSource = b::pick; engine.onReady = b::next }
 
     // ================= 화면 =================
     var panel by mutableStateOf(Panel.NONE)
@@ -921,6 +922,7 @@ class AppState {
     fun shutdown() {
         saveResume()
         Stats.save(prefs)
+        backing.shutdown()
         engine.stopAll()
         prefs.flush()
     }

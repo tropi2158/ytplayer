@@ -72,6 +72,7 @@ fun SidePanelContent(state: AppState, panel: Panel, trackMenu: (Track, String, I
         Panel.EQ -> PanelScaffold("이퀄라이저", close) { EqBody(state) }
         Panel.FEATURES -> PanelScaffold("모든 기능", close) { FeaturesBody(state) }
         Panel.SWAP -> PanelScaffold(if (state.music.swapGone) "사라진 곡 찾기" else "음원 버전으로 바꾸기", { state.music.closeSwap() }) { SwapBody(state) }
+        Panel.VOCAL -> PanelScaffold("목소리 끄기", close) { BackingBody(state) }
         Panel.NONE -> {}
     }
 }

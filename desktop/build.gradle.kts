@@ -7,9 +7,21 @@ plugins {
 }
 
 group = "com.example.playlist"
-version = "1.4.0"
+version = "1.5.0"
+
+// AI 엔진에서 윈도우용만 골라 담아요 (다 넣으면 설치 파일이 90MB 넘게 커져요)
+val ort by configurations.creating
+val ortWin by tasks.registering(Zip::class) {
+    from({ ort.map { zipTree(it) } }) { exclude("**/linux-*/**", "**/osx-*/**", "**/*.pdb", "**/*.lib") }
+    archiveFileName.set("onnxruntime-win.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("ort"))
+}
 
 dependencies {
+    ort("com.microsoft.onnxruntime:onnxruntime:1.22.0")
+    implementation(files(ortWin))
+    // m4a(AAC) 풀기 (반주를 만들 때)
+    implementation("com.tianscar.javasound:javasound-aac:0.9.8")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
@@ -36,10 +48,10 @@ kotlin {
     jvmToolchain(17)
 }
 
-// 음원 찾기는 안드로이드와 같은 파일을 그대로 써요 (화면·안드로이드 코드가 없는 것만)
+// 음원 찾기와 반주 계산은 안드로이드와 같은 파일을 그대로 써요 (화면·안드로이드 코드가 없는 것만)
 val shared by tasks.registering(Sync::class) {
     from("../android/app/src/main/java/com/example/ytplaylist") {
-        include("Net.kt", "Ytm.kt", "YtWeb.kt", "SongTools.kt", "TitleClean.kt")
+        include("Net.kt", "Ytm.kt", "YtWeb.kt", "SongTools.kt", "TitleClean.kt", "Separate.kt", "SoundDsp.kt")
     }
     into(layout.buildDirectory.dir("shared"))
 }
@@ -67,7 +79,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Playlist"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             description = "YouTube playlist music player"
             vendor = "tropicalgd2158"
             includeAllModules = true

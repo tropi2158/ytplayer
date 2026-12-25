@@ -56,7 +56,7 @@ grep -E "^e:|BUILD|FAILED" /tmp/g.log
 `main`에 push하면 바뀐 폴더에 맞는 빌드가 돌고 GitHub Release가 새 파일로 바뀌어요. 앱 안 업데이트도 이걸 읽어요.
 
 - 안드로이드 버전: `android/app/build.gradle.kts`의 `versionCode`/`versionName` (현재 61 / "6.6.1"). 기능을 내보낼 때마다 올려요.
-- PC 버전: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.4.0). 둘을 같이 올려요.
+- PC 버전: `desktop/build.gradle.kts`의 `version`과 `packageVersion` (현재 1.5.0). 둘을 같이 올려요.
 - APK: https://github.com/tropi2158/ytplayer/releases/download/latest/Playlist.apk
 - PC 설치: https://github.com/tropi2158/ytplayer/releases/download/pc-latest/Playlist-PC-setup.exe
 - PC 포터블: https://github.com/tropi2158/ytplayer/releases/download/pc-latest/Playlist-PC-portable.zip

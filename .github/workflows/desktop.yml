@@ -2,7 +2,7 @@ name: Build PC (Windows exe)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "test/pc*"]
     paths:
       - "desktop/**"
       - ".github/workflows/desktop.yml"
@@ -12,6 +12,8 @@ on:
       - "android/app/src/main/java/com/example/ytplaylist/YtWeb.kt"
       - "android/app/src/main/java/com/example/ytplaylist/SongTools.kt"
       - "android/app/src/main/java/com/example/ytplaylist/TitleClean.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/Separate.kt"
+      - "android/app/src/main/java/com/example/ytplaylist/SoundDsp.kt"
 permissions:
   contents: write
 jobs:
@@ -31,7 +33,16 @@ jobs:
           gradle-version: 8.10.2
       - name: Build portable app
         run: gradle createDistributable --no-daemon --stacktrace
+      # 설치본에 들어가는 자바와 부품 그대로, 만든 시험 소리로 반주를 만들어 봐요
+      - name: Check backing track
+        shell: bash
+        run: |
+          cp -r build/compose/binaries/main/app/Playlist /tmp/check
+          cp "$JAVA_HOME/bin/java.exe" /tmp/check/runtime/bin/
+          cd /tmp/check && ./runtime/bin/java.exe -Dfile.encoding=UTF-8 -cp "app/*" com.example.playlist.BackingCheckKt "$(cygpath -w "$GITHUB_WORKSPACE/tools/bench/tone.m4a")" work | tee out.txt
+          grep -q "BACKING OK" out.txt
       - name: Build installer
+        if: github.ref == 'refs/heads/main'
         run: gradle packageExe --no-daemon
         continue-on-error: true
       - name: Zip portable
@@ -48,6 +59,7 @@ jobs:
           if-no-files-found: warn
       # 압축 해제 없이 바로 받을 수 있게 'PC 최신' 릴리스에 올려요
       - name: Publish to release
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

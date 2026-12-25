@@ -282,6 +282,27 @@ class Engine(
     var alarmRampStart = 0L
 
     var onTrackChanged: ((QItem?) -> Unit)? = null
+    /** 원래 파일 대신 틀 파일 (목소리 끄기) */
+    var pickSource: (String, File) -> File = { _, f -> f }
+    /** 곡이 준비됐을 때 */
+    var onReady: (() -> Unit)? = null
+    /** 다음에 나올 곡 */
+    val upNext: Track? get() = queue.getOrNull(order.getOrNull(orderPos + 1) ?: -1)?.track
+    private var original: File? = null
+    private var playingFile: File? = null
+
+    /** 듣던 자리 그대로 파일만 바꿔 끼워요 (목소리 끄기를 켜고 끌 때, 반주가 다 됐을 때) */
+    fun swapSource() {
+        val item = current ?: return
+        val from = original ?: return
+        if (mp == null || isLoading) return
+        val to = pickSource(item.track.url, from)
+        if (to == playingFile) return
+        val at = livePosition(); val play = isPlaying
+        disposePlayer()
+        playingFile = to
+        Fx.run { createPlayer(to, at, play, item) }
+    }
 
     @Volatile private var mp: MediaPlayer? = null
     @Volatile private var rawPos = 0L
@@ -516,6 +537,7 @@ class Engine(
         val item = current ?: return
         loadJob?.cancel()
         disposePlayer()
+        original = null
         isLoading = true
         isPlaying = false
         durationMs = item.track.durationSec * 1000
@@ -552,7 +574,10 @@ class Engine(
                 }
             }
             val b = begin
-            Fx.run { createPlayer(file, b, play, item) }
+            original = file
+            val use = pickSource(item.track.url, file)
+            playingFile = use
+            Fx.run { createPlayer(use, b, play, item) }
         }
     }
 
@@ -579,6 +604,7 @@ class Engine(
                     isLoading = false
                     errorStreak = 0
                     prefetchNext()
+                    onReady?.invoke()
                 }
             }
             p.setOnPlaying { ui { isPlaying = true; setPos(rawPos) } }

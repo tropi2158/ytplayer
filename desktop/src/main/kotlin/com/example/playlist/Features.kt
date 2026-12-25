@@ -65,9 +65,13 @@ object Features {
         Feature("재생 화면", "가사", "곡에 맞춰 흐르는 가사", "재생 화면", "노래 가사", "player"),
         Feature("재생 화면", "비주얼라이저", "소리에 맞춰 움직이는 파동", "재생 화면", "시각화 파동", "player"),
         Feature("소리", "이퀄라이저", "음역대별 소리 조절", "재생 막대 → 더보기", "EQ 저음 음질", "eq"),
+        Feature("소리", "목소리 끄기", "노래방처럼 반주만. '바로'는 몇 초, AI는 더 깨끗해요", "재생 막대 → 더보기", "노래방 반주 AI MR 보컬 제거", "vocal"),
+        Feature("소리", "AI 반주 저절로 만들기", "듣는 곡과 다음 곡을 미리 만들어 둬요", "재생 막대 → 더보기 → 목소리 끄기", "자동 반주 노래방 AI", "vocal"),
         Feature("소리", "재생 속도", "빠르게·느리게 듣기", "재생 막대 → 더보기", "배속 속도", "player"),
         Feature("소리", "곡 전환 페이드", "곡이 바뀔 때 부드럽게 겹치기", "설정 → 재생", "크로스페이드 전환", "settings"),
-        Feature("목록·검색", "유튜브에서 찾기", "곡 제목이나 가수로 검색", "Ctrl + F", "검색 찾기", "search"),
+        Feature("목록·검색", "유튜브에서 찾기", "노래·가수·앨범·뮤비로 나눠 찾기", "Ctrl + F", "검색 찾기", "search"),
+        Feature("목록·검색", "음원 버전으로 바꾸기", "뮤비로 담긴 곡을 정식 음원으로", "플레이리스트 오른쪽 클릭", "음원 뮤비 원곡 바꾸기"),
+        Feature("목록·검색", "사라진 곡 찾기", "유튜브에서 지워진 곡을 대신할 곡", "플레이리스트 오른쪽 클릭", "삭제 비공개 사라진"),
         Feature("목록·검색", "청취 통계", "많이 들은 곡과 시간", "통계", "통계 기록 순위", "stats"),
         Feature("목록·검색", "폰과 백업 맞추기", "폰 앱과 같은 백업 파일로 목록 옮기기", "설정 → 백업", "백업 내보내기 가져오기 폰 동기화", "settings"),
         Feature("자동으로", "비슷한 곡 이어 재생", "목록이 끝나면 비슷한 곡을 계속", "설정 → 재생", "자동재생 추천 라디오", "settings"),
@@ -105,6 +109,7 @@ object FeatureNav {
             "search" -> state.panel = Panel.SEARCH
             "queue" -> state.panel = Panel.QUEUE
             "eq" -> state.panel = Panel.EQ
+            "vocal" -> state.panel = Panel.VOCAL
             "features" -> state.panel = Panel.FEATURES
             "player" -> { state.panel = Panel.NONE; state.expandRequest++ }
             "mix" -> { state.panel = Panel.NONE; mixRequest++ }
